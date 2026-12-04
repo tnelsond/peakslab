@@ -28,15 +28,16 @@
 
         <div id="uploadArea" class="upload-area">
             <input type="file" id="fileInput" accept=".tsv,.txt">
+            <input type="file" id="folderInput" webkitdirectory style="display:none">
             <div id="uploadText">
-                <h3>Drop your .tsv file here</h3>
-                <p>or click to select</p>
+                <h3>Drop a .tsv file, or a slab's folder, here</h3>
+                <p>or click to select a .tsv (<a href="#" id="folderLink">a slab's folder</a>)</p>
             </div>
         </div>
 
         <div style="text-align: center;">
-            <button id="processBtn" disabled>Generate .peak (uncompressed)</button>
-            <button id="processZstBtn" disabled style="background:#34a853;">Generate .peak.m77 (compressed)</button>
+            <button id="processBtn" disabled>Generate (uncompressed)</button>
+            <button id="processZstBtn" disabled style="background:#34a853;">Generate .m77 (compressed)</button>
         </div>
 
         <div id="status" class="status"></div>
@@ -50,7 +51,8 @@
 
     <script>
         let Module = null;
-        let selectedFile = null;
+        // What to make it from: {name, files, slab} (a slab: its folder's files)
+        let selected = null;
         let isProcessing = false;
 
         const uploadArea = document.getElementById('uploadArea');
@@ -71,67 +73,116 @@
         async function loadWasm() {
             if (Module) return Module;
             statusEl.textContent = 'Loading WebAssembly...';
-            log('Loading peakgen.js + wasm...');
-
-            return new Promise((resolve, reject) => {
-                const script = document.createElement('script');
-                script.src = 'peakgen.js';
-                script.onload = () => {
-                    peakgen().then(mod => {
-                        Module = mod;
-                        log('✓ WebAssembly loaded');
-                        statusEl.textContent = 'Ready';
-                        resolve(mod);
-                    }).catch(reject);
-                };
-                script.onerror = () => reject(new Error('Failed to load peakgen.js'));
-                document.head.appendChild(script);
-            });
+            log('Loading peakgen.wasm...');
+            // A standalone wasm (no JS glue): its few imports are the C
+            // library's system calls. Only writing does anything: its
+            // printf output goes to the log, a line at a time.
+            let x, line = '';
+            const text = new TextDecoder(), u32 = p => new DataView(x.memory.buffer).getUint32(p, true);
+            const fd_write = (fd, iovs, n, written) => {
+                let total = 0;
+                for (let i = 0; i < n; i++, iovs += 8) {
+                    const len = u32(iovs + 4);
+                    line += text.decode(new Uint8Array(x.memory.buffer, u32(iovs), len));
+                    total += len;
+                }
+                const lines = line.split('\n');
+                line = lines.pop();
+                lines.forEach(l => console.log(l));
+                new DataView(x.memory.buffer).setUint32(written, total, true);
+                return 0;
+            };
+            const EBADF = 8, nofile = () => EBADF;
+            const imports = {
+                env: {emscripten_notify_memory_growth: () => {}, __syscall_getdents64: () => -EBADF},
+                wasi_snapshot_preview1: {fd_write, fd_read: nofile, fd_seek: nofile, fd_close: nofile,
+                    proc_exit: code => { throw new Error(`peakgen exited (${code})`); }},
+            };
+            const {instance} = await WebAssembly.instantiateStreaming(fetch('peakgen.wasm'), imports);
+            x = instance.exports;
+            x._initialize();
+            Module = {
+                _malloc: x.malloc, _free: x.free, _peakslab_gen: x.peakslab_gen, _peakslab_getsize: x.peakslab_getsize,
+                get HEAPU8() { return new Uint8Array(x.memory.buffer); }, // (a new view: memory grows)
+            };
+            log('✓ WebAssembly loaded');
+            statusEl.textContent = 'Ready';
+            return Module;
         }
 
-        function handleFile(file) {
-            if (!file.name.toLowerCase().match(/\.(tsv|txt)$/)) {
-                alert('Please select a .tsv or .txt file');
-                return;
-            }
-            selectedFile = file;
+        function select(name, files, slab) {
+            selected = {name, files, slab};
+            const size = files.reduce((n, f) => n + f.size, 0);
             document.getElementById('uploadText').innerHTML = `
-                <h3>Selected: <span class="filename">${file.name}</span></h3>
-                <p>Size: ${(file.size / 1024 / 1024).toFixed(2)} MB</p>
+                <h3>Selected: <span class="filename"></span></h3>
+                <p>${slab ? `A slab: ${files.length} files, ` : ''}${(size / 1024 / 1024).toFixed(2)} MB</p>
             `;
+            document.querySelector('#uploadText .filename').textContent = slab ? name + '/' : name;
             processBtn.disabled = processZstBtn.disabled = false;
             downloadLink.style.display = 'none';
             logEl.textContent = ''; logEl.style.display = 'none';
         }
 
-        uploadArea.addEventListener('click', () => fileInput.click());
+        function handleFile(file) {
+            if (!file.name.toLowerCase().match(/\.(tsv|txt)$/)) {
+                alert('Please select a .tsv or .txt file, or a folder');
+                return;
+            }
+            select(file.name.replace(/\.(tsv|txt)$/i, ''), [file], false);
+        }
+        // A slab is the files in its folder (not in folders in it)
+        async function handleFolder(dir) {
+            const reader = dir.createReader(), entries = [];
+            for (let es; (es = await new Promise((res, rej) => reader.readEntries(res, rej))).length; ) entries.push(...es);
+            select(dir.name, await Promise.all(entries.filter(e => e.isFile).map(e => new Promise((res, rej) => e.file(res, rej)))), true);
+        }
+
+        uploadArea.addEventListener('click', e => e.target.id !== 'folderLink' && fileInput.click());
         fileInput.addEventListener('change', e => e.target.files[0] && handleFile(e.target.files[0]));
+        const folderInput = document.getElementById('folderInput');
+        document.getElementById('folderLink').addEventListener('click', e => { e.preventDefault(); folderInput.click(); });
+        folderInput.addEventListener('change', () => {
+            const files = [...folderInput.files].filter(f => f.webkitRelativePath.split('/').length === 2);
+            if (files.length) select(folderInput.files[0].webkitRelativePath.split('/')[0], files, true);
+        });
         uploadArea.addEventListener('dragover', e => { e.preventDefault(); uploadArea.classList.add('dragover'); });
         uploadArea.addEventListener('dragleave', () => uploadArea.classList.remove('dragover'));
         uploadArea.addEventListener('drop', e => {
             e.preventDefault(); uploadArea.classList.remove('dragover');
-            if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+            const entry = e.dataTransfer.items[0]?.webkitGetAsEntry?.();
+            if (entry?.isDirectory) handleFolder(entry).catch(err => alert(err.message));
+            else if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
         });
 
         async function processFile(compress = false) {
-            if (!selectedFile || isProcessing || !Module) return;
+            if (!selected || isProcessing || !Module) return;
             isProcessing = true;
             processBtn.disabled = processZstBtn.disabled = true;
             statusEl.textContent = 'Processing large file... (this may take a while)';
             log(`Starting ${compress ? 'compressed' : 'uncompressed'} processing`);
 
             try {
-                const arrayBuffer = await selectedFile.arrayBuffer();
-                const inputData = new Uint8Array(arrayBuffer);
-                log(`Input: ${inputData.length.toLocaleString()} bytes`);
+                // A .tsv as it is; a slab's folder as peakslab_gen takes it:
+                // each file's name, a 0, its size (4 bytes, little-endian), its bytes
+                const {name, files, slab} = selected;
+                const parts = [];
+                for (const f of files) {
+                    if (slab) {
+                        const n = new TextEncoder().encode(f.name), head = new Uint8Array(n.length + 5);
+                        head.set(n);
+                        new DataView(head.buffer).setUint32(n.length + 1, f.size, true);
+                        parts.push(head);
+                    }
+                    parts.push(new Uint8Array(await f.arrayBuffer()));
+                }
+                const inputLen = parts.reduce((n, a) => n + a.length, 0);
+                log(`Input: ${inputLen.toLocaleString()} bytes`);
 
-                const inputPtr = Module._malloc(inputData.length);
+                const inputPtr = Module._malloc(inputLen);
                 if (!inputPtr) throw new Error("malloc failed for input");
+                parts.reduce((at, a) => (Module.HEAPU8.set(a, at), at + a.length), inputPtr);
 
-                Module.HEAPU8.set(inputData, inputPtr);
-
-                // Call peakslab_gen
-                const resultPtr = Module._peakslab_gen(inputPtr, inputData.length, 0, compress ? 1 : 0);
+                const resultPtr = Module._peakslab_gen(inputPtr, inputLen, slab ? 1 : 0, compress ? 1 : 0);
                 const resultSize = Module._peakslab_getsize();
 
                 if (!resultPtr || resultSize === 0) {
@@ -149,8 +200,9 @@
                 const blob = new Blob([outputCopy], { type: 'application/octet-stream' });
                 const url = URL.createObjectURL(blob);
 
-                const ext = compress ? '.peak.m77' : '.peak';
-                const outputName = selectedFile.name.replace(/\.(tsv|txt)$/i, '') + ext;
+                // (Compressed unless its meta says #no compress: its header says which)
+                const m77 = String.fromCharCode(...outputCopy.subarray(0, 4)) === 'MSA7';
+                const outputName = name + (slab ? '.slab' : '.peak') + (m77 ? '.m77' : '');
 
                 downloadLink.href = url;
                 downloadLink.download = outputName;
@@ -163,7 +215,7 @@
 
                 // Cleanup
                 Module._free(inputPtr);
-                // Optional: if you add a free function in C (e.g. peakslab_free(resultPtr)), call it here
+                Module._free(resultPtr);
 
             } catch (err) {
                 console.error(err);

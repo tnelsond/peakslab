@@ -338,8 +338,21 @@ char * pbinarysearch(char *q, VecU32 * idx, char * dict){
     return NULL;
 }
 
+// A slab's file: its name, its bytes
+typedef struct { const char *name; const char *data; uint32_t len; } SlabFile;
+static int slabfile_cmp(const void *a, const void *b){ return strcmp(((const SlabFile*)a)->name, ((const SlabFile*)b)->name); }
+
+// src: a .tsv's text (its lines become strings here: '\n' -> '\0'), or
+// with slab, a slab's folder: each file's name, '\0', its size (4 bytes,
+// little-endian), its bytes. Its first .meta is the slab's meta.
 EMSCRIPTEN_KEEPALIVE
-uint8_t * peakslab_gen(char *src, size_t len, const char *path, int wantcompress){
+uint8_t * peakslab_gen(char *src, size_t len, int isslab, int wantcompress){
+	// (Nothing from the one before: the page makes one after another)
+	longest = 0;
+	compress = 1;
+	nosort = 0;
+	desc.len = stext.len = sfiles.len = 0;
+	sdx.len = sfiledx.len = 0;
 	VecU32 tagdef_idx = {0, 0, NULL};
 	VecChar tagdef = {0, 0, NULL};
 	vec_char_push(&tagdef, '\0');
@@ -363,75 +376,42 @@ uint8_t * peakslab_gen(char *src, size_t len, const char *path, int wantcompress
 	VecU32 tag = {0, 0, NULL};
 	VecU32 tag2 = {0, 0, NULL};
 
-	const int BUF_LEN = 1024;
-	char buf[BUF_LEN]; // For slab
-	int path_prefix_len = 0;
-
-	int isslab = path != NULL;
 	VecChar textflat = {len, len, src};
 	VecChar meta = {0, 0, NULL};
-	if (isslab) {
-		//printf("Files found:\n");
-		DIR *dir = opendir(path);
-		if (!dir) {
-				perror("opendir failed");
-				return NULL;
-		}
-
-		struct dirent *entry;
-
-		while ((entry = readdir(dir)) != NULL) {
-				char *c;
-				// Skip . and ..
-				if(strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
-						continue;
-				if(endswith(entry->d_name, ".meta") && !meta.len){
-					for(c = path; *c; ++c){
-						vec_char_push(&meta, *c);
-					}
-					if(meta.data[meta.len-1] != '/'){
-						vec_char_push(&meta, '/');
-					}
-					for(c = entry->d_name; *c; ++c){
-						vec_char_push(&meta, *c);
-					}
-					vec_char_push(&meta, '\0'); // '\0'
-					continue;
-				}
-				for(c = entry->d_name; *c; ++c){
-					vec_char_push(&textflat, *c);
-				}
-				vec_char_push(&textflat, *c); // '\0'
-		}
-
-		closedir(dir);
-
-		int i;
-		for(i=0; path[i]; ++i){
-			buf[i] = path[i];
-		}
-		if(buf[i] != '/'){
-			buf[i++] = '/';
-		}
-		path_prefix_len = i;
-		if(meta.len){
-			FILE *f = fopen(meta.data, "rb");
-			meta.len = 0;
-			if(f){
-				int c;
-				while((c = fgetc(f)) != EOF){
-					vec_char_push(&meta, c == '\n' ? '\0' : c);
-				}
-				if(meta.data[meta.len-1])
+	SlabFile *files = NULL; // (by name)
+	size_t nfiles = 0;
+	if (!isslab) {
+		for(size_t i = 0; i < len; ++i)
+			if(src[i] == '\n') src[i] = '\0';
+	} else {
+		textflat = (VecChar){0, 0, NULL}; // Its files' names
+		files = malloc(sizeof(SlabFile) * (len / 5 + 1)); // (each at least a '\0' and its size)
+		int gotmeta = 0;
+		for(size_t pos = 0; pos + 5 <= len; ){
+			SlabFile f = {src + pos, NULL, 0};
+			pos += strlen(f.name) + 1;
+			if(pos + 4 > len) break;
+			f.len = (uint8_t)src[pos] | (uint8_t)src[pos+1] << 8 | (uint8_t)src[pos+2] << 16 | (uint32_t)(uint8_t)src[pos+3] << 24;
+			f.data = src + pos + 4;
+			pos += 4 + f.len;
+			if(pos > len) { printf("%s: cut short\n", f.name); break; }
+			if(endswith((char*)f.name, ".meta") && !gotmeta){
+				gotmeta = 1;
+				for(uint32_t i = 0; i < f.len; ++i)
+					vec_char_push(&meta, f.data[i] == '\n' ? '\0' : f.data[i]);
+				if(meta.len && meta.data[meta.len-1])
 					vec_char_push(&meta, '\0');
-				fclose(f);
+				continue;
 			}
-			else{
-				printf("File not found!: %s\n", buf);
+			for(const char *c = f.name; ; ++c){
+				vec_char_push(&textflat, *c);
+				if(!*c) break;
 			}
+			files[nfiles++] = f;
 		}
+		qsort(files, nfiles, sizeof(SlabFile), slabfile_cmp);
 	}
-		
+
 	VecPeakline peaklines = {0, 0, NULL};
 	VecU32 line_idx = {0, 0, NULL};
 	VecU32 idx2 = {0, 0, NULL};
@@ -682,23 +662,16 @@ uint8_t * peakslab_gen(char *src, size_t len, const char *path, int wantcompress
 		}
 		while(*str++);
 		if(isslab){
-			int len = 0;
-			buf[path_prefix_len] = '\0'; // Reset buf length
-			strncat(buf, (stext.len ? sfiles.data : textflat.data) + p->sfileoff, BUF_LEN - path_prefix_len);
-			FILE *f = fopen(buf, "rb");
+			SlabFile key = {(stext.len ? sfiles.data : textflat.data) + p->sfileoff, NULL, 0};
+			SlabFile *f = bsearch(&key, files, nfiles, sizeof(SlabFile), slabfile_cmp);
 			if(f){
-				int c;
-				while((c = fgetc(f)) != EOF){
-					vec_char_push(&textflat3, c);
-					++len;
-				}
-				fclose(f);
+				for(uint32_t i = 0; i < f->len; ++i)
+					vec_char_push(&textflat3, f->data[i]);
+				if((int)f->len > longtemp)
+					longtemp = f->len;
 			}
 			else{
-				printf("File not found!: %s\n", buf);
-			}
-			if(len > longtemp){
-				longtemp = len;
+				printf("File not found!: %s\n", key.name);
 			}
 		}
 	/*	printf("!!!%s\n", textflat3.data + temp);
@@ -713,6 +686,7 @@ uint8_t * peakslab_gen(char *src, size_t len, const char *path, int wantcompress
 	textflat2.len = 0;
 	textflat2.max = 0;
 	if(isslab){
+		free(files);
 		free(textflat.data);
 		textflat.data = NULL;
 		textflat.len = 0;
@@ -927,11 +901,6 @@ int main(int argc, char **argv) {
 	}
 
 	for(int carg = 1; carg < argc; ++carg){
-		longest = 0;
-		compress = 1;
-		nosort = 0;
-		desc.len = 0;
-
 		const char *path = argv[carg];
 		struct stat st;
 		uint8_t *data = NULL;
@@ -942,7 +911,36 @@ int main(int argc, char **argv) {
 				return 1;
 		}
 		if(S_ISDIR(st.st_mode)){
-			data = peakslab_gen(NULL, 0, path, compress);
+			// The folder's files, as peakslab_gen takes them (in the
+			// folder's order): name, '\0', size (4 bytes), bytes
+			DIR *dir = opendir(path);
+			if (!dir) { perror("opendir failed"); return 1; }
+			VecChar folder = {0, 0, NULL};
+			char fpath[4096];
+			for(struct dirent *entry; (entry = readdir(dir)); ){
+				if(!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, ".."))
+					continue;
+				for(const char *c = entry->d_name; ; ++c){
+					vec_char_push(&folder, *c);
+					if(!*c) break;
+				}
+				size_t at = folder.len;
+				for(int i = 0; i < 4; ++i) vec_char_push(&folder, 0);
+				snprintf(fpath, sizeof(fpath), "%s/%s", path, entry->d_name);
+				FILE *f = fopen(fpath, "rb");
+				if(f){
+					for(int c; (c = fgetc(f)) != EOF; ) vec_char_push(&folder, c);
+					fclose(f);
+				}
+				else{
+					printf("File not found!: %s\n", fpath);
+				}
+				uint32_t n = folder.len - at - 4;
+				for(int i = 0; i < 4; ++i) folder.data[at + i] = n >> (8 * i);
+			}
+			closedir(dir);
+			data = peakslab_gen(folder.data, folder.len, 1, compress);
+			free(folder.data);
 			slab = 1;
 		}
 		else if (S_ISREG(st.st_mode)) {
@@ -966,15 +964,11 @@ int main(int argc, char **argv) {
 				}
 				if(split) printf("Reading %s\n", p);
 				// a part that doesn't end in a newline still ends its line
-				if(part > 1 && c != '\n') vec_char_push(&raw_tsv, '\0');
+				if(part > 1 && c != '\n') vec_char_push(&raw_tsv, '\n');
 
 				int prev = '\n';
 				while((c = fgetc(f)) != EOF){
 					prev = c;
-					if(c == '\n'){
-						vec_char_push(&raw_tsv, '\0');
-						continue;
-					}
 					vec_char_push(&raw_tsv, c);
 				}
 				c = prev;
@@ -982,7 +976,7 @@ int main(int argc, char **argv) {
 				fclose(f);
 				if(!split) break;
 			}
-			data = peakslab_gen(raw_tsv.data, raw_tsv.len, NULL, compress);
+			data = peakslab_gen(raw_tsv.data, raw_tsv.len, 0, compress);
 			free(raw_tsv.data);
 		}
 

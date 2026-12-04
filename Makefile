@@ -119,18 +119,11 @@ peakgen : peakgen.c peak.h peakenc.o
 peakgen.wasm : peakgen.c peak.h utils/misa77/peakenc.cpp utils/misa77/peakenc.h $(MISA77_SRC)
 	em++ -O3 $(MISA77_FLAGS) -c utils/misa77/peakenc.cpp -o peakenc.o.wasm
 	emcc -Oz -flto -c peakgen.c -o peakgen.o.wasm
-	em++ peakgen.o.wasm peakenc.o.wasm -o peakgen.js \
-  -Oz \
-	-flto \
-	-s MALLOC="emmalloc" \
-	-s ENVIRONMENT=web \
-  -s EXPORTED_FUNCTIONS="['_peakslab_gen','_peakslab_getsize','_malloc','_free']" \
-  -s EXPORTED_RUNTIME_METHODS="['HEAPU8']" \
-  -s ALLOW_MEMORY_GROWTH=1 \
-  -s MODULARIZE=1 \
-	-s FILESYSTEM=0 \
-  -s EXPORT_NAME="peakgen" \
-	--no-entry
+	# Standalone (no JS glue): peakgen.html gives it its few imports itself
+	em++ peakgen.o.wasm peakenc.o.wasm -o peakgen.wasm -Oz -flto \
+		-s MALLOC=emmalloc -s STANDALONE_WASM=1 -s ALLOW_MEMORY_GROWTH=1 -s FILESYSTEM=0 \
+		-s EXPORTED_FUNCTIONS="['_peakslab_gen','_peakslab_getsize','_malloc','_free']" \
+		--no-entry
 # peak.wasm is built with plain clang + wasm-ld (no Emscripten): any clang with
 # the wasm32 target works (e.g. Debian/Ubuntu: apt install clang lld).
 # utils/minilibc supplies the few libc functions needed; malloc is walloc.

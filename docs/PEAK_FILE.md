@@ -36,6 +36,6 @@ The slab format is just like the peak format with a tab delimited header, howeve
 
 # Generate
 
-There's an <a href="https://peakslab.org/peakgen.html">online version of the PeakSlab Generator</a> because I hate when a dictionary converter stops working or has 100 dependencies and you can't compile it any more without rewriting it. (Only works for Peak files at the moment).
+There's an <a href="https://peakslab.org/peakgen.html">online version of the PeakSlab Generator</a> because I hate when a dictionary converter stops working or has 100 dependencies and you can't compile it any more without rewriting it. It makes Peak files from a .tsv and Slab files from a folder (drop it on the page, or choose it).
 
 [Docs on Generating Peak files](GENERATE_PEAK_FILE.md)

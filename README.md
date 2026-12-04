@@ -114,7 +114,7 @@ A Peak file is not a database, there's no transactions or inserts or writes, jus
 
 These peak files are then compressed with misa77 (level 13, its entropy-coded format: about zstd -19's size, decoding 2-3x faster), `.peak.m77`.
 
-There's an <a href="https://peakslab.org/peakgen.html">online version of the PeakSlab Generator</a> because I hate when a dictionary converter stops working or has 100 dependencies and you can't compile it any more without rewriting it. (Only works for Peak files at the moment).
+There's an <a href="https://peakslab.org/peakgen.html">online version of the PeakSlab Generator</a> because I hate when a dictionary converter stops working or has 100 dependencies and you can't compile it any more without rewriting it. It makes Peak files from a .tsv and Slab files from a folder (drop it on the page, or choose it).
 
 ## Make it your own
 
