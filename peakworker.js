@@ -26,6 +26,32 @@ const hasExports = m => { const have = WebAssembly.Module.exports(m).map(x => x.
 let wasmModuleResolve;
 const wasmModule = new Promise(resolve => { wasmModuleResolve = resolve; });
 
+// A dictionary's bytes into a new instance of module: {x: its exports, ms}
+async function openPeak(module, bytes, filename){
+	const x = (await WebAssembly.instantiate(await module, {})).exports;
+	const buf = await bytes;
+	const start = performance.now();
+	const src = x.malloc(buf.byteLength);
+	if (!src) throw new Error(`[${filename}] malloc returned NULL for ${buf.byteLength} bytes!`);
+	new Uint8Array(x.memory.buffer).set(new Uint8Array(buf), src);
+	const compressed = filename.endsWith('.m77');
+	const ret = x.load_peak(src, buf.byteLength, compressed);
+	if (compressed) x.free(src);
+	if (ret !== 0) throw new Error(`[${filename}] load failed with code: ${ret}`);
+	return {x, module: await module, ms: performance.now() - start};
+}
+// What this worker loaded the last time the page started (its name): loaded
+// now, from the offline cache, while the page sets up (nothing the page
+// sends gets here before that, and on a phone that's a while). A 'load'
+// takes one that's still current; 'settled' drops the rest. All read at
+// once, loaded one after another (so the first is ready first).
+let lastEarly = cachedWasm;
+const early = new Map(JSON.parse(self.name || '[]').map(f => {
+	const read = cached(f).then(r => r && {ts: tsOf(r), buf: r.arrayBuffer()});
+	return [f, lastEarly = lastEarly.then(() => Promise.all([cachedWasm, read]))
+		.then(([c, r]) => c && r && openPeak(c.module, r.buf, f).then(o => ({...o, ts: r.ts}))).catch(() => null)];
+}));
+
 let id = 0;
 const dicts = [];
 let adicts = []; // Which are searched
@@ -61,6 +87,7 @@ self.onmessage = async ({data}) => {
 	}
 	case 'wasm': fromPage.wasm(data.wasm); break;
 	case 'bytes': fromPage['bytes' + data.did](data.buf); break;
+	case 'settled': early.clear(); break;
 	case 'load':
 		if (!d) dicts[data.did] = new Dic(...data.msg, data.did, data.timestamp);
 		break;
@@ -201,22 +228,12 @@ class Dic{
 		return sent;
 	}
 	async init() {
+		const pre = early.get(this.filename);
+		early.delete(this.filename);
 		try {
-			// Start reading the bytes right away, in parallel with setting up
-			// the wasm instance.
-			const bytes = this.readBytes();
-			const x = (await WebAssembly.instantiate(await wasmModule, {})).exports;
-			const buf = await bytes;
-			const start = performance.now();
-			// The database into the module
-			const src = x.malloc(buf.byteLength);
-			if (!src) throw new Error(`[${this.name}] malloc returned NULL for ${buf.byteLength} bytes!`);
-			new Uint8Array(x.memory.buffer).set(new Uint8Array(buf), src);
-			const compressed = this.filename.endsWith('.m77');
-			const ret = x.load_peak(src, buf.byteLength, compressed);
-			if (compressed) x.free(src);
-			const end = performance.now();
-			if (ret !== 0) throw new Error(`Load failed with code: ${ret}`);
+			const e = await pre, module = await wasmModule;
+			// (Or read now, in parallel with setting up the wasm instance)
+			const {x, ms} = e && e.module === module && e.ts >= this.timestamp ? e : await openPeak(module, this.readBytes(), this.filename);
 			// Two query buffers (switchState), then the result buffer; never freed
 			this.q = [x.malloc(this.bufmax)];
 			this.q[1] = this.q[0] + QMAX;
@@ -224,7 +241,7 @@ class Dic{
 			this.rptr = this.q[1] + QMAX;
 			x.peak_init(this.q[0], QMAX, this.q[1], QMAX, this.rptr, this.bufmax - QMAX * 2);
 			this.x = x;
-			self.postMessage({type: 'loaded', id, did: this.did, msg: `${this.name} ${Math.round(end - start)}ms`});
+			self.postMessage({type: 'loaded', id, did: this.did, msg: `${this.name} ${Math.round(ms)}ms`});
 		} catch (err) { // (its glosses go on without it; asked again, it loads again)
 			console.error(err);
 			dicts[this.did] = null;

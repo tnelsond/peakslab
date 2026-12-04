@@ -73,9 +73,9 @@ async function build() {
 
 	// Embed peakworker.js as a string constant and hand app.js a ready-made Blob URL
 	// for it, then point the existing Worker(...) call at that URL instead of a path.
-	// Matches new Worker('/peakworker.js') or new Worker("/peakworker.js") — minifiers
+	// Matches new Worker('/peakworker.js'... or new Worker("/peakworker.js"... (options may follow) — minifiers
 	// are free to swap the quote style, so this can't be a plain string match.
-	const workerCallRe = /new Worker\((['"])\/peakworker\.js\1\)/;
+	const workerCallRe = /new Worker\((['"])\/peakworker\.js\1/;
 	if (!workerCallRe.test(appJs)) {
 		throw new Error(`Could not find new Worker('/peakworker.js') in app.js — has it changed? Update build.mjs to match.`);
 	}
@@ -84,7 +84,7 @@ async function build() {
 	// (A template literal: fewer escapes than a JSON string's)
 	const workerStr = '`' + workerJs.replace(/[\\`]|\$\{/g, '\\$&') + '`';
 	appJs = `const ${workerUrlVar}=URL.createObjectURL(new Blob([${workerStr}],{type:"text/javascript"}));` +
-		appJs.replace(new RegExp(workerCallRe, 'g'), `new Worker(${workerUrlVar})`);
+		appJs.replace(new RegExp(workerCallRe, 'g'), `new Worker(${workerUrlVar}`);
 
 	// Inline the stylesheet <link> and the app.js <script src>.
 	html = html.replace(

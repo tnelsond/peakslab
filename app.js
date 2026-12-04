@@ -38,7 +38,11 @@ const applyHidden = names => {
 // worker immediately starts reading peak.wasm from the offline cache.
 const isDictPage = window.location.pathname.length > 1;
 const $ = id => document.getElementById(id);
-const earlyWorkers = isDictPage ? [new Worker('/peakworker.js'), new Worker('/peakworker.js')] : [];
+// Each is told (its name) what it loaded the last time this page started:
+// it loads them now, while this page sets up (it hears nothing from here
+// until then)
+const startKey = `peakslab-start-${location.pathname}`, started = readList(startKey);
+const earlyWorkers = isDictPage ? [0, 1].map(i => new Worker('/peakworker.js', {name: JSON.stringify(started[i] || [])})) : [];
 const filesJson = await fetch('/files.json').then(r => r.json());
 // The user's own dictionaries (the library's Upload): their files.json
 // entries (the path's language and folders are its page and category, as
@@ -189,10 +193,11 @@ if(!isDictPage){
 			case 'needwasm':
 				sharedWasm().then(wasm => w.postMessage({type: 'wasm', wasm}));
 				break;
-			case 'needbytes':
-				(dicts[d].user ? userBytes(d) : (self.caches ? caches.match('/' + dicts[d].path).catch(() => null) : Promise.resolve(null))
-					.then(hit => { if (!hit) fetched.add(d); }) // (the service worker has it: not a download)
-					.then(() => fetchDict('/' + dicts[d].path, d)))
+			case 'needbytes': // (nothing downloads before the cache check: it can turn them off, to ask)
+				cacheChecked.then(() => libOn[d] || asked.has(d) ? 0 : Promise.reject(Error('turned off')))
+					.then(() => dicts[d].user ? userBytes(d) : (self.caches ? caches.match('/' + dicts[d].path).catch(() => null) : Promise.resolve(null))
+						.then(hit => { if (!hit) fetched.add(d); }) // (the service worker has it: not a download)
+						.then(() => fetchDict('/' + dicts[d].path, d)))
 					.then(buf => w.postMessage({type: 'bytes', did: m.did, buf}, [buf]))
 					.catch(err => {
 						console.warn(`Fetching ${dicts[d].path} failed:`, err);
@@ -2332,8 +2337,9 @@ if(!isDictPage){
 		hits.forEach((hit, d) => hit && downloaded.add(d));
 		return hits.some(Boolean);
 	};
-	if (solo.length) applyOn();
-	else markCached().catch(() => !asking).then(any => {
+	// Saved choices load right away, while the cache is checked (a worker
+	// whose dictionary isn't cached waits for it: needbytes)
+	const cacheChecked = solo.length ? Promise.resolve() : markCached().catch(() => !asking).then(any => {
 		if (asking && any && !notGot().some(d => !downloaded.has(d))) {
 			asking = false;
 			firstIds.filter(d => downloaded.has(d) && suggested(d, firstLevel)).forEach(d => { libOn[d] = true; });
@@ -2345,7 +2351,11 @@ if(!isDictPage){
 			openDrawer('first');
 		}
 		applyOn();
+	}).then(() => { // (what each worker loads at the start, for next time: startKey)
+		workers.forEach(w => w.postMessage({type: 'settled'}));
+		if (!solo.length) store(startKey, workers.map((_, i) => [...loading, ...loaded].filter(d => d % workers.length === i).map(d => dicts[d].src)));
 	});
+	if (solo.length || !asking) applyOn();
 
 	function saveState() {
 		if (!solo.length && !asking) store(libKey, dicts.map((x, d) => ({file: x.path, enabled: libOn[d]}))); // (solo leaves them alone)
