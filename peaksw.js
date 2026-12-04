@@ -20,9 +20,9 @@
  *    loads and client-side routing can take over.
  *
  * NOTE on paths: files.json lists paths like
- *   "khmer/db/dict/ant.peak.zst"
+ *   "khmer/db/dict/ant.peak.m77"
  * This worker assumes those are served relative to the site root, i.e.
- * at "/khmer/db/dict/ant.peak.zst". Adjust DATA_BASE_PATH below if your
+ * at "/khmer/db/dict/ant.peak.m77". Adjust DATA_BASE_PATH below if your
  * data files actually live under a different prefix.
  */
 

@@ -134,7 +134,7 @@ struct pctx {
 
 typedef struct {
 	char *path, *full, *name, *desc, *lang, *cat;
-	int prio, has_prio, buflen, slab, zst;
+	int prio, has_prio, buflen, slab, m77;
 	int inpage, primary, enabled, collapsed, order, rank, mc; // on the current page
 	int ready, failed, want, insearch;
 	uint8_t *qbuf;
@@ -186,12 +186,12 @@ static void load(dict *d){
 	if(f)
 		fclose(f);
 
-	if(ok && d->zst){
-		unsigned long long fs = ZSTD_getFrameContentSize(src, n);
-		ok = fs < ZSTD_CONTENTSIZE_ERROR && fs < 512ULL << 20 && (buf = malloc(fs + PAD));
+	if(ok && d->m77){
+		uint64_t fs = misa77_size(src, n);
+		ok = fs && fs < 512ULL << 20 && (buf = malloc(fs + PAD));
 		if(ok){
-			size = ZSTD_decompress(buf, fs, src, n);
-			ok = !ZSTD_isError(size);
+			size = misa77_decode(src, n, buf, fs);
+			ok = size == fs;
 		}
 		free(src);
 	}else if(ok){
@@ -1010,7 +1010,7 @@ static void add_dict(const char *path, const char *full, const char *desc, int p
 	d->has_prio = has_prio;
 	d->buflen = buflen;
 	d->slab = strstr(path, ".slab") != NULL;
-	d->zst = strlen(path) > 4 && !strcmp(path + strlen(path) - 4, ".zst");
+	d->m77 = strlen(path) > 4 && !strcmp(path + strlen(path) - 4, ".m77");
 }
 
 // files.json's "dicts": [[path, timestamp, description, buflen, priority], ...]

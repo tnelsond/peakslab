@@ -7,7 +7,7 @@ A eɪ  អេយ៍ <ul><li><p-n>(symbol)</p-n><ol><li><p-l> @ប្រើដើ
 a la mode ˌɑ:lɑ:ˈməʊd ˌអាឡា 'មូដ <ul><li><p-n>(adverb)</p-n><p-l> @ដោយចំណូលចិត្ត, ដោយនិយមយ៉ាងច្រើន</p-l><br/> dress ~<p-l> @តាមសម័យ (គំនិត, សំលៀកបំពាក់)</p-l></li><li><p-n>(adjective)</p-n><ol><li><p-l> @គំនិតដែលភ្ញាក់រលឹក </p-l></li><li><p-l> @នាមស្ថិតនៅជាប់ពីក្រោយ, (អាហារ) ដែលមានដាក់ការ៉េម </p-l><br/>pie ~<p-l> @មានដាក់ការ៉េមពីលើ </p-l></li></ol></li></ul> ^adverb
 ```
 
-and you run `./peakgen file.tsv output.peak(.zst)` this will make you a peak file that can be loaded and searched by PeakSlab. PeakSlab will remove all the HTML tags and capital letters and zero-width-spaces and put references to them in the tag section of the peak file. This way the text can be searched without all the markup getting in the way.
+and you run `./peakgen file.tsv output.peak(.m77)` this will make you a peak file that can be loaded and searched by PeakSlab. PeakSlab will remove all the HTML tags and capital letters and zero-width-spaces and put references to them in the tag section of the peak file. This way the text can be searched without all the markup getting in the way.
 
 ## Markers and Tabs
 

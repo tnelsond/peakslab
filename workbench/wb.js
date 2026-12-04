@@ -6,7 +6,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const store = (k, v) => { try { localStorage.setItem('wb-' + k, JSON.stringify(v)) } catch (e) {} };
 const stored = (k, d) => { try { const v = JSON.parse(localStorage.getItem('wb-' + k)); return v ?? d } catch (e) { return d } };
-const DICTS = [['nath', 'khmer/dict/km-nath2022.peak.zst', 'Chuon Nath 2022'], ['h97', 'khmer/dict/km-h97.peak.zst', 'Headley 1997']];
+const DICTS = [['nath', 'khmer/dict/km-nath2022.peak.m77', 'Chuon Nath 2022'], ['h97', 'khmer/dict/km-h97.peak.m77', 'Headley 1997']];
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.warn('Service worker:', e));
 

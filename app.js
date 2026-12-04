@@ -46,7 +46,7 @@ const filesJson = await fetch('/files.json').then(r => r.json());
 // worker's: an update never deletes it) at /~user/<path>. One at a path
 // files.json has too is used instead of it.
 const USER_CACHE = 'user-dicts', userKey = 'peakslab-user-dicts', userURL = path => '/~user/' + path;
-const DICT_FILE = /\.(peak|slab)(\.zst)?$/;
+const DICT_FILE = /\.(peak|slab)(\.m77)?$/;
 const userEntries = readList(userKey).filter(e => /^[^/]+\/.+\.(peak|slab)/.test(e?.[0]));
 const userPaths = new Set(userEntries.map(e => e[0]));
 filesJson.dicts = [...(filesJson.dicts || []).filter(e => !userPaths.has(e[0])), ...userEntries];
@@ -511,7 +511,7 @@ if(!isDictPage){
 			user: userPaths.has(path), src: userPaths.has(path) ? userURL(path).slice(1) : path, // (the user's own: its bytes, in their cache)
 			type: type || '', // mono (in the language), bi (to English), rbi (English to it), phon (pronunciation), aux (audio, images, ...)
 			size: size || 0, // To download
-			name: path.split('/').pop().replace(/\.(peak|slab)(\.zst)?$/, ''),
+			name: path.split('/').pop().replace(DICT_FILE, ''),
 			cat: folders.join('/'),
 			primary: pParts.every((p, i) => i ? folders.includes(p) : p === lang),
 			media: path.includes('.slab'),
@@ -1915,7 +1915,7 @@ if(!isDictPage){
 				() => `<ul class="rows cats">${[...byLang].sort(([a], [b]) => a.localeCompare(b)).map(lang).join('')}</ul>`)}</ul>` : '') +
 			`<details class="lib-ver"><summary>Version ${escapeHTML($('version').textContent)} and loading times</summary><div>${$('timing').innerHTML}</div></details>`;
 	}
-	// The user's own dictionaries: .peak(.zst) and .slab files uploaded,
+	// The user's own dictionaries: .peak(.m77) and .slab files uploaded,
 	// several at once, with their .meta files' details (#f, its path:
 	// language/category/name, puts it on its page) or typed in
 	const userBytes = d => caches.open(USER_CACHE).then(c => c.match('/' + dicts[d].src)).then(r => r ? r.arrayBuffer() : Promise.reject(Error('gone: upload it again')));
@@ -1929,10 +1929,10 @@ if(!isDictPage){
 			metas[(m['#f'] || f.name).split('/').pop().replace(/\.meta$/, '').replace(DICT_FILE, '')] = m;
 		}
 		for (const f of files) if (!f.name.endsWith('.meta')) {
-			const b = new Uint8Array(await f.slice(0, 2).arrayBuffer()), z = b[0] === 0x28 && b[1] === 0xb5; // (zstd; else a .peak's 0 F2)
+			const b = new Uint8Array(await f.slice(0, 2).arrayBuffer()), z = b[0] === 0x4d && b[1] === 0x53; // (misa77's MSA7; else a .peak's 0 F2)
 			if (!z && (b[0] || b[1] !== 0xf2)) { bad.push(f.name); continue; }
-			const base = f.name.replace(/\.zst$/, '').replace(DICT_FILE, ''), m = metas[base] || {};
-			const name = base + (/\.slab/.test(f.name) ? '.slab' : '.peak') + (z ? '.zst' : ''); // (the worker goes by its name)
+			const base = f.name.replace(/\.m77$/, '').replace(DICT_FILE, ''), m = metas[base] || {};
+			const name = base + (/\.slab/.test(f.name) ? '.slab' : '.peak') + (z ? '.m77' : ''); // (the worker goes by its name)
 			ups.push({f, m, path: m['#f'] ? m['#f'].replace(/[^/]*$/, name) : `${curLang}/dict/${name}`});
 		}
 		upNote = bad.length ? 'Not dictionaries: ' + bad.join(', ') : '';

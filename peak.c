@@ -1,11 +1,12 @@
-#define ZSTD_STATIC_LINKING_ONLY
-#include "zstddeclib.c"
+#include "utils/misa77/peakdec.h"
 #include "utils/stringzilla/stringzilla.h"
 #if defined(__wasm_simd128__)
 #include <wasm_simd128.h>
 #endif
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "peak.h"
 
@@ -176,11 +177,10 @@ static int ps_cmpe(const void *a, const void *b){
 
 // Returns:
 //  0  = success
-// -1  = unknown decompressed size
+// -1  = not a misa77 file (of the entropy format, what peakgen writes)
 // -2  = too big (>512MB)
 // -3  = allocation failed
 // -4  = decompression error
-// -5  = can't allocate memory for noncompressed stuff.
 EMSCRIPTEN_KEEPALIVE
 int load_peak(uint8_t *src, size_t srcSize, int compressed) {
 	// Clean up previous
@@ -192,20 +192,18 @@ int load_peak(uint8_t *src, size_t srcSize, int compressed) {
 	uint8_t* buf;
 
 	if(compressed){
-		unsigned long long fullSize = ZSTD_getFrameContentSize(src, srcSize);
-		if (fullSize == ZSTD_CONTENTSIZE_UNKNOWN) return -1;
-		if (fullSize == ZSTD_CONTENTSIZE_ERROR)   return -5;
+		uint64_t fullSize = misa77_size(src, srcSize);
+		if (!fullSize)                            return -1;
 		if (fullSize > 512 * 1024 * 1024)         return -2;
 
 		buf = (uint8_t*)malloc(fullSize);
 		if (!buf) return -3;
 
-		size_t const result = ZSTD_decompress(buf, fullSize, src, srcSize);
-		if (ZSTD_isError(result)) {
+		if (misa77_decode(src, srcSize, buf, fullSize) != fullSize) {
 				free(buf);
 				return -4;
 		}
-		g_d_size = result;
+		g_d_size = fullSize;
 	}else{
 		g_d_size = srcSize;
 		buf = src;

@@ -18,7 +18,7 @@
  */
 
 const PREFIX = 'peakslab';
-const DICT_RE = /\.(peak|slab)(\.zst)?$/;
+const DICT_RE = /\.(peak|slab)(\.m77)?$/;
 
 // Module state. It doesn't survive the browser restarting the worker between
 // events ('install' and 'activate' may run in different lifetimes), so

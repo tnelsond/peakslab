@@ -36,7 +36,7 @@
 
         <div style="text-align: center;">
             <button id="processBtn" disabled>Generate .peak (uncompressed)</button>
-            <button id="processZstBtn" disabled style="background:#34a853;">Generate .peak.zst (compressed)</button>
+            <button id="processZstBtn" disabled style="background:#34a853;">Generate .peak.m77 (compressed)</button>
         </div>
 
         <div id="status" class="status"></div>
@@ -149,7 +149,7 @@
                 const blob = new Blob([outputCopy], { type: 'application/octet-stream' });
                 const url = URL.createObjectURL(blob);
 
-                const ext = compress ? '.peak.zst' : '.peak';
+                const ext = compress ? '.peak.m77' : '.peak';
                 const outputName = selectedFile.name.replace(/\.(tsv|txt)$/i, '') + ext;
 
                 downloadLink.href = url;

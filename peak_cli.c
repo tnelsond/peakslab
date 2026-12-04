@@ -10,7 +10,7 @@ int main(int argc, char **argv){
 	if(!in){
 		return 2;
 	}
-	printf("%s ends with %s? %d\n", argv[1], ".zst", p_endswith(argv[1], ".zst"));
+	printf("%s ends with %s? %d\n", argv[1], ".m77", p_endswith(argv[1], ".m77"));
 	size_t srcSize = 0;
 	uint8_t *src = NULL;
 	int c;
@@ -28,7 +28,7 @@ int main(int argc, char **argv){
 	}
 	src[i] = '\0';
 	fclose(in);
-	int compressed = p_endswith(argv[1], ".zst");
+	int compressed = p_endswith(argv[1], ".m77");
 	load_peak(src, i, compressed);
 	if(compressed)
 		free(src);

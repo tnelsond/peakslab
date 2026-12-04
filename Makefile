@@ -1,4 +1,7 @@
 comma := ,
+# misa77 (utils/misa77), the dictionaries' compression: peakenc.cpp in peakgen, peakdec.cpp in peak.wasm and the native tools
+MISA77_SRC := $(shell find utils/misa77/src utils/misa77/include utils/misa77/shim -type f) utils/misa77/peakdec.cpp utils/misa77/peakdec.h
+MISA77_FLAGS = -std=c++20 -Iutils/misa77/src -Iutils/misa77/include -fno-exceptions -fno-rtti -DNDEBUG
 # A language's font (dict_src/khmer/battambang.ttf): a .woff2 of just its script's
 # characters (FONT_CHARS), which the app uses on that language's pages
 FONTS := $(patsubst dict_src/%.ttf,%.woff2,$(wildcard dict_src/*/*.ttf))
@@ -42,13 +45,13 @@ files-src.json: meta peakgen $(META_FILES) $(SLAB_META_FILES) $(WB_META) $(wildc
 	./createdictlist.sh
 
 files.json: files-src.json
-	minify files-src.json > files.json
+	node utils/minifyjson.mjs files-src.json > files.json
 
 # Just the list again, from the metas as they are (no peakgen, no dictionary
 # rebuilt): for an app file (404.html, peak.wasm, ...) with a new timestamp
 filelist:
 	./createdictlist.sh
-	minify files-src.json > files.json
+	node utils/minifyjson.mjs files-src.json > files.json
 .PHONY: filelist
 
 # Rule: each .meta depends on its source (x.tsv, or every part x.tsv.1, x.tsv.2, ...)
@@ -108,14 +111,15 @@ dict_src/english/bible/text/en-kjvs.tsv: $(wildcard dict_src/ebible/eng-kjv2006/
 
 meta:
 	mkdir -p meta
-peakgen : peakgen.c peak.h zstd.o zstd.h
-	gcc -DDEBUG -Wall -O3 -D_GNU_SOURCE peakgen.c zstd.o -o peakgen
-zstd.o : zstd.c
-	gcc -Wall -O3 -D_GNU_SOURCE zstd.c -c
-zstd.o.wasm : zstd.c
-	emcc zstd.c -c -Oz -flto -o zstd.o.wasm
-peakgen.wasm : peakgen.c peak.h zstd.o.wasm
-	emcc peakgen.c zstd.o.wasm -o peakgen.js \
+# Its misa77 compressor (level 13), the portable C++ path, so peakgen.wasm's is the same
+peakenc.o : utils/misa77/peakenc.cpp utils/misa77/peakenc.h $(MISA77_SRC)
+	g++ -O3 $(MISA77_FLAGS) -c utils/misa77/peakenc.cpp -o $@
+peakgen : peakgen.c peak.h peakenc.o
+	gcc -DDEBUG -Wall -O3 -D_GNU_SOURCE peakgen.c peakenc.o -lstdc++ -lm -o peakgen
+peakgen.wasm : peakgen.c peak.h utils/misa77/peakenc.cpp utils/misa77/peakenc.h $(MISA77_SRC)
+	em++ -O3 $(MISA77_FLAGS) -c utils/misa77/peakenc.cpp -o peakenc.o.wasm
+	emcc -Oz -flto -c peakgen.c -o peakgen.o.wasm
+	em++ peakgen.o.wasm peakenc.o.wasm -o peakgen.js \
   -Oz \
 	-flto \
 	-s MALLOC="emmalloc" \
@@ -134,39 +138,41 @@ peakgen.wasm : peakgen.c peak.h zstd.o.wasm
 # it can use features browsers don't have yet. --low-memory-unused: the
 # stack is first, growing down to 0, so the lowest 1 kB is never used short
 # of a stack overflow.)
-# -DZSTD_NO_INLINE: a third smaller; zstddeclib.c still inlines its inner
-# loop (ZSTD_HOT_INLINE), so dictionaries load only ~5% slower.
+# Dictionaries are misa77 (utils/misa77, level 13: its entropy format), decoded
+# by utils/misa77/peakdec.cpp: C++ with no C++ library (utils/misa77/shim), at
+# -O3 (2-3x zstd's speed; -Oz is half that) and outside -flto, which would
+# build it at the link's -Oz.
 CLANG ?= clang
 WASM_OPT ?= $(shell command -v wasm-opt 2>/dev/null)
 PEAK_EXPORTS = load_peak peak_init init_search continue_search get_result free_peak malloc free switchstate match_at last_match last_index next_match render_match head_at
-peak.wasm : peak.c zstddeclib.c peak.h utils/walloc-master/walloc.c $(wildcard utils/minilibc/*)
+peakdec.o.wasm : $(MISA77_SRC)
+	$(CLANG)++ --target=wasm32 -O3 -nostdlib -Iutils/misa77/shim $(MISA77_FLAGS) -fno-threadsafe-statics \
+	-mbulk-memory -msimd128 -DMISA77_SHIM -c utils/misa77/peakdec.cpp -o $@
+peak.wasm : peak.c peak.h peakdec.o.wasm utils/walloc-master/walloc.c $(wildcard utils/minilibc/*)
 	$(CLANG) --target=wasm32 -Oz -flto -nostdlib -isystem utils/minilibc \
 	-mbulk-memory -msimd128 -Wno-pointer-sign \
 	-DNDEBUG \
-	-DHUF_FORCE_DECOMPRESS_X1 \
-	-DZSTD_FORCE_DECOMPRESS_SEQUENCES_SHORT \
-	-DZSTD_NO_UNUSED_FUNCTIONS -DZSTD_NO_INLINE \
 	-Wl,--no-entry -Wl,--gc-sections -Wl,--strip-all \
 	$(addprefix -Wl$(comma)--export=,$(PEAK_EXPORTS)) \
-	-o peak.wasm peak.c utils/walloc-master/walloc.c utils/minilibc/libc.c
+	-o peak.wasm peak.c peakdec.o.wasm utils/walloc-master/walloc.c utils/minilibc/libc.c
 	$(if $(WASM_OPT),$(WASM_OPT) -Oz --converge --low-memory-unused --strip-debug --strip-producers --strip-target-features peak.wasm -o peak.wasm)
 	du -b peak.wasm
 	./createmeta.sh peak.wasm
 	$(MAKE) filelist # (its timestamp there is what makes installed copies update)
-peak_tui : peak_cli2.c peak.h peak.c zstddeclib.c
-	gcc -DTB_IMPL -lreadline -ltinfo peak_cli2.c -o peak_tui
+# The native tools' misa77 decoder: the same peakdec.cpp, shim and all (no libstdc++ to link)
+peakdec.o : $(MISA77_SRC)
+	g++ -O3 -Iutils/misa77/shim $(MISA77_FLAGS) -fno-threadsafe-statics -DMISA77_SHIM -c utils/misa77/peakdec.cpp -o $@
+peak_tui : peak_cli2.c peak.h peak.c peakdec.o
+	gcc -DTB_IMPL peak_cli2.c peakdec.o -lreadline -ltinfo -o peak_tui
 # The terminal interface: peak.c is #included unchanged, termbox2 is header only.
-# The zstd flags are peak.wasm's (decoder variants we don't need); with
-# -DDYNAMIC_BMI2=0 zstd isn't compiled twice for CPUs with and without BMI2.
-peakterm : peakterm.c peak.h peak.c zstddeclib.c utils/termbox2/termbox2.h
+peakterm : peakterm.c peak.h peak.c peakdec.o utils/termbox2/termbox2.h
 	gcc -Wall -O2 -flto=auto -pthread -D_GNU_SOURCE -Wno-pointer-sign -Wno-missing-braces -Wno-unused-variable -Wno-unused-function \
-	-DNDEBUG -DHUF_FORCE_DECOMPRESS_X1 -DZSTD_FORCE_DECOMPRESS_SEQUENCES_SHORT -DZSTD_NO_UNUSED_FUNCTIONS \
-	-DDYNAMIC_BMI2=0 -DZSTD_DISABLE_ASM \
+	-DNDEBUG \
 	-ffunction-sections -fdata-sections -Wl,--gc-sections -s \
-	peakterm.c -o peakterm
+	peakterm.c peakdec.o -o peakterm
 	du -b peakterm
-peak : peak_cli.c peak.h peak.c zstddeclib.c
-	gcc -Wall -DDEBUG peak_cli.c -o peak
+peak : peak_cli.c peak.h peak.c peakdec.o
+	gcc -Wall -DDEBUG peak_cli.c peakdec.o -o peak
 404.html : peakworker.js peak.html app.js style.css build.mjs
 	node build.mjs --minify
 	./createmeta.sh 404.html

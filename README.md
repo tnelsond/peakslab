@@ -92,7 +92,7 @@ The size of all the files is much smaller once minified and compressed.
 
 This project is under the GPL3 license.
 This project uses the following libraries:
-- <a href="https://github.com/facebook/zstd">Zstandard</a> (BSD License. See ZSTD_LICENSE.txt)
+- <a href="https://github.com/welcome-to-the-sunny-side/misa77">misa77</a> (MIT License. See MISA77_LICENSE.txt)
 - <a href="https://github.com/ashvardanian/StringZilla">Stringzilla</a> (Apache 2.0 License. See STRINGZILLA_LICENSE.txt)
 
 ## Design Goals
@@ -112,7 +112,7 @@ This is a [custom format](docs/PEAK_FILE.md) built to be very fast to load (cast
 
 A Peak file is not a database, there's no transactions or inserts or writes, just _reads_, as it should be for ultimate speed and simplicity.
 
-These peak files can then be compressed using zstdandard compression which is very quick for decompressing and has a good compression ratio.
+These peak files are then compressed with misa77 (level 13, its entropy-coded format: about zstd -19's size, decoding 2-3x faster), `.peak.m77`.
 
 There's an <a href="https://peakslab.org/peakgen.html">online version of the PeakSlab Generator</a> because I hate when a dictionary converter stops working or has 100 dependencies and you can't compile it any more without rewriting it. (Only works for Peak files at the moment).
 

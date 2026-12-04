@@ -212,7 +212,7 @@ class Dic{
 			const src = x.malloc(buf.byteLength);
 			if (!src) throw new Error(`[${this.name}] malloc returned NULL for ${buf.byteLength} bytes!`);
 			new Uint8Array(x.memory.buffer).set(new Uint8Array(buf), src);
-			const compressed = this.filename.includes('.zst');
+			const compressed = this.filename.endsWith('.m77');
 			const ret = x.load_peak(src, buf.byteLength, compressed);
 			if (compressed) x.free(src);
 			const end = performance.now();

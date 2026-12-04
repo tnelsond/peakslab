@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""From the KHOV Bible module (khmer/bible/text/km-khov.peak.zst): its verses
+"""From the KHOV Bible module (khmer/bible/text/km-khov.peak.m77): its verses
 (khov_verses.json, [[book, chapter, verse], ...]) and its book names
 (khov_names.tsv), for the study notes to be keyed to.
 
-Usage: khovverses.py <khov.peak.zst> <outdir>"""
-import json, os, re, sys
-import zstandard
+Usage: khovverses.py <khov.peak.m77> <outdir>
+(Needs utils/peakdump built: see there.)"""
+import json, os, re, subprocess, sys
 
 src, out = sys.argv[1:3]
-data = zstandard.ZstdDecompressor().stream_reader(open(src, 'rb')).read().decode('utf-8', 'replace')
+data = subprocess.run(['./peakdump', '-r', src], check=True, capture_output=True).stdout.decode('utf-8', 'replace')
 verses, names = set(), {}
 for m in re.finditer(r'(?:^|[\x00\n])([1-3]?[a-z]{2,3}) (\d+)\.(\d+)\t([^\t]*?) [០-៩]+\.[០-៩]+\t', data):
     verses.add((m.group(1), int(m.group(2)), int(m.group(3))))

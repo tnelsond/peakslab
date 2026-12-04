@@ -15,7 +15,7 @@
 
 #include "utils/stringzilla/stringzilla.h"
 #include "peak.h"
-#include "zstd.h"
+#include "utils/misa77/peakenc.h"
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -830,7 +830,7 @@ uint8_t * peakslab_gen(char *src, size_t len, const char *path, int wantcompress
 
 	if(compress && wantcompress){
 		printf("COMPRESSING\n");
-		size_t const cBound = ZSTD_compressBound(gsize);
+		size_t const cBound = misa77_bound(gsize);
     uint8_t *comp = malloc(cBound);
     if (!comp){
 			fprintf(stderr, "Out of memory\n");
@@ -838,9 +838,9 @@ uint8_t * peakslab_gen(char *src, size_t len, const char *path, int wantcompress
 			return NULL;
 		}
 
-    size_t const clen = ZSTD_compress(comp, cBound, uncomp, gsize, 19);
-    if (ZSTD_isError(clen)) {
-        fprintf(stderr, "Zstd compression error: %s\n", ZSTD_getErrorName(clen));
+    size_t const clen = misa77_encode(uncomp, gsize, comp, cBound);
+    if (!clen) {
+        fprintf(stderr, "misa77 compression failed\n");
         free(comp);
 				free(uncomp);
         return NULL;
@@ -988,9 +988,9 @@ int main(int argc, char **argv) {
 
 		char outpath[1024];
 		char *fileext = slab ?
-			(compress ? ".slab.zst" : ".slab") :
-			(compress ? ".peak.zst" : ".peak");
-		// dict_src/english/dict/x.tsv -> english/dict/x.peak.zst
+			(compress ? ".slab.m77" : ".slab") :
+			(compress ? ".peak.m77" : ".peak");
+		// dict_src/english/dict/x.tsv -> english/dict/x.peak.m77
 		const char *rel = path;
 		if(!strncmp(rel, "./", 2)) rel += 2;
 		if(!strncmp(rel, "dict_src/", 9)) rel += 9;

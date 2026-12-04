@@ -3,7 +3,7 @@
 The peak format is basically a tsv file with tags (for substitutions, like a mini dictionary) and 3 indexes at the beginning. Very simple.
 (The first index set must be strictly linear to make data extraction simple, thus the lines are sorted in the generator so that the index is linear)
 
-These peak files can then be compressed using zstdandard compression which is very quick for decompressing and has a good compression ratio. The Peak core has a zstd decoder built in.
+These peak files are then compressed with misa77 (level 13, its entropy-coded format), `.peak.m77`: about zstd -19's size, decoding 2-3x faster. The Peak core has a misa77 decoder built in (utils/misa77/peakdec.cpp).
 
 ## Peak Header
 <table>

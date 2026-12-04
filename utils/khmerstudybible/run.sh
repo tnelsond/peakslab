@@ -6,12 +6,12 @@
 # with the verse before them.
 #
 # Usage: utils/khmerstudybible/run.sh <Old Testament.pdf> <New Testament.pdf> [workdir]
-# Needs: pdfplumber, pymupdf, pillow, zstandard (pip); node with khmer-unicode-converter (npm i)
+# Needs: pdfplumber, pymupdf, pillow (pip); ./peakdump (utils/peakdump.c); node with khmer-unicode-converter (npm i)
 set -e
 HERE=$(dirname "$0")
 OT=$1; NT=$2; W=${3:-/tmp/khmerstudybible}
 mkdir -p "$W" dict_src/khmer/bible/notes
-python3 "$HERE/khovverses.py" khmer/bible/text/km-khov.peak.zst "$W"
+python3 "$HERE/khovverses.py" khmer/bible/text/km-khov.peak.m77 "$W"
 export KHOV_VERSES="$W/khov_verses.json"
 [ -s "$W/ot.jsonl" ] || python3 "$HERE/extract.py" "$OT" "$W/ot.jsonl"   # (slow: ~5 min each)
 [ -s "$W/nt.jsonl" ] || python3 "$HERE/extract.py" "$NT" "$W/nt.jsonl"

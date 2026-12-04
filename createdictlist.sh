@@ -12,7 +12,7 @@
 #     ...
 #   }
 # }
-# Dictionaries (.peak, .peak.zst, .slab, .slab.zst) go under "dicts".
+# Dictionaries (.peak, .peak.m77, .slab, .slab.m77) go under "dicts".
 # lang (from #lang in the source) is what kind of dictionary it is: "mono"
 # (monolingual), "bi" (bilingual, to English), "rbi" (English to it), "phon"
 # (pronunciation) or "aux" (audio, images, word counts, ...), or its languages by
@@ -82,7 +82,7 @@ find "$SEARCH_DIR" -name "*.meta" -print0 | sort -z | while IFS= read -r -d '' m
 
     # Classify: dictionaries vs core
     case "$file" in
-        *.peak|*.peak.zst|*.slab|*.slab.zst)
+        *.peak|*.peak.m77|*.slab|*.slab.m77)
             if [ "$DICTS_FIRST" -eq 1 ]; then
                 DICTS_FIRST=0
             else

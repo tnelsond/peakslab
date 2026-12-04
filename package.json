@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "terser": "^5.0.0",
+    "@tdewolff/minify": "^2.24.8",
     "clean-css": "^5.0.0",
-    "html-minifier-terser": "^7.0.0"
+    "html-minifier-terser": "^7.0.0",
+    "terser": "^5.0.0"
   }
 }
