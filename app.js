@@ -2332,8 +2332,12 @@ if(!isDictPage){
 	// asking: nothing saved (a new page, like /khmer/h97) but the suggested
 	// ones all downloaded already, those are just turned on; saved but none
 	// downloaded, asked too. Can't tell (no Cache API): as saved, or asked.
+	// (Every cache's list, once: a few times faster than asking for each)
 	const markCached = async () => {
-		const hits = await Promise.all(dicts.map(x => caches.match('/' + x.src)));
+		const have = new Set();
+		for (const name of await caches.keys())
+			for (const r of await (await caches.open(name)).keys()) have.add(r.url);
+		const hits = dicts.map(x => have.has(new URL('/' + x.src, location.href).href));
 		hits.forEach((hit, d) => hit && downloaded.add(d));
 		return hits.some(Boolean);
 	};
@@ -2427,8 +2431,8 @@ if(!isDictPage){
 		if (solo.length) p.set('dict', solo.map(d => dicts[d].name).join());
 		if (filtered()) p.set('mode', groups.flatMap(g => (cs => cs.length && cs.every(c => picks.filter.includes(c.id)) ? [g.cats.length > 1 && catById(g.id) ? g.id + '/' : g.id] : cs.filter(c => picks.filter.includes(c.id)).map(c => c.id))(g.cats.filter(c => shown(c, 'filter')))).join()); // (a whole group: its id)
 		if (queryText) p.set('text', queryText);
-		const qs = p.toString();
-		history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : ''));
+		const qs = p.toString(), url = location.pathname + (qs ? '?' + qs : '');
+		if (url !== location.pathname + location.search) history.replaceState(null, '', url); // (it's slow)
 	}
 
 	// How many there are, in the header's second line: results loaded, or
