@@ -127,6 +127,14 @@ class Text {
 		});
 		for (const cs of this.books.values()) cs.sort((a, b) => a - b);
 	}
+	// Every book's name in this translation (from its first verse's title: "លោកុប្បត្តិ 1:1")
+	async loadNames() {
+		const bs = [...this.books.keys()], lines = bs.map(b => this.chapters.get(b + ' ' + this.books.get(b)[0])[0][1]);
+		(await engine.render(this.did, lines)).forEach((e, i) => {
+			const f = e?.body.split('\t');
+			if (f?.length > 1) this.names[bs[i]] = stripTags(f[0]).replace(/\s*\d+\s*:\s*[\d\-–]+\s*$/, '').trim();
+		});
+	}
 	// A chapter's verses: Map(verse -> {html, para}) (para: a new paragraph starts)
 	chapter(b, c) {
 		const k = b + ' ' + c;
@@ -184,7 +192,7 @@ class Notes {
 const texts = new Map(), notes = new Map();
 async function openText(path) {
 	const did = await engine.open(path); if (did == null) return null;
-	if (!texts.has(path)) texts.set(path, new Text(path, did, await engine.heads(did)));
+	if (!texts.has(path)) { const t = new Text(path, did, await engine.heads(did)); await t.loadNames().catch(() => {}); texts.set(path, t) }
 	return texts.get(path);
 }
 async function openNotes(path) {
@@ -198,6 +206,7 @@ const activeTexts = () => S.trs.map(p => texts.get(p)).filter(Boolean);
 // The text whose verse numbering the cards follow: the first one chosen that has the book
 const primary = b => activeTexts().find(t => t.books.has(b));
 const has = b => !!primary(b);
+// A book's name: always in your first translation's language (in the one after it, if the first hasn't that book)
 const bookName = b => { for (const t of activeTexts()) if (t.names[b]) return t.names[b]; return BOOK[b]?.en || b };
 async function notePaths() {
 	if (S.notes) return S.notes.filter(p => p !== TSK);
@@ -580,6 +589,8 @@ const ICON = {
 	heart: '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg>',
 	bubble: '<svg viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 0 1-11.6 7.1L4 20l1.4-4.2A8 8 0 1 1 20 11.5z"/></svg>',
 	share: '<svg viewBox="0 0 24 24"><path d="M21 4L10 14M21 4l-7 17-4-7-7-4z"/></svg>',
+	play: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
+	pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
 };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
@@ -620,6 +631,7 @@ async function passageEl(card) {
 			<div class="meta"></div>
 		</div>
 		<div class="rail">
+			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself)">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
@@ -628,15 +640,16 @@ async function passageEl(card) {
 	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
 	el.querySelector('.shr').onclick = () => share(card);
+	el.querySelector('.tts').onclick = () => speech.toggle();
 	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
 	return el;
 }
 // Progress where you are: this book and the whole Bible at the top; the chapter down the right edge
 const chapRead = (b, c) => { const vs = versesOf(b, c), r = new Set(expand(S.read[b]?.[c])); return vs.length ? vs.filter(v => r.has(v)).length / vs.length : 0 };
 function drawProgress(el, card) {
-	const {b} = card, en = BOOK[b].en, bk = totalVerses(b) ? readCount(b) * 100 / totalVerses(b) : 0, all = bibleTotal();
+	const {b} = card, bk = totalVerses(b) ? readCount(b) * 100 / totalVerses(b) : 0, all = bibleTotal();
 	const bar = (lbl, p, cls, dp) => `<span class="pb ${cls}" title="${esc(lbl)}: ${p.toFixed(3)}% read"><em>${esc(lbl)}</em><i><u style="width:${p}%"></u></i><small>${p.toFixed(dp)}%</small></span>`;
-	el.querySelector('.prog').innerHTML = bar(en, bk, 'b', 1) + bar('Bible', all, 'a', 3);
+	el.querySelector('.prog').innerHTML = bar(bookName(b), bk, 'b', 1) + bar('Bible', all, 'a', 3);
 }
 
 // One verse a screen (likes, comments, commentaries and suggestions are about just it), as big as fits:
@@ -692,7 +705,7 @@ async function show(card, enter = 'in-up') {
 	if (card.kind === 'passage' && !card.review && !card.ad && S.view !== 'review') { const r = new Set(expand(S.read[card.b]?.[card.c])); card.seen = r.has(card.v1) }
 	if (card.kind === 'passage' && S.view !== 'review') S.readAt = {b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
 	persist();
-	if (card.kind === 'empty') return showEmpty();
+	if (card.kind === 'empty') { speech.stop(); return showEmpty() }
 	backdrop.set(themeOf(card.b, card.c));
 	const el = await passageEl(card);
 	if (current !== card) return;
@@ -703,6 +716,7 @@ async function show(card, enter = 'in-up') {
 	el.style.visibility = '';
 	el.classList.add(enter);
 	$('#loading')?.remove();
+	speech.say(card); // (listening: this one, now)
 }
 
 // The end of Saved (or nothing saved yet)
@@ -822,6 +836,56 @@ function burst() {
 	h.className = 'heart-burst'; h.innerHTML = ICON.heart;
 	document.body.append(h); setTimeout(() => h.remove(), 850);
 }
+
+// ---- Listening: the verse read aloud (the speech the phone has), then on to the next by itself ----
+// In the translation you choose (Settings: one of those you read); its language from its file's name
+// (km-ulb: Khmer). Long verses in sentences (some speech stops after a while otherwise). The screen
+// stays on while it reads.
+const speech = (() => {
+	const syn = window.speechSynthesis;
+	let on = false, card = null, lock = null, voices = [];
+	const loadVoices = () => { voices = syn?.getVoices() || [] };
+	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
+	const tr = () => S.trs.includes(S.ttsTr) ? S.ttsTr : S.trs[0];
+	const lang = p => p.split('/').pop().split('-')[0];
+	const voice = l => voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith(l + '-') && v.localService) || voices.find(v => v.lang.toLowerCase().replace('_', '-').split('-')[0] === l);
+	function button() {
+		const b = deck.querySelector('.card:last-child .tts');
+		if (b) { b.classList.toggle('on', on); b.innerHTML = (on ? ICON.pause : ICON.play) + `<span>${on ? 'Pause' : 'Listen'}</span>` }
+	}
+	async function say(c) {
+		card = c;
+		syn.cancel();
+		if (!on || c?.kind !== 'passage') return;
+		const t = texts.get(tr()) || primary(c.b), ch = await t.chapter(c.b, c.c);
+		const text = versesOf(c.b, c.c).filter(v => v >= c.v1 && v <= c.v2).map(v => stripTags(ch.get(v)?.html || '')).join(' ').replace(/\s+/g, ' ').trim();
+		if (card !== c || !on) return;
+		const l = lang(t.path), v = voice(l);
+		if (!v && voices.length) toast(`This phone has no voice for ${label(t.path)}: trying anyway`);
+		const parts = text.match(/[^.!?។៕;:]+[.!?។៕;:]*\s*/g) || [text || ' '];
+		parts.forEach((p, i) => {
+			const u = new SpeechSynthesisUtterance(p);
+			u.lang = v?.lang || l; if (v) u.voice = v;
+			u.rate = S.ttsRate || 1;
+			if (i === parts.length - 1) u.onend = () => { if (on && card === c && current === c) setTimeout(() => { if (on && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350) };
+			u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') { toast("Couldn't read it aloud: " + e.error); stop() } };
+			syn.speak(u);
+		});
+	}
+	function stop() { on = false; syn?.cancel(); lock?.release?.().catch(() => {}); lock = null; button() }
+	return {
+		get on() { return on },
+		async toggle() {
+			if (!syn) return toast("This browser can't read aloud");
+			if (on) return stop();
+			on = true; button();
+			try { lock = await navigator.wakeLock?.request('screen') } catch (e) { /* not here */ }
+			say(current);
+		},
+		say: c => { if (on) say(c) }, stop,
+	};
+})();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && speech.on) navigator.wakeLock?.request('screen').catch(() => {}) });
 
 // ---- Comments: people's, then the commentaries' (each a comment, its other paragraphs replies) ----
 // A commentary's notes in paragraphs: [{ref, html}]; a heading goes with what follows it
@@ -1010,7 +1074,7 @@ function help() {
 	h.innerHTML = `<div><h2>The Bible, a verse at a time</h2><div class="g">
 		<b>↑</b><span>Swipe up: the next verse</span><b>↓</b><span>Swipe down: the verse before</span>
 		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span>
-		<b>💬</b><span>People’s comments and the commentaries</span></div>
+		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span></div>
 		<p class="hint">Your journey is every book in about the order it happened. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist() };
 	document.body.append(h);
@@ -1092,6 +1156,10 @@ async function openSettings() {
 		${langs.map(l => `<details class="lang" ${trs.some(p => p.startsWith(l + '/')) ? 'open' : ''}><summary>${title(l)}</summary><div class="chips">${bibles.filter(d => d[0].startsWith(l + '/')).map(d => `<button class="chip tr-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(label(d[0]))}</button>`).join('')}</div></details>`).join('')}
 		<h4>Parallel layout</h4>
 		<div class="chips"><button class="chip lay" data-v="stack">Verse by verse</button><button class="chip lay" data-v="cols">Side by side</button></div>
+		<h4>Listen in</h4>
+		<div class="chips" id="ttsTr"></div>
+		<div class="chips" style="margin-top:6px">${[.8, 1, 1.2, 1.4].map(r => `<button class="chip rate" data-r="${r}">${r}×</button>`).join('')}</div>
+		<p class="legend">The speech your phone has. Khmer needs a Khmer voice (on Android: Settings → Text-to-speech → Google → install Khmer).</p>
 		<h4>Text size</h4>
 		<div class="row"><button class="btn" id="szm">A−</button><span id="szv">${S.size}px</span><button class="btn" id="szp">A+</button></div>
 		<h4>Reading plan</h4>
@@ -1115,6 +1183,10 @@ async function openSettings() {
 		s.querySelectorAll('.tr-chip').forEach(c => { const i = trs.indexOf(c.dataset.p); c.classList.toggle('on', i >= 0); c.innerHTML = (i >= 0 ? `<span class="ord">${i + 1}</span>` : '') + esc(label(c.dataset.p)) });
 		s.querySelector('#picked').innerHTML = trs.map((p, i) => `<span class="chip on"><span class="ord">${i + 1}</span>${esc(label(p))}</span>`).join('') || '<span class="legend">Pick at least one</span>';
 		s.querySelectorAll('.nt-chip').forEach(c => c.classList.toggle('on', nts.includes(c.dataset.p)));
+		const tt = trs.includes(S.ttsTr) ? S.ttsTr : trs[0];
+		s.querySelector('#ttsTr').innerHTML = trs.map(p => `<button class="chip tts-tr${p === tt ? ' on' : ''}" data-p="${p}">${esc(label(p))}</button>`).join('');
+		s.querySelectorAll('.tts-tr').forEach(c => c.onclick = () => { S.ttsTr = c.dataset.p; drawChips() });
+		s.querySelectorAll('.rate').forEach(c => c.classList.toggle('on', +c.dataset.r === (S.ttsRate || 1)));
 		s.querySelectorAll('.lay').forEach(c => c.classList.toggle('on', c.dataset.v === S.layout));
 		s.querySelectorAll('.ord-c').forEach(c => c.classList.toggle('on', c.dataset.v === S.order));
 	};
@@ -1124,6 +1196,7 @@ async function openSettings() {
 	s.querySelectorAll('.ord-c').forEach(c => c.onclick = () => { S.order = c.dataset.v; drawChips() });
 	const size = d => { S.size = Math.max(13, Math.min(28, S.size + d)); s.querySelector('#szv').textContent = S.size + 'px'; document.documentElement.style.setProperty('--size', S.size + 'px') };
 	s.querySelector('#szm').onclick = () => size(-1);
+	s.querySelectorAll('.rate').forEach(c => c.onclick = () => { S.ttsRate = +c.dataset.r; drawChips() });
 	s.querySelector('#szp').onclick = () => size(1);
 	s.querySelector('#prog').onclick = openProgress;
 	s.querySelector('#savedList').onclick = () => { s.close(); openSaved() };
