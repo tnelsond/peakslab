@@ -39,8 +39,6 @@ button { font: inherit; color: inherit; cursor: pointer }
 #top { position: fixed; left: 0; right: 0; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px; padding: calc(env(safe-area-inset-top) + 8px) 10px 8px; background: linear-gradient(#0008, #0000) }
 #top .logo { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-right: auto; text-shadow: 0 1px 4px #0008 }
 #top .logo img { height: 24px }
-#journey { display: flex; align-items: center; gap: 6px; max-width: 46%; border: 1px solid #fff4; background: #0003; backdrop-filter: blur(6px); color: #fff; border-radius: 999px; padding: 4px 10px 4px 6px; font-size: 13px; white-space: nowrap; overflow: hidden }
-#journey span { overflow: hidden; text-overflow: ellipsis }
 .icon-btn { border: 0; background: none; padding: 7px; border-radius: 10px; display: grid; place-items: center; color: #fff }
 .icon-btn svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 3px #0009) }
 
@@ -86,9 +84,6 @@ button { font: inherit; color: inherit; cursor: pointer }
 .caption .why { display: inline-block; margin-top: 6px; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #fff2; backdrop-filter: blur(6px); text-shadow: none }
 .caption .meta { font-size: 13px; opacity: .85; margin-top: 5px }
 .caption .why.ad { background: #fffd; color: #222; text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; font-weight: 800 } /* a psalm break, like an ad */
-.caption .home { display: block; margin-top: 6px; border: 1px solid #fff5; background: #0003; border-radius: 999px; padding: 2px 10px; font-size: 12px; opacity: .85; backdrop-filter: blur(4px) }
-#journey.glow { animation: glow 2.4s ease-in-out infinite; border-color: var(--theme-glow) }
-@keyframes glow { 50% { box-shadow: 0 0 0 4px #fff2, 0 0 18px var(--theme-glow) } }
 .comment [data-xref] { color: #3897f0; cursor: pointer }
 .caption .meta b.saved { color: var(--accent) }
 
@@ -228,7 +223,6 @@ details.lang .chips { padding: 6px 0 4px }
 <canvas id="fx"></canvas>
 <header id="top">
 	<div class="logo"><img src="/peakslab.svg" alt=""><span>Swipe</span></div>
-	<button id="journey" title="Back to your journey" hidden></button>
 	<button class="icon-btn" id="savedBtn" title="Saved"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
 	<button class="icon-btn" id="shelfBtn" title="Books and progress"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
 	<button class="icon-btn" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>

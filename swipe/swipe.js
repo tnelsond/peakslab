@@ -263,7 +263,7 @@ function passageCard(b, reason, at, extra) {
 	return {kind: 'passage', b, c, v1, v2: v1, reason, ...extra}; // (one verse)
 }
 // Back on the journey (quietly: just its next passage)
-const journeyPassage = () => { S.mode = 'journey'; S.streak = S.bored = 0; S.nudge = false; return passageCard(journeyBook(), 'Back on your journey') };
+const journeyPassage = () => { S.mode = 'journey'; S.streak = S.bored = 0; return passageCard(journeyBook(), 'Back on your journey') };
 
 // ---- What you like: interest in each book, learned from what you do ----
 // Each passage is timed: long enough to read it (for its length) counts as attention. Reading on (up)
@@ -429,7 +429,6 @@ async function readOn(card) {
 	}
 	if (wasJourney) { S.mode = 'journey'; return passageCard(b, 'Your journey', nx) }
 	S.mode = 'detour'; S.detour = b;
-	if (++S.streak >= (S.patience || 6)) S.nudge = true; // (the journey's place glows at the top, that's all)
 	return passageCard(b, card.ad || card.review || card.probe || /^(A taste|Because)/.test(card.reason || '') ? `Reading on in ${bookName(b)}` : card.reason, nx, {side: true});
 }
 // Down: the verse before (across chapters and books); in a break, only within it
@@ -552,7 +551,6 @@ async function passageEl(card) {
 		<div class="card-body ${cols ? 'cols' : ''}">${html}</div>
 		<div class="caption">
 			${card.reason ? `<span class="why${card.ad ? ' ad' : ''}">${esc(card.reason)}</span>` : ''}
-			${!card.ad && !card.review && S.nudge && card.b !== journeyBook() ? `<button class="home">↩ ${esc(bookName(journeyBook()))} ${posOf(journeyBook()).join(':')}</button>` : ''}
 			<div class="meta"></div>
 		</div>
 		<div class="rail">
@@ -565,7 +563,6 @@ async function passageEl(card) {
 	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
 	el.querySelector('.shr').onclick = () => share(card);
-	el.querySelector('.home')?.addEventListener('click', () => $('#journey').click());
 	return el;
 }
 // Progress where you are: this chapter, this book, the whole Bible (redrawn as you read)
@@ -629,16 +626,6 @@ async function show(card, enter = 'in-up') {
 	el.style.visibility = '';
 	el.classList.add(enter);
 	$('#loading')?.remove();
-	updateJourney();
-}
-function updateJourney() {
-	const jb = journeyBook(), j = $('#journey');
-	if (!jb) return;
-	const [c, v] = posOf(jb), onIt = current?.b === jb && !current.ad && !current.review;
-	j.hidden = false;
-	j.classList.toggle('glow', !onIt && !!S.nudge); // Away a while: your place glows, that's all
-	j.innerHTML = `<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="#fff3" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="hsl(${hueOf(jb) + 40} 80% 62%)" stroke-width="3" stroke-dasharray="${pct(jb) * .503} 50.3" transform="rotate(-90 10 10)"/></svg><span>${onIt ? '' : '↩ '}${esc(bookName(jb))} ${c}:${v}</span>`;
-	j.title = onIt ? 'Your journey: you are on it' : 'Back to your journey';
 }
 
 // Swiping: up and down move the screen, right and left throw the card; far or fast enough, it goes
@@ -908,7 +895,7 @@ function help() {
 		<b>↑</b><span>Swipe up: the next verse</span><b>↓</b><span>Swipe down: the verse before</span>
 		<b>→</b><span>Swipe right: save it (it comes back now and then)</span><b>←</b><span>Swipe left: another book</span>
 		<b>💬</b><span>People’s comments and the commentaries</span></div>
-		<p class="hint">Your journey is every book in about the order it happened. Wander off whenever you like: it keeps your place in every book (the top shows where your journey is), learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
+		<p class="hint">Your journey is every book in about the order it happened. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist() };
 	document.body.append(h);
 }
@@ -1060,13 +1047,6 @@ async function apply(reload) {
 $('#shelfBtn').onclick = openShelf;
 $('#setBtn').onclick = openSettings;
 $('#savedBtn').onclick = openSaved;
-$('#journey').onclick = async () => {
-	const jb = journeyBook();
-	if (current?.b === jb && current.kind === 'passage') return toast("You're on your journey");
-	if (current?.kind === 'passage' && current.b !== jb) toast(`${bookName(current.b)} keeps your place`);
-	S.mode = 'journey'; S.streak = S.bored = 0; S.nudge = false;
-	show(passageCard(jb, 'Your journey'), 'in-book');
-};
 document.addEventListener('keydown', e => {
 	if (e.target.closest('input, textarea') || document.querySelector('.sheet-bg, #match, #help')) return;
 	const k = {ArrowDown: 'up', ' ': 'up', j: 'up', ArrowUp: 'back', k: 'back', ArrowRight: 'save', ArrowLeft: 'away'}[e.key];
@@ -1075,7 +1055,24 @@ document.addEventListener('keydown', e => {
 	k === 'back' ? goBack() : go(k);
 });
 document.documentElement.style.setProperty('--size', S.size + 'px');
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(e => console.warn('Service worker:', e));
+if ('serviceWorker' in navigator) {
+	const sw = navigator.serviceWorker;
+	sw.register('/sw.js').catch(e => console.warn('Service worker:', e));
+	let touched = false, reloading = false;
+	['pointerdown', 'keydown'].forEach(t => addEventListener(t, () => { touched = true }, {once: true, capture: true}));
+	const status = () => sw.controller?.postMessage({type: 'getstatus'});
+	sw.addEventListener('message', ({data}) => {
+		if (data?.type === 'filesupdated') status();
+		else if (data?.type === 'status' && data.appUpdated > performance.timeOrigin && !reloading) {
+			reloading = true; persist();
+			touched ? document.addEventListener('visibilitychange', () => document.hidden && location.reload()) : location.reload();
+		}
+	});
+	status();
+	sw.addEventListener('controllerchange', status);
+	sw.controller?.postMessage({type: 'checkupdate'}); // (the service worker checks files.json, at most every 10 minutes)
+	document.addEventListener('visibilitychange', () => { if (!document.hidden) sw.controller?.postMessage({type: 'checkupdate'}) });
+}
 // A new size (turned, resized): the passage fitted again
 let resized;
 addEventListener('resize', () => {
@@ -1093,7 +1090,6 @@ addEventListener('resize', () => {
 		migrate();
 		// Where you were: on a side trip, the journey card first (with the side trip to go back to)
 		const side = S.mode === 'detour' && S.detour && has(S.detour) && !isDone(S.detour);
-		if (side) S.nudge = true; // (on a side trip: where your journey is glows)
 		const start = side ? passageCard(S.detour, 'Your side trip') : passageCard(journeyBook(), 'Your journey');
 		await show(start, 'in-book');
 		if (!S.helped) help();
