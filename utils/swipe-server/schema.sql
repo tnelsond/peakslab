@@ -17,3 +17,8 @@ CREATE TABLE IF NOT EXISTS comment_likes (
 	comment INTEGER NOT NULL, device TEXT NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (comment, device)
 );
+CREATE TABLE IF NOT EXISTS note_likes ( -- a commentary's paragraph, liked: "en-jfb:gen.1.1:0" (its file, the passage, which paragraph)
+	b TEXT NOT NULL, c INTEGER NOT NULL, note TEXT NOT NULL, device TEXT NOT NULL, ts INTEGER NOT NULL,
+	PRIMARY KEY (note, device)
+);
+CREATE INDEX IF NOT EXISTS note_likes_chapter ON note_likes (b, c);

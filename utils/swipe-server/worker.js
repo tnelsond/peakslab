@@ -1,8 +1,9 @@
 // PeakSlab Swipe's comments server: a Cloudflare Worker with a D1 (SQLite) database. Everyone using the app
 // sees the same comments and like counts. See README.md to set it up (free tier is plenty).
-//   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, mine}], likes: [{v1, v2, n, mine}]}
+//   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, mine}], likes: [{v1, v2, n, mine}],
+//                                           notes: {id: {n, mine}}} (the commentaries' comments' likes)
 //   POST /v1/comment {b, c, v1, v2, name, text, d}
-//   POST /v1/like    {b, c, v1, v2, d} (a passage) or {comment, d}: on, or off again
+//   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
 // d is the app's random id for the device: it keeps one like per device, and counts posts for the limit.
 
 // The pages allowed to use it (the app's address); '*' for any
@@ -30,16 +31,18 @@ export default {
 			if (req.method === 'GET' && url.pathname === '/v1/chapter') {
 				const b = url.searchParams.get('b'), c = +url.searchParams.get('c'), d = device(url.searchParams.get('d')) || '';
 				if (!BOOKS.has(b) || !int(c)) return bad(req, 'Which chapter?');
-				const [cs, ls] = await db.batch([
+				const [cs, ls, ns] = await db.batch([
 					db.prepare(`SELECT id, v1, v2, name, text, ts,
 						(SELECT COUNT(*) FROM comment_likes WHERE comment = comments.id) AS likes,
 						EXISTS (SELECT 1 FROM comment_likes WHERE comment = comments.id AND device = ?3) AS mine
 						FROM comments WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts LIMIT 500`).bind(b, c, d),
 					db.prepare(`SELECT v1, v2, COUNT(*) AS n, MAX(device = ?3) AS mine FROM passage_likes WHERE b = ?1 AND c = ?2 GROUP BY v1, v2`).bind(b, c, d),
+					db.prepare(`SELECT note, COUNT(*) AS n, MAX(device = ?3) AS mine FROM note_likes WHERE b = ?1 AND c = ?2 GROUP BY note`).bind(b, c, d),
 				]);
 				return json(req, {
 					comments: cs.results.map(x => ({...x, id: String(x.id), mine: !!x.mine})),
 					likes: ls.results.map(x => ({...x, mine: !!x.mine})),
+					notes: Object.fromEntries(ns.results.map(x => [x.note, {n: x.n, mine: !!x.mine}])),
 				});
 			}
 			if (req.method !== 'POST') return bad(req, 'Not found', 404);
@@ -58,7 +61,11 @@ export default {
 			}
 			if (url.pathname === '/v1/like') {
 				let on;
-				if (p.comment != null) {
+				if (p.note != null) { // A commentary's paragraph: "en-jfb:gen.1.1:0" (its file, the passage, which paragraph)
+					if (typeof p.note !== 'string' || !/^[a-z]{2,4}-[\w-]{1,30}:[0-9a-z]{3}\.\d{1,3}\.\d{1,3}:\d{1,3}$/.test(p.note) || !BOOKS.has(p.b) || !int(p.c) || !p.note.includes(`:${p.b}.${p.c}.`)) return bad(req, 'Which note?');
+					const del = await db.prepare('DELETE FROM note_likes WHERE note = ? AND device = ?').bind(p.note, d).run();
+					if ((on = !del.meta?.changes)) await db.prepare('INSERT INTO note_likes (b, c, note, device, ts) VALUES (?, ?, ?, ?, ?)').bind(p.b, p.c, p.note, d, now).run();
+				} else if (p.comment != null) {
 					const id = +p.comment;
 					if (!Number.isInteger(id)) return bad(req, 'Which comment?');
 					const del = await db.prepare('DELETE FROM comment_likes WHERE comment = ? AND device = ?').bind(id, d).run();
