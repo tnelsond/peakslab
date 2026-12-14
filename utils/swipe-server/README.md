@@ -32,6 +32,7 @@ service worker updates it). A reader can also set one in Settings → Comments s
 
 - `GET /v1/chapter?b=gen&c=1&d=DEVICE`: the chapter's comments `[{id, v1, v2, name, text, ts, likes, mine}]` and
   likes `[{v1, v2, n, mine}]` and the commentaries' paragraphs' likes `{id: {n, mine}}`
+- `GET /v1/books`: likes by book `{gen: 120, …}` (books liked more come up more)
 - `POST /v1/comment {b, c, v1, v2, name, text, d}`
 - `POST /v1/like {b, c, v1, v2, d}` (a passage), `{comment, d}` or `{note, b, c, d}` (a commentary's paragraph,
   `en-jfb:gen.1.1:0`): on, or off again

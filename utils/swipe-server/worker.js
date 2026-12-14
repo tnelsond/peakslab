@@ -2,6 +2,7 @@
 // sees the same comments and like counts. See README.md to set it up (free tier is plenty).
 //   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, mine}], likes: [{v1, v2, n, mine}],
 //                                           notes: {id: {n, mine}}} (the commentaries' comments' likes)
+//   GET  /v1/books -> {gen: 120, ...}: likes by book
 //   POST /v1/comment {b, c, v1, v2, name, text, d}
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
 // d is the app's random id for the device: it keeps one like per device, and counts posts for the limit.
@@ -44,6 +45,10 @@ export default {
 					likes: ls.results.map(x => ({...x, mine: !!x.mine})),
 					notes: Object.fromEntries(ns.results.map(x => [x.note, {n: x.n, mine: !!x.mine}])),
 				});
+			}
+			if (req.method === 'GET' && url.pathname === '/v1/books') { // Likes by book: {gen: 120, ...} (what's liked more comes up more)
+				const r = await db.prepare('SELECT b, COUNT(*) AS n FROM passage_likes GROUP BY b').all();
+				return json(req, Object.fromEntries(r.results.map(x => [x.b, x.n])));
 			}
 			if (req.method !== 'POST') return bad(req, 'Not found', 404);
 			const p = await req.json().catch(() => ({})), d = device(p.d), ip = req.headers.get('CF-Connecting-IP') || '';
