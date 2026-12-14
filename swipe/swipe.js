@@ -545,31 +545,44 @@ async function passageEl(card) {
 	const name = bookName(b), en = BOOK[b].en;
 	const el = document.createElement('div');
 	el.className = 'card';
-	el.innerHTML = `${S.bars ? `<div class="pbar" title="${pct(b)}% of ${esc(en)}"><i style="width:${pct(b)}%"></i></div>` : ''}
+	el.innerHTML = `<div class="head">
+			<button class="refbtn" title="Chapters of ${esc(en)}">${avatar(b)}<span><b>${esc(name)} <span class="ref"></span></b>${name !== en ? ` <small>${esc(en)}</small>` : ''} <i>▾</i></span></button>
+			<div class="prog"></div>
+		</div>
 		<div class="card-body ${cols ? 'cols' : ''}">${html}</div>
 		<div class="caption">
-			<div class="ttl">${avatar(b)}<span>${esc(name)} <span class="ref"></span>${name !== en ? ` <small>${esc(en)}</small>` : ''}</span></div>
 			${card.reason ? `<span class="why${card.ad ? ' ad' : ''}">${esc(card.reason)}</span>` : ''}
 			${!card.ad && !card.review && S.nudge && card.b !== journeyBook() ? `<button class="home">↩ ${esc(bookName(journeyBook()))} ${posOf(journeyBook()).join(':')}</button>` : ''}
 			<div class="meta"></div>
 		</div>
 		<div class="rail">
-			<button class="book" title="${esc(name)}: books and progress">${avatar(b)}</button>
+			<button class="book" title="Chapters of ${esc(en)}">${avatar(b)}</button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
 		<div class="stamp yes">Saved ♥</div><div class="stamp no">Other book</div>`;
-	el.querySelector('.book').onclick = openShelf;
+	el.querySelector('.book').onclick = el.querySelector('.refbtn').onclick = () => openChapters(b, c);
+	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
 	el.querySelector('.shr').onclick = () => share(card);
 	el.querySelector('.home')?.addEventListener('click', () => $('#journey').click());
 	return el;
 }
+// Progress where you are: this chapter, this book, the whole Bible (redrawn as you read)
+const chapRead = (b, c) => { const vs = versesOf(b, c), r = new Set(expand(S.read[b]?.[c])); return vs.length ? vs.filter(v => r.has(v)).length / vs.length : 0 };
+function drawProgress(el, card) {
+	const {b, c} = card, en = BOOK[b].en, ch = chapRead(b, c) * 100, bk = totalVerses(b) ? readCount(b) * 100 / totalVerses(b) : 0, all = bibleTotal();
+	const bar = (lbl, p, cls) => `<span class="pb ${cls}" title="${esc(lbl)}: ${p.toFixed(1)}% read"><em>${esc(lbl)}</em><i><u style="width:${p}%"></u></i><small>${p < 10 && p > 0 ? p.toFixed(1) : Math.floor(p)}%</small></span>`;
+	el.querySelector('.prog').innerHTML = bar(`Ch ${c}`, ch, 'c') + bar(en, bk, 'b') + bar('Bible', all, 'a');
+}
+
 // One verse a screen (likes, comments, commentaries and suggestions are about just it), as big as fits:
 // from large type down to 13px, then it scrolls. (A saved range from before is shown whole, the same way.)
 function fit(el, card) {
 	const body = el.querySelector('.card-body');
 	const over = () => body.scrollHeight > body.clientHeight + 1;
+	const head = el.querySelector('.head')?.getBoundingClientRect().bottom; // (the text between the head and the caption)
+	if (head) body.style.top = head + 10 + 'px';
 	const cap = el.querySelector('.caption').getBoundingClientRect().top; // (the text ends above the caption, however tall it is)
 	if (cap > 0) body.style.bottom = Math.max(0, el.getBoundingClientRect().bottom - cap + 14) + 'px';
 	let px = Math.round(S.size * (card.v2 > card.v1 ? 1 : 1.45));
@@ -689,7 +702,7 @@ async function go(how) {
 		el.style.opacity = 0;
 	}
 	try {
-		const [next] = await Promise.all([nextCard(card, how), wait(280)]);
+		const [next] = await Promise.all([nextCard(card, how), wait(150)]);
 		await show(next, next.b !== card.b || how === 'away' ? 'in-book' : how === 'save' ? 'in-save' : 'in-up');
 	} catch (e) { console.error(e); toast('Something went wrong: ' + e.message) }
 	busy = false;
@@ -703,7 +716,7 @@ async function goBack() {
 	learn(current, 'down');
 	const el = deck.querySelector('.card:last-child');
 	if (el) { el.classList.add('go'); el.style.transform = 'translateY(70%)'; el.style.opacity = 0 }
-	await wait(260);
+	await wait(140);
 	try { await show(prev, 'in-down') } catch (e) { console.error(e) }
 	busy = false;
 }
@@ -847,11 +860,21 @@ function openSaved() {
 		: '<div class="empty">Swipe right (or double tap) on a passage to save it.</div>');
 	s.querySelectorAll('.saved-item').forEach(bt => bt.onclick = () => { s.close(); const x = xs[+bt.dataset.i]; show({kind: 'passage', b: x.b, c: x.c, v1: x.v1, v2: x.v2, fixed: true, reason: 'Saved'}, 'in-book') });
 }
+// A book's chapters, each filled as far as you've read it; tap one to read it (from its start)
+function openChapters(b, here) {
+	const cs = chaptersOf(b), pc = posOf(b)[0];
+	const s = sheet(`${esc(bookName(b))}${bookName(b) !== BOOK[b].en ? ` · ${esc(BOOK[b].en)}` : ''}`, `
+		<p class="legend">${pct(b)}% read · ${readCount(b).toLocaleString()} of ${totalVerses(b).toLocaleString()} verses · <a href="#" class="to-books">Other books</a></p>
+		<div class="chapters" style="${themeVars(b)}">${cs.map(c => { const f = chapRead(b, c); return `<button data-c="${c}" class="${c === here ? 'here' : ''} ${c === pc && !isDone(b) ? 'at' : ''} ${f >= 1 ? 'done' : ''}" style="--f:${f * 100}%">${c}</button>` }).join('')}</div>
+		<p class="legend">Filled: how much of each chapter you’ve read. Outlined: where you were.</p>`);
+	s.querySelectorAll('.chapters button').forEach(bt => bt.onclick = () => { s.close(); pick(b, +bt.dataset.c) });
+	s.querySelector('.to-books').onclick = e => { e.preventDefault(); s.close(); openShelf() };
+}
 function openShelf() {
 	const jb = journeyBook(), seq = order().filter(has);
-	const s = sheet(`Books · <a href="#" class="to-prog">${bibleTotal().toFixed(1)}% read</a>`, `<p class="legend">${S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve read; tap one to read it now. Your journey keeps its place.</p>
+	const s = sheet(`Books · <a href="#" class="to-prog">${bibleTotal().toFixed(1)}% read</a>`, `<p class="legend">${S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve read; tap one for its chapters. Your journey keeps its place.</p>
 		<div class="shelf">${seq.map(b => `<button data-b="${b}" class="${b === jb ? 'here' : ''} ${isDone(b) ? 'done' : ''}">${avatar(b)}${esc(bookName(b))}</button>`).join('')}</div>`);
-	s.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { s.close(); pick(bt.dataset.b) });
+	s.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { s.close(); openChapters(bt.dataset.b) });
 	s.querySelector('.to-prog').onclick = e => { e.preventDefault(); s.close(); openProgress() };
 }
 // Progress: the whole Bible, each Testament, every book (tap one to read it)
@@ -863,20 +886,20 @@ function openProgress() {
 	const done = seq.filter(isDone).length, saved = Object.keys(S.liked).length;
 	const row = b => { const [c, v] = posOf(b), p = pct(b);
 		return `<button class="prow ${b === jb ? 'here' : ''}" data-b="${b}" style="${themeVars(b)}">${avatar(b)}<span>${esc(bookName(b))}${bookName(b) !== BOOK[b].en ? ` <small>${esc(BOOK[b].en)}</small>` : ''}</span>
-			<small>${isDone(b) ? '✓ read' : readCount(b) ? `${p}% · at ${c}:${v}` : b === jb ? 'up next' : ''}</small><span class="meter"><i style="width:${p}%"></i></span></button>` };
+			<small>${isDone(b) ? '✓ read' : readCount(b) ? `${p}% · at ${c}:${v}` : b === jb ? 'up next' : ''}</small><span class="strip">${chaptersOf(b).map(c => `<i style="--f:${chapRead(b, c)}" title="${c}"></i>`).join('')}</span></button>` };
 	const s = sheet('Your progress', `
 		<div class="prog-top"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" fill="none" stroke="var(--line)" stroke-width="9"/><circle cx="42" cy="42" r="36" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${all * 2.262} 226.2" transform="rotate(-90 42 42)"/></svg>
 			<div><div class="big">${all.toFixed(1)}%</div><div class="sm">of the Bible: ${r.toLocaleString()} of ${t.toLocaleString()} verses<br>${done} of ${seq.length} books finished · ${saved} passage${saved === 1 ? '' : 's'} saved</div></div></div>
 		<div class="split"><div><b>${part(seq.filter(b => !nt.has(b)))}%</b><small>Old Testament</small></div><div><b>${part(seq.filter(b => nt.has(b)))}%</b><small>New Testament</small></div></div>
-		<p class="legend">${S.order === 'canon' ? 'Bible order' : 'Your journey, in chronological order'}. Tap a book to read it now.</p>
+		<p class="legend">${S.order === 'canon' ? 'Bible order' : 'Your journey, in chronological order'}. Each book’s strip is its chapters, brighter as you read them. Tap a book for its chapters.</p>
 		${seq.map(row).join('')}`);
-	s.querySelectorAll('.prow').forEach(bt => bt.onclick = () => { document.querySelectorAll('.sheet-bg').forEach(x => x.close?.()); pick(bt.dataset.b) });
+	s.querySelectorAll('.prow').forEach(bt => bt.onclick = () => { document.querySelectorAll('.sheet-bg').forEach(x => x.close?.()); openChapters(bt.dataset.b) });
 }
 // A book picked: read it now (where you were in it); the journey keeps its place
-async function pick(b) {
+async function pick(b, c) {
 	if (isDone(b)) { delete S.read[b]; delete S.pos[b] } // (again, from the start)
 	S.mode = b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? b : null; S.streak = S.bored = 0; S.patience = 10;
-	show(passageCard(b, b === journeyBook() ? 'Your journey' : 'You picked it'), 'in-book');
+	show(passageCard(b, b === journeyBook() ? 'Your journey' : 'You picked it', c ? [c, versesOf(b, c)[0] || 1] : undefined), 'in-book');
 }
 function help() {
 	const h = document.createElement('div');
@@ -892,7 +915,7 @@ function help() {
 function sheet(title, html, opts = {}) {
 	const bg = document.createElement('div');
 	bg.className = 'sheet-bg';
-	bg.innerHTML = `<div class="sheet"><div class="sheet-head"><h3>${title}</h3><button class="icon-btn x" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${opts.tabs || ''}<div class="sheet-body">${html}</div>${opts.foot || ''}</div>`;
+	bg.innerHTML = `<div class="sheet"><div class="grip"></div><div class="sheet-head"><h3>${title}</h3><button class="icon-btn x" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${opts.tabs || ''}<div class="sheet-body">${html}</div>${opts.foot || ''}</div>`;
 	const close = () => { bg.remove(); document.removeEventListener('keydown', key) };
 	const key = e => { if (e.key === 'Escape') close() };
 	bg.onclick = e => { if (e.target === bg) close() };
@@ -900,7 +923,33 @@ function sheet(title, html, opts = {}) {
 	document.addEventListener('keydown', key);
 	document.body.append(bg);
 	bg.close = close;
+	dragDown(bg);
 	return bg;
+}
+// A sheet dragged down far enough closes; less, it springs back
+function dragDown(bg) {
+	const sh = bg.querySelector('.sheet'), body = bg.querySelector('.sheet-body');
+	let y0 = null, dy = 0, on = false, t0 = 0;
+	const start = (y, t) => { if (t.closest('.compose, input, textarea') || (t.closest('.sheet-body') && body.scrollTop > 0)) return; y0 = y; dy = 0; on = false; t0 = performance.now() };
+	const move = (y, e) => {
+		if (y0 == null) return;
+		dy = y - y0;
+		if (!on) { if (dy > 8) on = true; else { if (dy < -4) y0 = null; return } }
+		if (e.cancelable) e.preventDefault();
+		sh.style.transition = 'none'; sh.style.transform = `translateY(${Math.max(0, dy)}px)`;
+	};
+	const end = () => {
+		if (y0 == null) return;
+		y0 = null;
+		if (!on) return;
+		sh.style.transition = 'transform .16s ease-out';
+		if (dy > 100 || dy / (performance.now() - t0) > .5) { sh.style.transform = 'translateY(100%)'; setTimeout(() => bg.close?.(), 150) }
+		else sh.style.transform = '';
+	};
+	sh.addEventListener('touchstart', e => start(e.touches[0].clientY, e.target), {passive: true});
+	sh.addEventListener('touchmove', e => move(e.touches[0].clientY, e), {passive: false});
+	sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
+	sh.querySelector('.sheet-head').addEventListener('mousedown', e => { if (e.target.closest('button')) return; start(e.clientY, e.target); const mm = ev => move(ev.clientY, ev), mu = () => { end(); removeEventListener('mousemove', mm); removeEventListener('mouseup', mu) }; addEventListener('mousemove', mm); addEventListener('mouseup', mu) });
 }
 // Notes' HTML, but only the harmless parts: tags we know, http(s) links
 function clean(html) {
@@ -952,7 +1001,6 @@ async function openSettings() {
 		<p class="legend">${COMMENTS_SERVER ? 'Leave it empty for the app’s own server.' : 'Set up one with utils/swipe-server (a free Cloudflare Worker) and everyone using the app shares comments and likes.'}</p>
 		<h4>Progress</h4>
 		<div class="row"><button class="btn" id="prog">See your progress: the Bible and every book</button></div>
-		<div class="chips" style="margin-top:8px"><button class="chip" id="bars">Progress bar on every card</button></div>
 		<h4>Saved passages</h4>
 		<p class="legend">When you’re swiping left they come back now and then: a day after you save one, then 3 days, a week, 2 weeks, a month… Swipe right when one comes back to see it again later, left and it won’t come back. ${Object.keys(S.liked).length} saved, ${Object.values(S.liked).filter(x => x.due <= Date.now()).length} due.</p>
 		<h4>Start over</h4>
@@ -973,16 +1021,13 @@ async function openSettings() {
 	s.querySelector('#szm').onclick = () => size(-1);
 	s.querySelector('#szp').onclick = () => size(1);
 	s.querySelector('#prog').onclick = openProgress;
-	const bars = s.querySelector('#bars');
-	bars.classList.toggle('on', !!S.bars);
-	bars.onclick = () => { S.bars = !S.bars; bars.classList.toggle('on', S.bars) };
 	s.querySelector('#reset').onclick = () => {
 		if (!confirm('Start over? Your place in every book is forgotten (your comments stay).')) return;
 		Object.assign(S, {pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
 		trs = [...S.trs]; s.close(); apply(true);
 	};
 	drawChips();
-	const close = s.close, was = () => JSON.stringify([S.layout, S.size, S.order, S.bars, S.notes, S.server]), before = was();
+	const close = s.close, was = () => JSON.stringify([S.layout, S.size, S.order, S.notes, S.server]), before = was();
 	s.close = () => {
 		close();
 		S.name = s.querySelector('#nm').value.trim().slice(0, 40);

@@ -31,7 +31,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 
 /* The backdrop: the book's scene (faded in a chapter at a time) and its particles */
 #bg { position: fixed; inset: 0; overflow: hidden }
-#bg canvas.scene { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transform: scale(1.06); transition: opacity .85s ease, transform 6s ease-out }
+#bg canvas.scene { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transform: scale(1.06); transition: opacity .4s ease, transform 4s ease-out }
 #bg canvas.scene.on { opacity: 1; transform: scale(1) }
 #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none }
 
@@ -60,9 +60,29 @@ button { font: inherit; color: inherit; cursor: pointer }
 .cols .tr + .tr { margin: 0 }
 .cols .vn-row { grid-column: 1 / -1; margin-bottom: -12px }
 .missing { opacity: .6; font-style: italic; font-size: .85em }
+.head { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 50px); padding: 4px 14px 0; z-index: 4; text-shadow: 0 1px 4px #000c }
+.refbtn { display: flex; align-items: center; gap: 9px; border: 0; background: none; color: #fff; padding: 0; text-align: left; max-width: 100% }
+.refbtn .avatar { width: 34px; height: 34px }
+.refbtn .avatar b { font-size: 9.5px }
+.refbtn b { font-size: 18px; white-space: nowrap }
+.refbtn small { opacity: .75; font-size: 13px }
+.refbtn i { font-style: normal; opacity: .7; font-size: 12px }
+.prog { display: flex; gap: 10px; margin-top: 7px }
+.pb { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 5px; font: 600 10.5px/1 system-ui, sans-serif }
+.pb em { font-style: normal; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70px }
+.pb i { height: 4px; border-radius: 2px; background: #fff3; overflow: hidden; min-width: 20px }
+.pb u { display: block; height: 100%; background: var(--theme-glow); text-decoration: none }
+.pb.b u { background: var(--theme) }
+.pb.a u { background: #fff }
+.pb small { opacity: .8 }
+.chapters { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px; margin: 6px 0 10px }
+.chapters button { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; color: var(--text); font: 600 15px/1 system-ui, sans-serif; background: linear-gradient(to top, color-mix(in srgb, var(--g1) 55%, transparent) var(--f), var(--soft) var(--f)) }
+.chapters button.done { background: var(--g1); color: #fff; border-color: var(--g1) }
+.chapters button.at { outline: 2px solid var(--accent); outline-offset: 1px }
+.chapters button.here { box-shadow: 0 0 0 4px color-mix(in srgb, var(--g2) 40%, transparent) }
+.prow .strip { grid-column: 2 / 4; height: 7px; display: flex; gap: 1px; border-radius: 3px; overflow: hidden }
+.prow .strip i { flex: 1; background: color-mix(in srgb, var(--g1) calc(var(--f) * 100%), var(--line)) }
 .caption { position: absolute; left: 16px; right: 80px; bottom: calc(env(safe-area-inset-bottom) + 18px); text-shadow: 0 1px 4px #000c }
-.caption .ttl { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px }
-.caption .ttl small { font-weight: 400; opacity: .75; font-size: 13px }
 .caption .why { display: inline-block; margin-top: 6px; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #fff2; backdrop-filter: blur(6px); text-shadow: none }
 .caption .meta { font-size: 13px; opacity: .85; margin-top: 5px }
 .caption .why.ad { background: #fffd; color: #222; text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; font-weight: 800 } /* a psalm break, like an ad */
@@ -71,8 +91,6 @@ button { font: inherit; color: inherit; cursor: pointer }
 @keyframes glow { 50% { box-shadow: 0 0 0 4px #fff2, 0 0 18px var(--theme-glow) } }
 .comment [data-xref] { color: #3897f0; cursor: pointer }
 .caption .meta b.saved { color: var(--accent) }
-.pbar { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: #fff2; z-index: 6 }
-.pbar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--theme) }
 
 /* The buttons on the right (only what no swipe does) */
 .rail { position: absolute; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 24px); display: flex; flex-direction: column; align-items: center; gap: 16px }
@@ -84,15 +102,15 @@ button { font: inherit; color: inherit; cursor: pointer }
 .caption .avatar b { font-size: 9.5px }
 
 /* Moving: up and down like reels, right and left like cards */
-.card.go { transition: transform .38s cubic-bezier(.2, .8, .2, 1), opacity .38s }
+.card.go { transition: transform .18s cubic-bezier(.4, 0, 1, 1), opacity .18s }
 .card.snap { transition: transform .25s cubic-bezier(.3, 1.4, .6, 1) }
-.card.in-up { animation: inUp .42s cubic-bezier(.2, .8, .2, 1) }
-.card.in-down { animation: inDown .42s cubic-bezier(.2, .8, .2, 1) }
-.card.in-book { animation: inBook .6s cubic-bezier(.2, .8, .2, 1) }
-.card.in-save { animation: inSave .45s ease-out }
-@keyframes inUp { from { transform: translateY(40%); opacity: 0 } }
-@keyframes inDown { from { transform: translateY(-40%); opacity: 0 } }
-@keyframes inBook { from { transform: scale(.88); opacity: 0; filter: blur(6px) } }
+.card.in-up { animation: inUp .22s cubic-bezier(.2, .8, .2, 1) }
+.card.in-down { animation: inDown .22s cubic-bezier(.2, .8, .2, 1) }
+.card.in-book { animation: inBook .3s cubic-bezier(.2, .8, .2, 1) }
+.card.in-save { animation: inSave .24s ease-out }
+@keyframes inUp { from { transform: translateY(25%); opacity: 0 } }
+@keyframes inDown { from { transform: translateY(-25%); opacity: 0 } }
+@keyframes inBook { from { transform: scale(.94); opacity: 0 } }
 @keyframes inSave { from { transform: translateY(14%); opacity: 0 } }
 .stamp { position: absolute; top: 38%; padding: 8px 16px; border: 4px solid; border-radius: 14px; font: 900 24px/1 system-ui, sans-serif; letter-spacing: .05em; opacity: 0; pointer-events: none; text-transform: uppercase; background: #0005; backdrop-filter: blur(4px); text-shadow: none }
 .stamp.yes { left: 24px; color: var(--accent); transform: rotate(-12deg) }
@@ -117,12 +135,14 @@ button { font: inherit; color: inherit; cursor: pointer }
 
 /* Sheets (comments, settings ...) */
 .sheet-bg { position: fixed; inset: 0; background: #0007; z-index: 10; display: flex; align-items: flex-end; justify-content: center; animation: fade .2s; touch-action: auto }
-.sheet { background: var(--card); color: var(--text); width: min(640px, 100%); max-height: 86vh; border-radius: 20px 20px 0 0; display: flex; flex-direction: column; animation: up .28s cubic-bezier(.2, .8, .2, 1); padding-bottom: env(safe-area-inset-bottom) }
+.sheet { background: var(--card); color: var(--text); width: min(640px, 100%); max-height: 86vh; border-radius: 20px 20px 0 0; display: flex; flex-direction: column; animation: up .2s cubic-bezier(.2, .8, .2, 1); padding-bottom: env(safe-area-inset-bottom) }
+.grip { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 8px auto -4px; flex: none } /* drag it down to close */
+.sheet-head { touch-action: none }
 @keyframes up { from { transform: translateY(40%); opacity: .4 } }
 @keyframes fade { from { opacity: 0 } }
 .sheet .icon-btn { color: var(--text) }
 .sheet .icon-btn svg { filter: none }
-.sheet-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--line) }
+.sheet-head { display: flex; align-items: center; gap: 8px; padding: 10px 16px 10px; border-bottom: 1px solid var(--line); cursor: grab }
 .sheet-head h3 { margin: 0; font-size: 16px; flex: 1; text-align: center }
 .sheet-body { overflow-y: auto; padding: 6px 16px 16px; flex: 1 }
 .comment { display: flex; gap: 10px; padding: 10px 0 }
