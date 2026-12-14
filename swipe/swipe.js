@@ -354,13 +354,6 @@ const likeKey = x => `${x.b} ${x.c}:${x.v1}-${x.v2}`;
 function remember(card) {
 	S.liked[likeKey(card)] ||= {b: card.b, c: card.c, v1: card.v1, v2: card.v2, at: Date.now(), step: 0, due: Date.now() + DAY};
 }
-function dueReview() {
-	const now = Date.now(), due = Object.values(S.liked).filter(x => x.due <= now && has(x.b)).sort((x, y) => x.due - y.due)[0];
-	if (!due) return null;
-	const days = Math.round((now - due.at) / DAY);
-	return {kind: 'passage', review: true, fixed: true, b: due.b, c: due.c, v1: due.v1, v2: due.v2,
-		reason: `♥ You saved this ${days < 1 ? 'today' : days === 1 ? 'yesterday' : days + ' days ago'}`};
-}
 
 // ---- Breaks: a psalm or a proverb ----
 // Only when you're swiping left (the second time in a row, and every other time after): never while
@@ -386,6 +379,14 @@ function breakCard() {
 // Up: the next verse (into the next chapter, the next book); right: saved, then the next verse; left:
 // another book (or a break, or a saved verse back again); a break: on to its end, then another book.
 async function nextCard(card, how) {
+	if (S.view === 'review') {
+		const x = card.review && S.liked[likeKey(card)];
+		if (x && how === 'save') { x.step = Math.min(x.step + 1, STEPS.length - 1); x.due = Date.now() + STEPS[x.step] * DAY }
+		else if (x && how === 'away') { delete S.liked[likeKey(card)]; setLike(card, false) }
+		else if (x) x.due = Math.max(x.due, Date.now() + STEPS[x.step] * DAY);
+		tabs();
+		return reviewCard((card.ri ?? -1) + 1);
+	}
 	if (card.ad) {
 		if (how !== 'away') {
 			markRead(card.b, card.c, card.v1, card.v2);
@@ -406,8 +407,6 @@ async function nextCard(card, how) {
 	if (how !== 'away') return readOn(card);
 	S.bored = (S.bored || 0) + 1;
 	if (S.mode === 'detour' && S.bored >= 5) return journeyPassage(); // Nothing grabbing you: where you were
-	const r = S.bored >= 2 && Math.random() < .3 && dueReview();
-	if (r) return r;
 	S.mode = 'detour'; S.streak = 0;
 	const s = await suggest(card.b);
 	S.detour = s.b;
@@ -431,6 +430,32 @@ async function readOn(card) {
 	S.mode = 'detour'; S.detour = b;
 	return passageCard(b, card.ad || card.review || card.probe || /^(A taste|Because)/.test(card.reason || '') ? `Reading on in ${bookName(b)}` : card.reason, nx, {side: true});
 }
+// ---- Two modes: Read (new reading) and Saved (only your saved verses, the due ones first) ----
+// In Saved: right, it comes back later than last time; left, forget it; up, the next one (it comes back
+// when it's due again); down, the one before.
+let reviewList = [];
+const reviewQueue = () => { const now = Date.now(); return Object.values(S.liked).filter(x => has(x.b)).sort((x, y) => (x.due > now) - (y.due > now) || x.due - y.due) };
+const dueCount = () => Object.values(S.liked).filter(x => x.due <= Date.now()).length;
+function reviewCard(i) {
+	const x = reviewList[i];
+	if (!x) return {kind: 'empty', ri: i};
+	const due = x.due <= Date.now(), days = Math.ceil((x.due - Date.now()) / DAY);
+	return {kind: 'passage', review: true, fixed: true, ri: i, b: x.b, c: x.c, v1: x.v1, v2: x.v2,
+		reason: due ? `Due · saved ${since(x.at)}` : `Saved ${since(x.at)} · due in ${days} day${days === 1 ? '' : 's'}`};
+}
+function tabs() {
+	document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === (S.view || 'read')));
+	const n = dueCount();
+	$('#modes .n').textContent = n || '';
+}
+async function setView(m) {
+	if ((S.view || 'read') === m && current) return;
+	S.view = m; tabs();
+	if (m === 'review') { reviewList = reviewQueue(); return show(reviewCard(0), 'in-book') }
+	const r = S.readAt;
+	show(r && has(r.b) ? {...r, kind: 'passage'} : passageCard(journeyBook(), 'Your journey'), 'in-book');
+}
+
 // Down: the verse before (across chapters and books); in a break, only within it
 function previousCard(card) {
 	let p = before(card.b, card.c, card.v1), b = card.b;
@@ -549,6 +574,7 @@ async function passageEl(card) {
 			<div class="prog"></div>
 		</div>
 		<div class="card-body ${cols ? 'cols' : ''}">${html}</div>
+		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
 		<div class="caption">
 			${card.reason ? `<span class="why${card.ad ? ' ad' : ''}">${esc(card.reason)}</span>` : ''}
 			<div class="meta"></div>
@@ -558,19 +584,19 @@ async function passageEl(card) {
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
-		<div class="stamp yes">Saved ♥</div><div class="stamp no">Other book</div>`;
+		<div class="stamp yes">${card.review ? 'Later ♥' : 'Saved ♥'}</div><div class="stamp no">${card.review ? 'Forget' : 'Other book'}</div>`;
 	el.querySelector('.book').onclick = el.querySelector('.refbtn').onclick = () => openChapters(b, c);
 	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
 	el.querySelector('.shr').onclick = () => share(card);
 	return el;
 }
-// Progress where you are: this chapter, this book, the whole Bible (redrawn as you read)
+// Progress where you are: this book and the whole Bible at the top; the chapter down the right edge
 const chapRead = (b, c) => { const vs = versesOf(b, c), r = new Set(expand(S.read[b]?.[c])); return vs.length ? vs.filter(v => r.has(v)).length / vs.length : 0 };
 function drawProgress(el, card) {
-	const {b, c} = card, en = BOOK[b].en, ch = chapRead(b, c) * 100, bk = totalVerses(b) ? readCount(b) * 100 / totalVerses(b) : 0, all = bibleTotal();
-	const bar = (lbl, p, cls) => `<span class="pb ${cls}" title="${esc(lbl)}: ${p.toFixed(1)}% read"><em>${esc(lbl)}</em><i><u style="width:${p}%"></u></i><small>${p < 10 && p > 0 ? p.toFixed(1) : Math.floor(p)}%</small></span>`;
-	el.querySelector('.prog').innerHTML = bar(`Ch ${c}`, ch, 'c') + bar(en, bk, 'b') + bar('Bible', all, 'a');
+	const {b} = card, en = BOOK[b].en, bk = totalVerses(b) ? readCount(b) * 100 / totalVerses(b) : 0, all = bibleTotal();
+	const bar = (lbl, p, cls, dp) => `<span class="pb ${cls}" title="${esc(lbl)}: ${p.toFixed(3)}% read"><em>${esc(lbl)}</em><i><u style="width:${p}%"></u></i><small>${p.toFixed(dp)}%</small></span>`;
+	el.querySelector('.prog').innerHTML = bar(en, bk, 'b', 1) + bar('Bible', all, 'a', 3);
 }
 
 // One verse a screen (likes, comments, commentaries and suggestions are about just it), as big as fits:
@@ -586,6 +612,13 @@ function fit(el, card) {
 	body.style.fontSize = px + 'px';
 	while (over() && px > 13) body.style.fontSize = --px + 'px';
 	if (over()) body.classList.add('scroll');
+	// The chapter bar: from below the head to above the buttons on the right, filled to this verse
+	const bar = el.querySelector('.chbar'), rail = el.querySelector('.rail')?.getBoundingClientRect().top;
+	if (bar && head && rail) {
+		const vs = versesOf(card.b, card.c), i = vs.indexOf(card.v2), f = vs.length ? (i + 1) / vs.length : 0;
+		Object.assign(bar.style, {top: head + 14 + 'px', bottom: el.getBoundingClientRect().bottom - rail + 16 + 'px', '--f': f * 100 + '%'});
+		bar.querySelector('small').textContent = `${card.v2}/${vs.at(-1) ?? ''}`;
+	}
 	done(el, card);
 }
 // The passage's range known: its reference, how long it is (for attention), its counts
@@ -615,7 +648,9 @@ async function show(card, enter = 'in-up') {
 	current = card;
 	card.t0 = performance.now();
 	if (card.kind === 'passage' && !card.review) seen(card.b);
+	if (card.kind === 'passage' && S.view !== 'review') S.readAt = {b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
 	persist();
+	if (card.kind === 'empty') return showEmpty();
 	backdrop.set(themeOf(card.b, card.c));
 	const el = await passageEl(card);
 	if (current !== card) return;
@@ -625,6 +660,21 @@ async function show(card, enter = 'in-up') {
 	await document.fonts.ready; fit(el, card); // (measured in its font)
 	el.style.visibility = '';
 	el.classList.add(enter);
+	$('#loading')?.remove();
+}
+
+// The end of Saved (or nothing saved yet)
+function showEmpty() {
+	const el = document.createElement('div');
+	el.className = 'card journey in-book';
+	const any = Object.keys(S.liked).length;
+	el.innerHTML = `<div class="card-body"><h2>${any ? 'All caught up' : 'Nothing saved yet'}</h2>
+		<div class="hint">${any ? `That’s all ${reviewList.length} of your saved verses. They come back here as they’re due again: sooner if you’d forgotten them, later each time you swipe right.` : 'Swipe right on a verse (or double tap it) while reading to save it. It comes back here, spaced out like flash cards.'}</div>
+		<div class="row" style="justify-content:center"><button class="pill read">Read</button>${any ? '<button class="pill again">Go through them again</button>' : ''}</div></div>`;
+	el.querySelector('.read').onclick = () => setView('read');
+	el.querySelector('.again')?.addEventListener('click', () => { reviewList = reviewQueue(); show(reviewCard(0), 'in-book') });
+	deck.querySelectorAll('.card').forEach(c => c.remove());
+	deck.append(el);
 	$('#loading')?.remove();
 }
 
@@ -676,7 +726,7 @@ async function show(card, enter = 'in-up') {
 })();
 // Away with this card (up, right: saved, left: another book), then what comes next
 async function go(how) {
-	if (busy || !current) return;
+	if (busy || !current || current.kind === 'empty') return;
 	busy = true;
 	const card = current, el = deck.querySelector('.card:last-child');
 	learn(card, how);
@@ -697,8 +747,8 @@ async function go(how) {
 // Down: the card before (or the passage before this one)
 async function goBack() {
 	if (busy || !current) return;
-	const prev = previousCard(current);
-	if (!prev) { toast(current.ad ? 'The start of this break' : `The start of ${bookName(current.b)}`); const el = deck.querySelector('.card:last-child'); if (el) { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = '' } return }
+	const prev = S.view === 'review' ? (current.ri > 0 ? reviewCard(current.ri - 1) : null) : previousCard(current);
+	if (!prev) { toast(S.view === 'review' ? 'The first one' : current.ad ? 'The start of this break' : `The start of ${bookName(current.b)}`); const el = deck.querySelector('.card:last-child'); if (el) { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = '' } return }
 	busy = true;
 	learn(current, 'down');
 	const el = deck.querySelector('.card:last-child');
@@ -843,9 +893,9 @@ function celebrate(b) {
 // Saved passages (tap one to read it again)
 function openSaved() {
 	const xs = Object.values(S.liked).sort((x, y) => y.at - x.at);
-	const s = sheet(`Saved · ${xs.length}`, xs.length ? `<p class="legend">When you’re swiping left they come back now and then, spaced further apart each time you swipe right on them; swipe left on one and it won’t come back.</p>` + xs.map((x, i) => `<button class="saved-item" data-i="${i}"><b>${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</b><small>Saved ${ago(x.at)} ago · back ${x.due <= Date.now() ? 'soon' : 'in ' + Math.ceil((x.due - Date.now()) / DAY) + ' days'}</small></button>`).join('')
+	const s = sheet(`Saved · ${xs.length}`, xs.length ? `<p class="legend">Go through them in Saved (at the top): the due ones first. Swipe right on one and it comes back later than last time; left and it’s forgotten.</p>` + xs.map((x, i) => `<button class="saved-item" data-i="${i}"><b>${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</b><small>Saved ${since(x.at)} · due ${x.due <= Date.now() ? 'soon' : 'in ' + Math.ceil((x.due - Date.now()) / DAY) + ' days'}</small></button>`).join('')
 		: '<div class="empty">Swipe right (or double tap) on a passage to save it.</div>');
-	s.querySelectorAll('.saved-item').forEach(bt => bt.onclick = () => { s.close(); const x = xs[+bt.dataset.i]; show({kind: 'passage', b: x.b, c: x.c, v1: x.v1, v2: x.v2, fixed: true, reason: 'Saved'}, 'in-book') });
+	s.querySelectorAll('.saved-item').forEach(bt => bt.onclick = () => { s.close(); const x = xs[+bt.dataset.i]; S.view = 'read'; tabs(); show({kind: 'passage', b: x.b, c: x.c, v1: x.v1, v2: x.v2, fixed: true, reason: 'Saved'}, 'in-book') });
 }
 // A book's chapters, each filled as far as you've read it; tap one to read it (from its start)
 function openChapters(b, here) {
@@ -893,7 +943,7 @@ function help() {
 	h.id = 'help';
 	h.innerHTML = `<div><h2>The Bible, a verse at a time</h2><div class="g">
 		<b>↑</b><span>Swipe up: the next verse</span><b>↓</b><span>Swipe down: the verse before</span>
-		<b>→</b><span>Swipe right: save it (it comes back now and then)</span><b>←</b><span>Swipe left: another book</span>
+		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span>
 		<b>💬</b><span>People’s comments and the commentaries</span></div>
 		<p class="hint">Your journey is every book in about the order it happened. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist() };
@@ -955,6 +1005,7 @@ function clean(html) {
 	return doc.body.firstChild.innerHTML;
 }
 const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h };
+const since = t => { const a = ago(t); return a === 'now' ? 'just now' : /\d$/.test(a) ? 'on ' + a : a + ' ago' };
 const ago = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? `${s / 60 | 0}m` : s < 86400 ? `${s / 3600 | 0}h` : s < 604800 ? `${s / 86400 | 0}d` : new Date(t).toLocaleDateString() };
 function toast(msg) {
 	const t = $('#toast');
@@ -988,8 +1039,9 @@ async function openSettings() {
 		<p class="legend">${COMMENTS_SERVER ? 'Leave it empty for the app’s own server.' : 'Set up one with utils/swipe-server (a free Cloudflare Worker) and everyone using the app shares comments and likes.'}</p>
 		<h4>Progress</h4>
 		<div class="row"><button class="btn" id="prog">See your progress: the Bible and every book</button></div>
-		<h4>Saved passages</h4>
-		<p class="legend">When you’re swiping left they come back now and then: a day after you save one, then 3 days, a week, 2 weeks, a month… Swipe right when one comes back to see it again later, left and it won’t come back. ${Object.keys(S.liked).length} saved, ${Object.values(S.liked).filter(x => x.due <= Date.now()).length} due.</p>
+		<h4>Saved verses</h4>
+		<div class="row"><button class="btn" id="savedList">See all ${Object.keys(S.liked).length} saved verses</button></div>
+		<p class="legend">Go through them in Saved (at the top). Each is due a day after you save it, then 3 days, a week, 2 weeks, a month… Swipe right when one comes up to see it again later, left to forget it. ${Object.keys(S.liked).length} saved, ${Object.values(S.liked).filter(x => x.due <= Date.now()).length} due.</p>
 		<h4>Start over</h4>
 		<div class="row"><button class="btn warn" id="reset">Forget what I’ve read and where I was</button></div>
 	</div>`);
@@ -1008,6 +1060,7 @@ async function openSettings() {
 	s.querySelector('#szm').onclick = () => size(-1);
 	s.querySelector('#szp').onclick = () => size(1);
 	s.querySelector('#prog').onclick = openProgress;
+	s.querySelector('#savedList').onclick = () => { s.close(); openSaved() };
 	s.querySelector('#reset').onclick = () => {
 		if (!confirm('Start over? Your place in every book is forgotten (your comments stay).')) return;
 		Object.assign(S, {pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
@@ -1046,7 +1099,7 @@ async function apply(reload) {
 // ---- Start ----
 $('#shelfBtn').onclick = openShelf;
 $('#setBtn').onclick = openSettings;
-$('#savedBtn').onclick = openSaved;
+document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setView(b.dataset.m));
 document.addEventListener('keydown', e => {
 	if (e.target.closest('input, textarea') || document.querySelector('.sheet-bg, #match, #help')) return;
 	const k = {ArrowDown: 'up', ' ': 'up', j: 'up', ArrowUp: 'back', k: 'back', ArrowRight: 'save', ArrowLeft: 'away'}[e.key];
@@ -1090,8 +1143,12 @@ addEventListener('resize', () => {
 		migrate();
 		// Where you were: on a side trip, the journey card first (with the side trip to go back to)
 		const side = S.mode === 'detour' && S.detour && has(S.detour) && !isDone(S.detour);
-		const start = side ? passageCard(S.detour, 'Your side trip') : passageCard(journeyBook(), 'Your journey');
-		await show(start, 'in-book');
+		tabs();
+		if (S.view === 'review') { reviewList = reviewQueue(); await show(reviewCard(0), 'in-book') }
+		else {
+			const r = S.readAt;
+			await show(r && has(r.b) ? {...r, kind: 'passage'} : side ? passageCard(S.detour, 'Your side trip') : passageCard(journeyBook(), 'Your journey'), 'in-book');
+		}
 		if (!S.helped) help();
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 	} catch (e) {

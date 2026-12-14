@@ -37,7 +37,17 @@ button { font: inherit; color: inherit; cursor: pointer }
 
 /* Over it */
 #top { position: fixed; left: 0; right: 0; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px; padding: calc(env(safe-area-inset-top) + 8px) 10px 8px; background: linear-gradient(#0008, #0000) }
-#top .logo { display: flex; align-items: center; gap: 6px; font-weight: 700; margin-right: auto; text-shadow: 0 1px 4px #0008 }
+#top .logo { display: flex; align-items: center; gap: 6px; font-weight: 700; text-shadow: 0 1px 4px #0008 }
+#modes { margin: 0 auto; display: flex; gap: 18px }
+#modes button { border: 0; background: none; color: #fffa; font: 700 16px/1 system-ui, sans-serif; padding: 6px 2px; border-bottom: 2px solid transparent; text-shadow: 0 1px 4px #0008 }
+#modes button.on { color: #fff; border-bottom-color: #fff }
+#modes button:focus { outline: none }
+#modes .n:not(:empty) { display: inline-block; min-width: 18px; padding: 2px 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; margin-left: 2px; text-shadow: none }
+.pill { border: 2px solid #fff; background: #0003; color: #fff; border-radius: 999px; padding: 10px 22px; font-weight: 700 }
+.chbar { position: absolute; right: 7px; width: 4px; border-radius: 2px; background: #fff3; z-index: 3; pointer-events: none }
+.chbar i { position: absolute; left: 0; right: 0; top: 0; height: var(--f); border-radius: 2px; background: var(--theme-glow); transition: height .2s }
+.chbar b { position: absolute; left: -3px; top: calc(var(--f) - 5px); width: 10px; height: 10px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px var(--theme-glow); transition: top .2s }
+.chbar small { position: absolute; right: 9px; top: calc(var(--f) - 7px); font: 700 10px/1 system-ui, sans-serif; white-space: nowrap; opacity: .8; text-shadow: 0 1px 3px #000c }
 #top .logo img { height: 24px }
 .icon-btn { border: 0; background: none; padding: 7px; border-radius: 10px; display: grid; place-items: center; color: #fff }
 .icon-btn svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 3px #0009) }
@@ -60,14 +70,14 @@ button { font: inherit; color: inherit; cursor: pointer }
 .missing { opacity: .6; font-style: italic; font-size: .85em }
 .head { position: absolute; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 50px); padding: 4px 14px 0; z-index: 4; text-shadow: 0 1px 4px #000c }
 .refbtn { display: flex; align-items: center; gap: 9px; border: 0; background: none; color: #fff; padding: 0; text-align: left; max-width: 100% }
-.refbtn .avatar { width: 34px; height: 34px }
-.refbtn .avatar b { font-size: 9.5px }
-.refbtn b { font-size: 18px; white-space: nowrap }
-.refbtn small { opacity: .75; font-size: 13px }
+.refbtn .avatar { width: 42px; height: 42px }
+.refbtn .avatar b { font-size: 11px }
+.refbtn b { font-size: 26px; white-space: nowrap; line-height: 1.2 }
+.refbtn small { opacity: .75; font-size: 14px }
 .refbtn i { font-style: normal; opacity: .7; font-size: 12px }
 .prog { display: flex; gap: 10px; margin-top: 7px }
 .pb { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 5px; font: 600 10.5px/1 system-ui, sans-serif }
-.pb em { font-style: normal; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 70px }
+.pb em { font-style: normal; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px }
 .pb i { height: 4px; border-radius: 2px; background: #fff3; overflow: hidden; min-width: 20px }
 .pb u { display: block; height: 100%; background: var(--theme-glow); text-decoration: none }
 .pb.b u { background: var(--theme) }
@@ -222,8 +232,8 @@ details.lang .chips { padding: 6px 0 4px }
 <div id="bg"></div>
 <canvas id="fx"></canvas>
 <header id="top">
-	<div class="logo"><img src="/peakslab.svg" alt=""><span>Swipe</span></div>
-	<button class="icon-btn" id="savedBtn" title="Saved"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
+	<div class="logo"><img src="/peakslab.svg" alt="PeakSlab Swipe"></div>
+	<nav id="modes"><button data-m="read" class="on">Read</button><button data-m="review">Saved <span class="n"></span></button></nav>
 	<button class="icon-btn" id="shelfBtn" title="Books and progress"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
 	<button class="icon-btn" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
 </header>
