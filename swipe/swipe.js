@@ -302,9 +302,24 @@ async function pullOf() {
 	};
 }
 const pickWeighted = (xs, w) => { let r = Math.random() * w.reduce((a, b) => a + b, 0), i = 0; while (i < xs.length - 1 && (r -= w[i]) > 0) i++; return xs[i] };
+// A chapter you're partway through (5 verses or more read, not all): the nearer done, the likelier; from
+// its first unread verse
+function unfinished(from) {
+	const xs = [];
+	for (const b of order().filter(b => has(b) && b !== from))
+		for (const [c, r] of Object.entries(S.read[b] || {})) {
+			const vs = versesOf(b, +c), set = new Set(expand(r)), n = vs.filter(v => set.has(v)).length;
+			if (n >= 5 && n < vs.length) xs.push({b, c: +c, v: vs.find(v => !set.has(v)), w: n / vs.length});
+		}
+	if (!xs.length) return null;
+	const x = pickWeighted(xs, xs.map(x => .3 + x.w));
+	return passageCard(x.b, `Finish ${bookName(x.b)} ${x.c}`, [x.c, x.v], {side: x.b !== journeyBook()});
+}
 async function suggest(from) {
 	const jb = journeyBook(), seq = order().filter(b => has(b) && !isDone(b) && b !== from && b !== jb);
 	if (!seq.length) return journeyPassage();
+	const f = Math.random() < .55 && unfinished(from);
+	if (f) return f;
 	const x = Math.random() < .35 && await fromSaved(from);
 	if (x) return x;
 	const pull = await pullOf(), last = S.recent.slice(-4);
@@ -456,6 +471,17 @@ async function setView(m) {
 	show(r && has(r.b) ? {...r, kind: 'passage'} : passageCard(journeyBook(), 'Your journey'), 'in-book');
 }
 
+// Read before: on to the first verse after it you haven't read (in this book; else another book)
+async function readNew(card) {
+	if (busy) return;
+	let at = [card.c, card.v2];
+	const read = (c, v) => new Set(expand(S.read[card.b]?.[c])).has(v);
+	while ((at = after(card.b, ...at)) && read(...at));
+	if (at) { S.pos[card.b] = at; return show(passageCard(card.b, 'Something new', at, {side: card.side}), 'in-up') }
+	toast(`You’ve read the rest of ${bookName(card.b)}`);
+	go('away');
+}
+
 // Down: the verse before (across chapters and books); in a break, only within it
 function previousCard(card) {
 	let p = before(card.b, card.c, card.v1), b = card.b;
@@ -568,10 +594,11 @@ async function passageEl(card) {
 	const {cols, html} = await verseBlocks(b, c, card.v1, card.v2);
 	const name = bookName(b), en = BOOK[b].en;
 	const el = document.createElement('div');
-	el.className = 'card';
+	el.className = 'card' + (card.seen ? ' was-read' : ''); // (read before: dimmed, and says so at the top)
 	el.innerHTML = `<div class="head">
-			<button class="refbtn" title="Chapters of ${esc(en)}">${avatar(b)}<span><b>${esc(name)} <span class="ref"></span></b>${name !== en ? ` <small>${esc(en)}</small>` : ''} <i>▾</i></span></button>
 			<div class="prog"></div>
+			<button class="refbtn" title="Chapters of ${esc(en)}">${avatar(b)}<span><b>${esc(name)} <span class="ref"></span></b>${name !== en ? ` <small>${esc(en)}</small>` : ''} <i>▾</i></span></button>
+			${card.seen ? `<div class="seen">✓ Read before <button class="fresh">Read something new ›</button></div>` : ''}
 		</div>
 		<div class="card-body ${cols ? 'cols' : ''}">${html}</div>
 		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
@@ -580,15 +607,15 @@ async function passageEl(card) {
 			<div class="meta"></div>
 		</div>
 		<div class="rail">
-			<button class="book" title="Chapters of ${esc(en)}">${avatar(b)}</button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
 		<div class="stamp yes">${card.review ? 'Later ♥' : 'Saved ♥'}</div><div class="stamp no">${card.review ? 'Forget' : 'Other book'}</div>`;
-	el.querySelector('.book').onclick = el.querySelector('.refbtn').onclick = () => openChapters(b, c);
+	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
 	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
 	el.querySelector('.shr').onclick = () => share(card);
+	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
 	return el;
 }
 // Progress where you are: this book and the whole Bible at the top; the chapter down the right edge
@@ -616,7 +643,8 @@ function fit(el, card) {
 	const bar = el.querySelector('.chbar'), rail = el.querySelector('.rail')?.getBoundingClientRect().top;
 	if (bar && head && rail) {
 		const vs = versesOf(card.b, card.c), i = vs.indexOf(card.v2), f = vs.length ? (i + 1) / vs.length : 0;
-		Object.assign(bar.style, {top: head + 14 + 'px', bottom: el.getBoundingClientRect().bottom - rail + 16 + 'px', '--f': f * 100 + '%'});
+		Object.assign(bar.style, {top: head + 14 + 'px', bottom: el.getBoundingClientRect().bottom - rail + 16 + 'px'});
+		bar.style.setProperty('--f', f * 100 + '%');
 		bar.querySelector('small').textContent = `${card.v2}/${vs.at(-1) ?? ''}`;
 	}
 	done(el, card);
@@ -648,6 +676,7 @@ async function show(card, enter = 'in-up') {
 	current = card;
 	card.t0 = performance.now();
 	if (card.kind === 'passage' && !card.review) seen(card.b);
+	if (card.kind === 'passage' && !card.review && !card.ad && S.view !== 'review') { const r = new Set(expand(S.read[card.b]?.[card.c])); card.seen = r.has(card.v1) }
 	if (card.kind === 'passage' && S.view !== 'review') S.readAt = {b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
 	persist();
 	if (card.kind === 'empty') return showEmpty();
