@@ -435,8 +435,13 @@ async function readOn(card) {
 	markRead(b, card.c, card.v1, card.v2);
 	const nx = after(b, card.c, card.v2);
 	if (nx) S.pos[b] = nx; else delete S.pos[b];
-	if (!nx) { // The book's end: on to the next book in the plan
-		if (isDone(b)) await celebrate(b);
+	if (!nx) { // The book's end: all read, a celebration, then the book you're most into; else on in the plan
+		if (isDone(b)) {
+			const next = await favouriteNext(b);
+			await celebrate(b, next.b);
+			S.mode = next.b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? next.b : null;
+			return next;
+		}
 		const seq = order().filter(has), nb = seq[seq.indexOf(b) + 1] || seq[0];
 		S.mode = nb === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? nb : null;
 		return passageCard(nb, nb === journeyBook() ? 'Your journey' : `On to ${bookName(nb)}`, [chaptersOf(nb)[0], versesOf(nb, chaptersOf(nb)[0])[0]]);
@@ -469,6 +474,14 @@ async function setView(m) {
 	if (m === 'review') { reviewList = reviewQueue(); return show(reviewCard(0), 'in-book') }
 	const r = S.readAt;
 	show(r && has(r.b) ? {...r, kind: 'passage'} : passageCard(journeyBook(), 'Your journey'), 'in-book');
+}
+
+// After a book's finished: the unfinished book that pulls you most (where you left off in it), else the journey
+async function favouriteNext(from) {
+	const pull = await pullOf(), seq = order().filter(b => has(b) && !isDone(b) && b !== from);
+	const best = seq.sort((x, y) => pull(y) - pull(x))[0];
+	if (best && pull(best) > .5) return passageCard(best, `Next: ${bookName(best)}, you’ve been into it`, posOf(best), {side: best !== journeyBook()});
+	return passageCard(journeyBook(), 'Your journey');
 }
 
 // Read before: on to the first verse after it you haven't read (in this book; else another book)
@@ -907,16 +920,40 @@ async function share(card) {
 	try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toast('Copied') } } catch (e) { /* cancelled */ }
 }
 // A book finished: "It's a match!"
-function celebrate(b) {
+function celebrate(b, nb) {
 	persist();
-	const nb = journeyBook();
 	return new Promise(res => {
 		const m = document.createElement('div');
 		m.id = 'match';
-		m.innerHTML = `<div><h2>It's a match!</h2><p>You read all of ${esc(bookName(b))}.${nb && nb !== b ? `<br>Next on your journey: ${esc(bookName(nb))}` : ''}</p>
-			<div class="pair">${avatar(b)}${nb && nb !== b ? avatar(nb) : ''}</div><button>Keep going</button></div>`;
-		m.querySelector('button').onclick = () => { m.remove(); res() };
+		const verses = totalVerses(b), chs = chaptersOf(b).length;
+		m.innerHTML = `<canvas></canvas><div class="msg">${avatar(b, 'done')}<h2>You finished<br><span class="bk">${esc(bookName(b))}</span>!</h2>
+			<p>${chs} chapter${chs === 1 ? '' : 's'} · ${verses.toLocaleString()} verses · ${bibleTotal().toFixed(3)}% of the Bible</p>
+			<div class="next">${nb && nb !== b ? `${avatar(nb)}<span>Next: <b>${esc(bookName(nb))}</b></span>` : ''}<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/></svg></div>
+			<p class="tap">Tap to go on now</p></div>`;
 		document.body.append(m);
+		// Five seconds of confetti (in the book's colors), then on by itself; a tap goes now
+		const cv = m.querySelector('canvas'), g = cv.getContext('2d'), d = Math.min(devicePixelRatio || 1, 2);
+		cv.width = innerWidth * d; cv.height = innerHeight * d; g.scale(d, d);
+		const h = hueOf(b), cols = [`hsl(${h} 85% 60%)`, `hsl(${h + 40} 90% 65%)`, '#fff', '#ffd166', '#ff3d6e'];
+		const bits = Array.from({length: 160}, (_, i) => ({x: innerWidth / 2, y: innerHeight * .42, vx: (Math.random() - .5) * 14, vy: -6 - Math.random() * 11, r: Math.random() * 7, vr: (Math.random() - .5) * .3, s: 4 + Math.random() * 6, c: cols[i % cols.length], t: Math.random() * 600}));
+		const t0 = performance.now(), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		let done = false;
+		const end = () => { if (done) return; done = true; m.classList.add('out'); setTimeout(() => { m.remove(); res() }, 250) };
+		const frame = now => {
+			if (done) return;
+			const t = now - t0;
+			g.clearRect(0, 0, innerWidth, innerHeight);
+			for (const q of bits) {
+				if (t < q.t) continue;
+				q.vy += .22; q.vx *= .99; q.x += q.vx; q.y += q.vy; q.r += q.vr;
+				if (q.y > innerHeight + 20 && t < 3500) Object.assign(q, {x: Math.random() * innerWidth, y: -20, vy: Math.random() * 3, vx: (Math.random() - .5) * 3});
+				g.save(); g.translate(q.x, q.y); g.rotate(q.r); g.fillStyle = q.c; g.fillRect(-q.s / 2, -q.s / 4, q.s, q.s / 2); g.restore();
+			}
+			if (t >= 5000) return end();
+			requestAnimationFrame(frame);
+		};
+		if (!still) requestAnimationFrame(frame); else setTimeout(end, 5000);
+		m.onclick = end;
 	});
 }
 // Saved passages (tap one to read it again)

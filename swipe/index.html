@@ -220,13 +220,23 @@ details.lang .chips { padding: 6px 0 4px }
 #loading .spin { width: 42px; height: 42px; border-radius: 50%; border: 4px solid #fff3; border-top-color: #fff; margin: 0 auto 12px; animation: spin 1s linear infinite }
 @keyframes spin { to { transform: rotate(360deg) } }
 #toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%); background: #000c; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 14px; z-index: 30; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; transition: opacity .3s; backdrop-filter: blur(6px) }
-#match { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; text-align: center; background: radial-gradient(circle, #ff3d6ecc, #0d0b14f2); padding: 24px; animation: fade .3s }
-#match h2 { font: italic 900 44px/1.05 system-ui, sans-serif; margin: 0 0 10px }
-#match p { margin: 0 0 22px; font-size: 17px; opacity: .92 }
-#match .pair { display: flex; justify-content: center; gap: 14px; margin-bottom: 20px }
-#match .avatar { width: 96px; height: 96px; padding: 4px }
-#match .avatar b { font-size: 24px; border-width: 3px }
-#match button { border: 2px solid #fff; background: none; border-radius: 999px; padding: 11px 26px; font-weight: 700; font-size: 16px }
+#match { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; text-align: center; background: radial-gradient(circle at 50% 42%, #ff3d6ecc, #0d0b14f2 75%); padding: 24px; animation: fade .3s; cursor: pointer }
+#match.out { opacity: 0; transition: opacity .25s }
+#match canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+#match .msg { position: relative; animation: pop .6s cubic-bezier(.2, 1.6, .4, 1) }
+@keyframes pop { from { transform: scale(.6); opacity: 0 } }
+#match .avatar.done { width: 110px; height: 110px; padding: 4px; margin: 0 auto 14px; --p: 100; animation: spin1 1.2s ease-out }
+@keyframes spin1 { from { transform: rotate(-200deg) scale(.4) } }
+#match .avatar.done b { font-size: 26px; border-width: 3px }
+#match h2 { font: italic 900 40px/1.15 system-ui, sans-serif; margin: 0 0 10px }
+#match h2 .bk { font: 700 36px/1.3 var(--font) } /* (Khmer isn't made italic) */
+#match p { margin: 0 0 22px; font-size: 15px; opacity: .9 }
+#match .next { position: relative; display: inline-flex; align-items: center; gap: 12px; padding: 10px 18px 10px 10px; border-radius: 999px; background: #0004; font-size: 17px }
+#match .next .avatar { width: 48px; height: 48px }
+#match .next svg { width: 24px; height: 24px; transform: rotate(-90deg); margin-left: 4px }
+#match .next circle { fill: none; stroke: #fff; stroke-width: 3; stroke-dasharray: 100.5; stroke-dashoffset: 100.5; animation: count 5s linear forwards } /* five seconds, then on */
+@keyframes count { to { stroke-dashoffset: 0 } }
+#match .tap { margin: 18px 0 0; font-size: 13px; opacity: .65 }
 @media (min-width: 760px) { .card-body { left: max(24px, calc(50% - 340px)); right: max(90px, calc(50% - 340px)) } .caption { left: max(16px, calc(50% - 340px)) } .rail { right: max(10px, calc(50% - 420px)) } }
 @media (prefers-reduced-motion: reduce) { .card.in-up, .card.in-down, .card.in-book, .card.in-save { animation-duration: .01s } #bg canvas.scene { transition: opacity .3s } }
 </style>
