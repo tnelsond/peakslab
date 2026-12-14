@@ -43,7 +43,7 @@ $(WB_META): meta/%.meta: %
 
 # Swipe (swipe/: the Bible a passage a card, swipe right when read, left for another book; on the engine).
 # Like the workbench, its 404.html is its index.html. Its comments server is utils/swipe-server/.
-SWIPE_FILES := swipe/404.html swipe/swipe.js
+SWIPE_FILES := swipe/404.html swipe/swipe.js swipe/themes.js
 SWIPE_META := $(SWIPE_FILES:%=meta/%.meta)
 swipe/404.html: swipe/index.html
 	cp $< $@
