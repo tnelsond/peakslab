@@ -1,0 +1,15 @@
+{
+  "name": "PeakSlab Swipe: the Bible a card at a time",
+  "short_name": "Swipe",
+  "description": "Read the whole Bible a passage at a time: swipe right when you've read it, left when you want something else.",
+  "theme_color": "#1f1a17",
+  "background_color": "#f4efe8",
+  "display": "standalone",
+  "scope": "/swipe/",
+  "start_url": "/swipe/",
+  "icons": [
+    {"src": "/peak192x192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/peak512x512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/peakslab.svg", "sizes": "any"}
+  ]
+}

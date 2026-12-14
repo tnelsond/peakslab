@@ -29,6 +29,9 @@ Tap any entry's text (or a verse) and a menu comes up at the bottom of the scree
 
 ![Context Menu](docs/selection-menu.webp)
 
+## Swipe
+[PeakSlab.org/swipe](https://peakslab.org/swipe/) reads the whole Bible a passage a card, as much as fits on the screen. Swipe right (✓) when you've read it and the next one comes; swipe left (✕) when you're bored and it suggests another book (one you've started, a kind you've liked, something different, or one coming up). The plan is every book in about chronological order (or Bible order): it keeps your place in each book and brings you back to your journey. Pick any translations to read in parallel (KM-ULB and EN-ULT to start), tap 📖 for the commentaries' notes on the passage, ♥ to like it (liked passages come back now and then, spaced out like flash cards) and 💬 to comment. Shared comments and likes need its server: [utils/swipe-server](utils/swipe-server/README.md).
+
 If your system supports text to speech you'll also see *Speak*. The funnest thing you can do is select English text and have the Khmer TTS read it in a Khmer accent.
 
 The Khmer dictionary page is really the prototype and the reason for every other dictionary page.

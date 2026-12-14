@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>PeakSlab Swipe</title>
+<link rel="icon" type="image/svg" sizes="any" href="/peakslab.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/peak192x192.png">
+<link rel="apple-touch-icon" href="/peak192x192.png">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1f1a17">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Swipe">
+<style>
+@font-face { font-family: Battambang; src: url(/khmer/battambang.woff2) format("woff2"); unicode-range: U+1780-17FF, U+19E0-19FF, U+200B-200D, U+25CC; }
+:root {
+	--bg: #f4efe8; --card: #fff; --soft: #faf6f0; --text: #1d1915; --muted: #7a6e62; --line: #e9e0d4;
+	--top: #1f1a17; --top-fg: #f6ecdc; --accent: #e8476a; --accent2: #f59e2c; --go: #23a36b; --no: #8a7f74;
+	--shadow: 0 10px 30px #3a281a26, 0 2px 6px #3a281a1a;
+	--font: Battambang, "Khmer OS", "Noto Sans Khmer", system-ui, -apple-system, "Segoe UI", sans-serif;
+	--size: 17px;
+	color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+	--bg: #14110f; --card: #221d1a; --soft: #1a1613; --text: #f1e9de; --muted: #a8998a; --line: #362e28;
+	--shadow: 0 10px 30px #0008; color-scheme: dark;
+} }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
+html, body { height: 100%; margin: 0 }
+body { background: var(--bg); color: var(--text); font: 16px/1.45 var(--font); display: flex; flex-direction: column; overflow: hidden; overscroll-behavior: none }
+button { font: inherit; color: inherit; cursor: pointer }
+[hidden] { display: none !important }
+
+/* Top bar */
+#top { display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; background: var(--top); color: var(--top-fg) }
+#top .logo { display: flex; align-items: center; gap: 6px; font-weight: 700; letter-spacing: .02em }
+#top .logo img { height: 26px }
+#journey { margin-left: auto; display: flex; align-items: center; gap: 6px; max-width: 55%; border: 1px solid #fff3; background: #ffffff12; color: var(--top-fg); border-radius: 999px; padding: 4px 10px 4px 6px; font-size: 13px; white-space: nowrap; overflow: hidden }
+#journey .ring { flex: none }
+#journey span { overflow: hidden; text-overflow: ellipsis }
+.icon-btn { border: 0; background: none; padding: 6px; border-radius: 10px; display: grid; place-items: center }
+.icon-btn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+#top .icon-btn { color: var(--top-fg) }
+
+/* The deck */
+#deck { position: relative; flex: 1; min-height: 0; margin: 12px auto 0; width: min(640px, calc(100% - 20px)) }
+.card { position: absolute; inset: 0; background: var(--card); border-radius: 22px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; touch-action: pan-y; user-select: none; will-change: transform }
+.card.behind { transform: scale(.955) translateY(12px); filter: brightness(.97); pointer-events: none }
+.card.behind > * { opacity: .55 }
+.card.behind .stamp { display: none }
+.card.fly { transition: transform .32s ease-out, opacity .32s }
+.card.snap { transition: transform .22s cubic-bezier(.3, 1.5, .6, 1) }
+.card-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px 10px; border-bottom: 1px solid var(--line) }
+.avatar { flex: none; width: 42px; height: 42px; border-radius: 50%; padding: 2px; background: conic-gradient(var(--g1) calc(var(--p) * 1%), var(--line) 0) }
+.avatar b { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: linear-gradient(135deg, var(--g1), var(--g2)); color: #fff; font: 700 13px/1 system-ui, sans-serif; text-transform: uppercase; border: 2px solid var(--card) }
+.who { min-width: 0; flex: 1 }
+.who .name { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.who .name small { font-weight: 400; color: var(--muted); margin-left: 4px }
+.who .sub { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.reason { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, var(--g1) 16%, transparent); color: color-mix(in srgb, var(--g1) 75%, var(--text)) }
+.card-body { flex: 1; overflow: hidden; padding: 14px 18px 18px; font-size: var(--size); line-height: 1.62; overscroll-behavior: contain }
+.card-body.scroll { overflow-y: auto }
+.card-body:not(.scroll) { display: flex; flex-direction: column; justify-content: safe center } /* (a short passage in the middle) */
+.verse { margin: 0 0 12px }
+.more-btn { border: 1px solid var(--line); background: var(--soft); border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; margin-right: 4px }
+.pbar { position: relative; height: 4px; background: var(--line); flex: none }
+.pbar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--g1) }
+.pbar i.all { top: auto; height: 2px; background: var(--accent); opacity: .8 }
+.prog-top { display: flex; align-items: center; gap: 16px; margin-bottom: 14px }
+.prog-top .big { font: 800 34px/1 system-ui, sans-serif }
+.prog-top .sm { font-size: 13px; color: var(--muted) }
+.prow { display: grid; grid-template-columns: 30px 1fr auto; gap: 4px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0; text-align: left; font-size: 14px }
+.prow .avatar { width: 30px; height: 30px; padding: 2px; grid-row: span 2 }
+.prow .avatar b { font-size: 9px; border-width: 1.5px }
+.prow .meter { grid-column: 2 / 4; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden }
+.prow .meter i { display: block; height: 100%; background: linear-gradient(90deg, var(--g1), var(--g2)) }
+.prow small { color: var(--muted) }
+.prow.here { font-weight: 700 }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px }
+.split div { background: var(--soft); border-radius: 12px; padding: 10px }
+.split b { font-size: 20px; display: block }
+.verse .vn { font: 700 11px/1 system-ui, sans-serif; color: var(--muted); vertical-align: super; margin-right: 4px }
+.tr { display: block }
+.tr + .tr { margin-top: 3px }
+.tr .tl { font: 600 9.5px/1 system-ui, sans-serif; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 1px 3px; margin-right: 6px; vertical-align: 2px }
+.tr.t1 { color: color-mix(in srgb, var(--text) 78%, var(--muted)) }
+.tr.t2 { color: color-mix(in srgb, var(--text) 62%, var(--muted)) }
+.tr i { color: var(--muted) }
+.cols .verse { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 14px }
+.cols .tr + .tr { margin: 0; padding: 0 }
+.cols .vn-row { grid-column: 1 / -1; margin-bottom: -10px }
+.missing { color: var(--muted); font-style: italic; font-size: .85em }
+.card-foot { padding: 8px 14px 12px; border-top: 1px solid var(--line) }
+.acts { display: flex; align-items: center; gap: 4px }
+.acts .icon-btn { padding: 6px 8px; gap: 5px; display: flex; align-items: center; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--text) }
+.acts .icon-btn:hover { background: var(--soft) }
+.acts .liked svg { fill: var(--accent); stroke: var(--accent) }
+.acts .grow { flex: 1 }
+.stats { font-size: 13.5px; padding: 2px 8px 0; min-height: 2.9em } /* (two lines, kept: the passage is fitted above it) */
+.stats a { color: var(--muted); text-decoration: none }
+.stats .last { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px }
+.stamp { position: absolute; top: 26px; padding: 6px 14px; border: 4px solid; border-radius: 12px; font: 900 26px/1 system-ui, sans-serif; letter-spacing: .06em; opacity: 0; pointer-events: none; text-transform: uppercase; background: var(--card) }
+.stamp.yes { left: 22px; color: var(--go); transform: rotate(-14deg) }
+.stamp.no { right: 22px; color: var(--no); transform: rotate(14deg) }
+.heart-burst { position: absolute; left: 50%; top: 45%; width: 110px; height: 110px; margin: -55px; pointer-events: none; animation: burst .8s ease-out forwards }
+.heart-burst svg { width: 100%; height: 100%; fill: var(--accent); filter: drop-shadow(0 6px 16px #0004) }
+@keyframes burst { 0% { transform: scale(.2); opacity: 0 } 25% { transform: scale(1.15); opacity: 1 } 60% { transform: scale(1) } 100% { transform: scale(1.1); opacity: 0 } }
+
+/* The journey card */
+.journey-card .card-body { display: flex; flex-direction: column; justify-content: center; text-align: center; gap: 14px; background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--g1) 18%, transparent), transparent 70%) }
+.journey-card h2 { margin: 0; font-size: 26px; line-height: 1.25 }
+.journey-card .big { width: 110px; height: 110px; margin: 0 auto; font-size: 30px }
+.journey-card .big b { font-size: 26px; border-width: 4px }
+.journey-card blockquote { margin: 0 auto; max-width: 30em; font-size: .95em; color: var(--muted); border-left: 3px solid var(--g1); padding: 4px 12px; text-align: left }
+.hint { font-size: 13px; color: var(--muted) }
+
+/* Buttons under the deck */
+#bar { display: flex; justify-content: center; align-items: center; gap: 18px; padding: 12px 0 calc(env(safe-area-inset-bottom) + 14px) }
+.round { width: 56px; height: 56px; border-radius: 50%; border: 0; background: var(--card); box-shadow: var(--shadow); display: grid; place-items: center; transition: transform .12s }
+.round:active { transform: scale(.9) }
+.round svg { width: 28px; height: 28px; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round }
+.round.small { width: 44px; height: 44px }
+.round.small svg { width: 21px; height: 21px }
+#noBtn svg { stroke: var(--no) }
+#yesBtn svg { stroke: var(--go) }
+#likeBtn svg { stroke: var(--accent) }
+#likeBtn.on svg { fill: var(--accent) }
+#cmtBtn svg { stroke: var(--accent2) }
+
+/* Sheets */
+.sheet-bg { position: fixed; inset: 0; background: #0006; z-index: 10; display: flex; align-items: flex-end; justify-content: center; animation: fade .2s }
+.sheet { background: var(--card); width: min(640px, 100%); max-height: 88vh; border-radius: 20px 20px 0 0; display: flex; flex-direction: column; animation: up .25s ease-out; padding-bottom: env(safe-area-inset-bottom) }
+@keyframes up { from { transform: translateY(40%); opacity: .4 } }
+@keyframes fade { from { opacity: 0 } }
+.sheet-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px; border-bottom: 1px solid var(--line) }
+.sheet-head h3 { margin: 0; font-size: 17px; flex: 1 }
+.sheet-body { overflow-y: auto; padding: 12px 16px 16px; flex: 1 }
+.tabs { display: flex; gap: 6px; overflow-x: auto; padding: 10px 16px; border-bottom: 1px solid var(--line); scrollbar-width: none }
+.tab { flex: none; border: 1px solid var(--line); background: var(--soft); border-radius: 999px; padding: 5px 12px; font-size: 13px; white-space: nowrap }
+.tab.on { background: var(--text); color: var(--card); border-color: var(--text) }
+.tab em { font-style: normal; opacity: .65; margin-left: 4px }
+.note { padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.6 }
+.note:last-child { border-bottom: 0 }
+.note-ref { font: 700 12px/1 system-ui, sans-serif; color: var(--accent); margin-bottom: 6px; letter-spacing: .03em }
+.note h4 { margin: 10px 0 2px; font-size: 15px }
+.note p { margin: 4px 0 }
+.note a { color: var(--accent) }
+.about-src { font-size: 12px; color: var(--muted); margin-top: 14px }
+.comment { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.comment .av { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 14px/1 system-ui, sans-serif }
+.comment .c-main { flex: 1; min-width: 0 }
+.comment .c-name { font-weight: 700; font-size: 14px }
+.comment .c-name small { font-weight: 400; color: var(--muted); margin-left: 6px }
+.comment .c-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px }
+.comment .c-like { border: 0; background: none; display: flex; flex-direction: column; align-items: center; font-size: 11px; color: var(--muted); padding: 2px 4px }
+.comment .c-like svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2 }
+.comment .c-like.on { color: var(--accent) }
+.comment .c-like.on svg { fill: var(--accent) }
+.compose { display: flex; gap: 8px; padding: 10px 16px 12px; border-top: 1px solid var(--line); align-items: flex-end }
+.compose textarea { flex: 1; resize: none; min-height: 42px; max-height: 120px; border: 1px solid var(--line); border-radius: 18px; padding: 10px 14px; font: inherit; font-size: 15px; background: var(--soft); color: var(--text) }
+.compose button { border: 0; background: var(--accent); color: #fff; border-radius: 999px; padding: 10px 16px; font-weight: 700 }
+.compose button:disabled { opacity: .5 }
+.banner { font-size: 12.5px; color: var(--muted); background: var(--soft); border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px }
+.empty { color: var(--muted); text-align: center; padding: 26px 0 }
+
+/* Settings and the bookshelf */
+.set h4 { margin: 16px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
+.set h4:first-child { margin-top: 0 }
+.chips { display: flex; flex-wrap: wrap; gap: 6px }
+.chip { border: 1px solid var(--line); background: var(--soft); border-radius: 999px; padding: 5px 11px; font-size: 13.5px }
+.chip.on { background: var(--text); color: var(--card); border-color: var(--text) }
+.chip .ord { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 10.5px; margin-right: 5px }
+details.lang { border-bottom: 1px solid var(--line); padding: 6px 0 }
+details.lang summary { cursor: pointer; font-size: 14.5px; padding: 4px 0 }
+details.lang .chips { padding: 6px 0 4px }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.row input[type=text], .row input[type=url] { flex: 1; min-width: 180px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; background: var(--soft); color: var(--text) }
+.btn { border: 1px solid var(--line); background: var(--soft); border-radius: 10px; padding: 7px 12px; font-size: 14px }
+.btn.warn { color: #c0392b }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 12px 6px }
+.shelf button { border: 0; background: none; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; font-size: 11.5px; line-height: 1.2; text-align: center }
+.shelf .avatar { width: 54px; height: 54px; padding: 3px }
+.shelf .avatar b { font-size: 14px }
+.shelf .here .avatar { outline: 2px solid var(--accent); outline-offset: 2px }
+.shelf .done b::after { content: "✓"; position: absolute }
+.shelf .done .avatar { opacity: .55 }
+.legend { font-size: 12.5px; color: var(--muted); margin: 0 0 12px }
+
+/* Loading and toasts */
+#loading { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); padding: 20px }
+#loading .spin { width: 42px; height: 42px; border-radius: 50%; border: 4px solid var(--line); border-top-color: var(--accent); margin: 0 auto 12px; animation: spin 1s linear infinite }
+@keyframes spin { to { transform: rotate(360deg) } }
+#toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 92px); transform: translateX(-50%); background: var(--text); color: var(--card); padding: 9px 16px; border-radius: 999px; font-size: 14px; z-index: 30; box-shadow: var(--shadow); white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; transition: opacity .3s }
+#match { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; text-align: center; background: radial-gradient(circle, #e8476acc, #1f1a17f2); color: #fff; padding: 24px; animation: fade .3s }
+#match h2 { font: italic 900 44px/1.05 system-ui, sans-serif; margin: 0 0 10px; letter-spacing: -.01em }
+#match p { margin: 0 0 22px; font-size: 17px; opacity: .92 }
+#match .pair { display: flex; justify-content: center; gap: 14px; margin-bottom: 20px }
+#match .avatar { width: 96px; height: 96px; padding: 4px }
+#match .avatar b { font-size: 24px; border-width: 3px }
+#match button { border: 2px solid #fff; background: none; color: #fff; border-radius: 999px; padding: 11px 26px; font-weight: 700; font-size: 16px }
+</style>
+</head>
+<body>
+<header id="top">
+	<div class="logo"><img src="/peakslab.svg" alt=""><span>Swipe</span></div>
+	<button id="journey" title="Back to your journey" hidden></button>
+	<button class="icon-btn" id="shelfBtn" title="Books"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
+	<button class="icon-btn" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+</header>
+<main id="deck">
+	<div id="loading"><div><div class="spin"></div><div id="loadMsg">Opening the Bible…</div></div></div>
+</main>
+<nav id="bar" hidden>
+	<button class="round" id="noBtn" title="Not now: show me something else (←)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+	<button class="round small" id="cmtBtn" title="Comments (C)"><svg viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 0 1-11.6 7.1L4 20l1.4-4.2A8 8 0 1 1 20 11.5z"/></svg></button>
+	<button class="round small" id="likeBtn" title="Like (L, or double-tap)"><svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/></svg></button>
+	<button class="round" id="yesBtn" title="Read it: next (→)"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+</nav>
+<div id="toast" hidden></div>
+<script src="swipe.js"></script>
+</body>
+</html>
