@@ -831,7 +831,7 @@ async function passageEl(card) {
 			<div class="meta"></div>
 		</div>
 		<div class="rail">
-			<button class="lk" title="Like it">${ICON.heart}<span>Like</span></button>
+			<button class="lk" title="Like it: saved, as swiping right does">${ICON.heart}<span>Like</span></button>
 			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself)">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
 			<button class="rec" title="Record it (read it aloud)">${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
@@ -846,12 +846,7 @@ async function passageEl(card) {
 	el.querySelector('.rec').onclick = () => openRecord(card);
 	el.querySelector('.edt').onclick = () => openEdit(card);
 	el.querySelector('.tts').onclick = () => speech.toggle();
-	el.querySelector('.lk').onclick = async () => {
-		const on = !(await social.of(card)).liked;
-		if (on) { burst(); learn(card, 'share') }
-		await setLike(card, on);
-		fillCounts(el, card);
-	};
+	el.querySelector('.lk').onclick = () => S.liked[likeKey(card)] ? unsave(card) : saveHere();
 	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
 	return el;
 }
@@ -897,13 +892,13 @@ async function fillCounts(el, card) {
 	if (!el.isConnected) return;
 	const mine = !!S.liked[likeKey(card)] || s.liked;
 	const nr = s.recordings.length, ne = s.edits.length, nc = s.comments.length;
-	el.querySelector('.lk').classList.toggle('on', s.liked);
+	el.querySelector('.lk').classList.toggle('on', mine);
 	el.querySelector('.lk span').textContent = s.likes ? s.likes.toLocaleString() : 'Like';
 	el.querySelector('.cmt .n').textContent = s.comments.length;
 	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
 	el.querySelector('.edt span').textContent = ne ? `${ne} edit${ne === 1 ? '' : 's'}` : 'Edit';
-	el.querySelector('.meta').innerHTML = `${s.views ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'} · ` : ''}${nc} comment${nc === 1 ? '' : 's'} · ${ns.length} commentar${ns.length === 1 ? 'y' : 'ies'}${mine ? ' · <b class="saved">Saved</b>' : ''}`;
+	el.querySelector('.meta').innerHTML = `${social.shared() ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'} · ` : ''}${nc} comment${nc === 1 ? '' : 's'} · ${ns.length} commentar${ns.length === 1 ? 'y' : 'ies'}`;
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
 async function notesFor(card) {
@@ -921,10 +916,19 @@ const views = (() => {
 	let timer = null;
 	const flush = keepalive => { clearTimeout(timer); if (q.length && server()) fetch(`${server()}/v1/views`, {method: 'POST', keepalive, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({views: q.splice(0), d: S.device})}).catch(() => {}) };
 	addEventListener('visibilitychange', () => document.hidden && flush(true));
-	return card => setTimeout(() => {
+	// (yours counted here at once: the chapter's counts, as the server will have them)
+	return card => setTimeout(async () => {
 		if (current !== card || !server()) return;
 		if (S.viewed?.day !== today()) S.viewed = {day: today(), k: []};
-		for (let v = card.v1; v <= card.v2; v++) { const k = `${card.b} ${card.c}:${v}`; if (!S.viewed.k.includes(k)) { S.viewed.k.push(k); q.push([card.b, card.c, v]) } }
+		const d = await social.chapter(card.b, card.c);
+		for (let v = card.v1; v <= card.v2; v++) {
+			const k = `${card.b} ${card.c}:${v}`;
+			if (S.viewed.k.includes(k)) continue;
+			S.viewed.k.push(k); q.push([card.b, card.c, v]);
+			if (d.views) d.views[v] = (d.views[v] || 0) + 1;
+		}
+		persist();
+		if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
 		clearTimeout(timer); timer = setTimeout(flush, 15000);
 	}, 2000);
 })();
@@ -1134,6 +1138,11 @@ function saveHere() {
 	if (card.review) return;
 	learn(card, 'save'); remember(card); persist();
 	setLike(card, true).then(() => fillCounts(deck.querySelector('.card:last-child'), card));
+}
+// Unliked (the heart again): not saved any more either; a like and a save are one thing
+function unsave(card) {
+	delete S.liked[likeKey(card)]; persist();
+	setLike(card, false).then(() => fillCounts(deck.querySelector('.card:last-child'), card));
 }
 // The shared like: on or off
 async function setLike(card, on) {
