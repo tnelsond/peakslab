@@ -8,12 +8,16 @@
 //   GET  /v1/books -> {gen: 120, ...}: likes by book
 //   GET  /v1/audio/KEY: a recording (KEY: "km-ulb/gen/1/1/verse-....webm", filed under its translation)
 //   GET  /v1/recordings?tr=km-ulb, /v1/edits?tr=km-ulb: a translation's, all of them (to take them out)
-//   POST /v1/comment {b, c, v1, v2, name, text, d} (JSON), or with tr and audio (a file): multipart form
+//   POST /v1/comment {b, c, v1, v2, tr, name, text, d} (JSON; tr: the translation it's about), or with audio (a file): multipart form
 //   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio}: a verse read aloud; one per device a verse a translation (again: replaced)
 //   POST /v1/edit    {b, c, v, tr, text, name, d}: a correction; one per device a verse a translation (again: replaced; empty: taken back)
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
 //   POST /v1/delete  {comment or recording: id, d}: yours, gone (its recording too)
 //   POST /v1/flag    {comment or recording: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
+//   POST /v1/views   {views: [[b, c, v], ...], d}: verses looked at (the app sends each once a day a device); the chapter has them: views {v: n}
+//   POST /v1/progress {progress} (signed in): how far you've read, for your friends (the app's own numbers: pct, week, streak, ...)
+//   POST /v1/follow  {code, off} (signed in): a friend, by their friend code: followed, or not any more
+//   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress}, friends: [{code, name, picture, progress, ts}]}
 //   GET  /v1/config -> {google: the Google client id, or null}
 //   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
 // Signed in (the token as "Authorization: Bearer …"), you are your Google account on every device: your name is
@@ -118,7 +122,7 @@ export default {
 			if (req.method === 'GET' && url.pathname === '/v1/chapter') {
 				const b = url.searchParams.get('b'), c = +url.searchParams.get('c'), d = user?.id || device(url.searchParams.get('d')) || '';
 				if (!BOOKS.has(b) || !int(c)) return bad(req, 'Which chapter?');
-				const [cs, ls, ns, rs, es] = await db.batch([
+				const [cs, ls, ns, rs, es, vs] = await db.batch([
 					db.prepare(`SELECT id, v1, v2, name, text, ts, tr, audio, dur,
 						(SELECT COUNT(*) FROM comment_likes WHERE comment = comments.id) AS likes,
 						EXISTS (SELECT 1 FROM comment_likes WHERE comment = comments.id AND device = ?3) AS liked, device = ?3 AS mine,
@@ -129,13 +133,22 @@ export default {
 					db.prepare(`SELECT id, tr, v1, v2, name, audio, dur, ts, device = ?3 AS mine,
 						EXISTS (SELECT 1 FROM flags WHERE kind = 'recording' AND item = recordings.id AND device = ?3) AS flagged FROM recordings WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
 					db.prepare(`SELECT id, tr, v, text, name, ts, device = ?3 AS mine FROM edits WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
+					db.prepare('SELECT v, n FROM views WHERE b = ? AND c = ?').bind(b, c),
 				]);
 				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine, ...('liked' in x && {liked: !!x.liked}), ...('flagged' in x && {flagged: !!x.flagged})}));
 				return json(req, {
 					comments: ids(cs.results), recordings: ids(rs.results), edits: ids(es.results),
 					likes: ls.results.map(x => ({...x, mine: !!x.mine})),
 					notes: Object.fromEntries(ns.results.map(x => [x.note, {n: x.n, mine: !!x.mine}])),
+					views: Object.fromEntries(vs.results.map(x => [x.v, x.n])),
 				});
+			}
+			if (req.method === 'GET' && url.pathname === '/v1/friends') { // You and the people you follow, how far each has read
+				if (!user) return bad(req, 'Sign in first', 401);
+				const row = x => ({code: x.code, name: x.name, picture: x.picture, progress: JSON.parse(x.data || '{}'), ts: x.ts});
+				const q = `SELECT u.name, u.picture, p.code, p.data, p.ts FROM users u JOIN progress p ON p.id = u.id`;
+				const [me, fs] = await db.batch([db.prepare(`${q} WHERE u.id = ?`).bind(user.id), db.prepare(`${q} JOIN follows f ON f.whom = u.id WHERE f.who = ? ORDER BY f.ts`).bind(user.id)]);
+				return json(req, {me: me.results[0] ? row(me.results[0]) : null, friends: fs.results.map(row)});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/books') { // Likes by book: {gen: 120, ...} (what's liked more comes up more)
 				const r = await db.prepare('SELECT b, COUNT(*) AS n FROM passage_likes GROUP BY b').all();
@@ -166,19 +179,38 @@ export default {
 			if (req.method !== 'POST') return bad(req, 'Not found', 404);
 			const p = await fields(req).catch(() => ({})), d = user?.id || device(p.d), ip = req.headers.get('CF-Connecting-IP') || '';
 			if (!d) return bad(req, 'Which device?');
-			if (url.pathname !== '/v1/like' && env.GOOGLE_CLIENT_ID && !user) return bad(req, 'Sign in first', 401);
+			if (url.pathname !== '/v1/like' && url.pathname !== '/v1/views' && env.GOOGLE_CLIENT_ID && !user) return bad(req, 'Sign in first', 401);
 			if (user && await db.prepare('SELECT 1 FROM users WHERE id = ? AND banned = 1').bind(user.id).first()) return bad(req, 'You can’t post here', 403);
 			if (user) p.name = user.name;
 			const now = Date.now();
+			if (url.pathname === '/v1/views') { // Verses looked at: counted
+				const vs = (Array.isArray(p.views) ? p.views : []).slice(0, 100).filter(([b, c, v]) => BOOKS.has(b) && int(c) && int(v));
+				if (vs.length) await db.batch(vs.map(([b, c, v]) => db.prepare('INSERT INTO views (b, c, v, n) VALUES (?, ?, ?, 1) ON CONFLICT (b, c, v) DO UPDATE SET n = n + 1').bind(b, c, v)));
+				return json(req, {ok: true});
+			}
+			if (url.pathname === '/v1/progress') {
+				const data = JSON.stringify(p.progress || {});
+				if (!user || data.length > 2000) return bad(req, 'Which progress?');
+				const code = [...crypto.getRandomValues(new Uint8Array(6))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join(''); // (your friend code, the first time)
+				await db.prepare('INSERT INTO progress (id, code, data, ts) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data, ts = excluded.ts').bind(user.id, code, data, now).run();
+				return json(req, {ok: true});
+			}
+			if (url.pathname === '/v1/follow') {
+				const f = await db.prepare('SELECT id FROM progress WHERE code = ?').bind(String(p.code || '').trim().toUpperCase()).first();
+				if (!user || !f) return bad(req, 'No one has that friend code', 404);
+				if (f.id === user.id) return bad(req, 'That’s your own code');
+				await db.prepare(p.off ? 'DELETE FROM follows WHERE who = ? AND whom = ?' : 'INSERT OR IGNORE INTO follows (who, whom, ts) VALUES (?, ?, ?)').bind(user.id, f.id, ...(p.off ? [] : [now])).run();
+				return json(req, {ok: true});
+			}
 			if (url.pathname === '/v1/comment') {
 				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', text = String(p.text || '').trim(), voiced = p.audio != null;
-				if (!passage(p) || (voiced && !trOk(p.tr))) return bad(req, 'Which passage?');
+				if (!passage(p) || !trOk(p.tr)) return bad(req, 'Which passage, in which translation?');
 				if ((!text && !voiced) || text.length > 1000) return bad(req, 'A comment is 1 to 1000 characters');
 				if (await over(db, 'comments', d, ip, now, LIMIT.comments)) return bad(req, 'Too many comments for now: try again later', 429);
 				const audio = voiced ? await store(env, p, 'comment', now) : null;
 				if (voiced && !audio) return bad(req, 'A recording is webm, ogg or mp4 audio, at most 1 MB');
 				const r = await db.prepare('INSERT INTO comments (b, c, v1, v2, name, text, tr, audio, dur, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-					.bind(p.b, p.c, p.v1, p.v2, name, text, voiced ? p.tr : null, audio, voiced ? Math.round(+p.dur || 0) : null, d, ip, now).run();
+					.bind(p.b, p.c, p.v1, p.v2, name, text, p.tr, audio, voiced ? Math.round(+p.dur || 0) : null, d, ip, now).run();
 				return json(req, {ok: true, id: String(r.meta?.last_row_id ?? '')});
 			}
 			if (url.pathname === '/v1/recording') { // A verse read aloud: yours again replaces yours

@@ -12,6 +12,8 @@ It's a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with a D1
 - recordings: a verse read aloud, in a translation (one per device a verse: recording it again replaces it).
   Listen plays them in place of the phone's speech.
 - corrections: a verse's text as someone thinks it should be, in a translation (one per device a verse)
+- views: how many times each verse has been looked at
+- friends: who follows whom (by friend code), and how far each signed-in person has read
 
 The recordings are Opus at 16 kbps, mono (Safari: AAC, as small as it makes it): about 2 KB a second, 20 KB a
 verse, 600 MB for a whole Bible read once. R2's free plan keeps 10 GB, with nothing to pay for downloads. They're
@@ -61,6 +63,9 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - `POST /v1/comment {b, c, v1, v2, name, text, d}`; spoken, a multipart form with `tr`, `dur` (seconds) and `audio` (the file) too
 - `POST /v1/recording` (multipart) `{b, c, v1, v2, tr, name, dur, d, audio}`
 - `POST /v1/edit {b, c, v, tr, text, name, d}` (empty `text`: taken back)
+- `POST /v1/views {views: [[b, c, v], ...], d}`: verses looked at; `GET /v1/chapter` has them as `views: {v: n}`
+- Friends (signed in): `POST /v1/progress {progress}`, `POST /v1/follow {code, off}`, `GET /v1/friends` → `{me, friends: [{code, name, picture, progress, ts}]}`.
+  Each person gets a friend code the first time their progress is sent.
 - `POST /v1/delete {comment or recording: id, d}` (yours), `POST /v1/flag {comment or recording: id, reason, d}` (another's)
 - `POST /v1/like {b, c, v1, v2, d}` (a passage), `{comment, d}` or `{note, b, c, d}` (a commentary's paragraph,
   `en-jfb:gen.1.1:0`): on, or off again

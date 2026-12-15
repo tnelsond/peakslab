@@ -101,8 +101,25 @@ button { font: inherit; color: inherit; cursor: pointer }
 .caption .meta b.saved { color: var(--accent) }
 
 /* The buttons on the right (only what no swipe does) */
-.rail { position: absolute; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 24px); display: flex; flex-direction: column; align-items: center; gap: 16px }
+.rail { position: absolute; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 24px); display: flex; flex-direction: column; align-items: center; gap: 13px }
 .rail button { border: 0; background: none; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 2px; font: 600 12px/1.1 system-ui, sans-serif; text-shadow: 0 1px 3px #000c; padding: 0 }
+.rail .lk.on svg { fill: var(--accent); stroke: var(--accent) }
+.card { -webkit-touch-callout: none }
+.card-body .hl { background: color-mix(in srgb, #ffd84d 50%, transparent) }
+.lang-h { font: 800 15px/1.2 system-ui, sans-serif; padding: 16px 0 0; border-top: 1px solid var(--line); margin-top: 8px }
+.lang-h:first-child, .banner + .lang-h { border-top: 0; margin-top: 0 }
+.c-tr { font: 700 9.5px/1 system-ui, sans-serif; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; margin-left: 6px; vertical-align: 1px }
+.trp-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 8px 16px 0; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--muted) }
+.trp-row + .compose { border-top: 0 }
+.friend { display: grid; grid-template-columns: 30px 40px 1fr auto auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.friend.me { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 10px }
+.friend .rank { text-align: center; font-size: 17px }
+.friend img, .friend .av { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; color: #fff; font-weight: 700 }
+.friend .who { min-width: 0 }
+.friend .who b { display: block; font-size: 14.5px }
+.friend .who small { color: var(--muted); font-size: 12px }
+.friend .score { font: 800 15px/1 system-ui, sans-serif; white-space: nowrap }
+.friend .unf { border: 0; background: none; color: var(--muted); font-size: 20px; padding: 0 6px }
 .rail .nb { font-size: 10px; font-weight: 600; opacity: .8; margin-top: -1px }
 .c-act { display: block; border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 600; padding: 3px 0 0 }
 .c-act:disabled { opacity: .6 }
@@ -283,6 +300,7 @@ details.lang .chips { padding: 6px 0 4px }
 <header id="top">
 	<div class="logo"><img src="/peakslab.svg" alt="PeakSlab Swipe"></div>
 	<nav id="modes"><button data-m="read" class="on">Read</button><button data-m="review">Saved <span class="n"></span></button></nav>
+	<button class="icon-btn" id="friendsBtn" title="Friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button>
 	<button class="icon-btn" id="shelfBtn" title="Books and progress"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
 	<button class="icon-btn" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
 </header>

@@ -60,7 +60,7 @@ const HEAVY_NOTES = ['english/bible/notes/en-mhc.peak.m77']; // 10 MB: off until
 // ---- What's saved ----
 const S = Object.assign({
 	trs: DEFAULT_TRS, notes: null, layout: 'stack', size: 18, order: 'chrono', name: '', server: '',
-	pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], liked: {}, device: '', helped: false, edits: {}, auth: null,
+	pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], liked: {}, device: '', helped: false, edits: {}, auth: null, again: {}, days: {}, hl: {},
 }, load(KEY, {}));
 S.device ||= (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
 const persist = () => save(KEY, S);
@@ -149,20 +149,36 @@ class Text {
 				const f = e.body.split('\t'), raw = f.pop(); // (its title, "Genesis 1:1", then its text)
 				if (!this.names[b] && f.length) this.names[b] = stripTags(f[0]).replace(/\s*\d+\s*:\s*[\d\-–]+\s*$/, '').trim();
 				const text = plain(raw);
-				out.set(vs[i][0], {para: /^\s*¶/.test(stripTags(raw)), text, html: verseHtml(text)});
+				out.set(vs[i][0], {para: /^\s*¶/.test(stripTags(raw)), text, html: verseHtml(text, langOf(this.path))});
 			});
 			return out;
 		})());
 		return this.cache.get(k);
 	}
 }
-// A verse's text: the markup (word tags, Strong's) out; shown, its {implied words} in italics
+// A verse's text: the markup (word tags, Strong's) out
 const plain = raw => stripTags(raw).replace(/¶/g, '').replace(/\s+/g, ' ').trim();
-const verseHtml = text => esc(text).replace(/\{([^}]*)\}/g, '<i>$1</i>');
+// A translation's language: its file's name's start ("km-ulb": km)
+const langOf = path => noteKey(path).split('-')[0];
+// Shown: each word its own (numbered, to hold and highlight; Khmer's split by the browser's dictionary), its
+// {implied words} in italics, the words in marks highlighted (and the spaces between two of them)
+const segmenters = {};
+function verseHtml(text, lang = 'en', marks) {
+	const seg = segmenters[lang] ||= (() => { try { return new Intl.Segmenter(lang, {granularity: 'word'}) } catch (e) { return new Intl.Segmenter('en', {granularity: 'word'}) } })();
+	let w = 0;
+	const xs = [...seg.segment(text)].map(x => x.isWordLike ? {w: w++, s: x.segment} : {s: x.segment});
+	return xs.map((x, i) => {
+		if (x.w != null) return `<span data-w="${x.w}"${marks?.has(x.w) ? ' class="hl"' : ''}>${esc(x.s)}</span>`;
+		const h = esc(x.s).replace(/\{/g, '<i>').replace(/\}/g, '</i>');
+		return marks?.has(xs[i - 1]?.w) && marks.has(xs[i + 1]?.w) && /^\s+$/.test(x.s) ? `<span class="hl">${h}</span>` : h;
+	}).join('');
+}
 const spoken = text => (text || '').replace(/[{}]/g, '');
 // A verse as you have it: your correction (Edit) in its place, if you made one
 const editKey = (path, b, c, v) => `${noteKey(path)} ${b} ${c}:${v}`;
-const verseIn = (t, ch, b, c, v) => { const e = S.edits[editKey(t.path, b, c, v)], x = ch.get(v); return e == null || !x ? x : {...x, text: e, html: verseHtml(e), edited: true} };
+const verseIn = (t, ch, b, c, v) => { const e = S.edits[editKey(t.path, b, c, v)], x = ch.get(v); return e == null || !x ? x : {...x, text: e, html: verseHtml(e, langOf(t.path)), edited: true} };
+// Highlights: the words you held, in a translation: S.hl["km-ulb gen 1:1"] = "2-4,9" (the words' numbers)
+const hlOf = (path, b, c, v) => new Set(expand(S.hl[editKey(path, b, c, v)]));
 
 // ---- A commentary: which verses it has notes on, a chapter's notes ----
 class Notes {
@@ -220,11 +236,13 @@ const activeTr = () => S.trs.includes(S.ttsTr) ? S.ttsTr : S.trs[0];
 const activeText = b => { const t = texts.get(activeTr()); return t?.books.has(b) ? t : primary(b) };
 // A book's name: always in your first translation's language (in the one after it, if the first hasn't that book)
 const bookName = b => { for (const t of activeTexts()) if (t.names[b]) return t.names[b]; return BOOK[b]?.en || b };
+// The languages you read (your translations'), in your order: comments and commentaries in them
+const myLangs = () => [...new Set(S.trs.map(langOf))];
 async function notePaths() {
 	if (S.notes) return S.notes.filter(p => p !== TSK);
 	// By default: every commentary in the languages read, but the heavy ones
-	const f = await engine.files, langs = new Set(S.trs.map(p => p.split('/')[0]).concat('english'));
-	return f.dicts.map(d => d[0]).filter(p => p.includes('/bible/notes/') && !p.includes('_articles') && p !== TSK && langs.has(p.split('/')[0]) && !HEAVY_NOTES.includes(p));
+	const f = await engine.files, langs = myLangs();
+	return f.dicts.map(d => d[0]).filter(p => p.includes('/bible/notes/') && !p.includes('_articles') && p !== TSK && langs.includes(langOf(p)) && !HEAVY_NOTES.includes(p));
 }
 
 // ---- Where you are ----
@@ -235,12 +253,24 @@ const refText = (b, c, v1, v2) => `${c}:${v1}${v2 > v1 ? '–' + v2 : ''}`;
 // What you've read: each book's chapters' verses, as ranges ("1-5,8")
 const expand = s => (s || '').split(',').filter(Boolean).flatMap(r => { const [a, z = a] = r.split('-').map(Number); return Array.from({length: z - a + 1}, (_, i) => a + i) });
 const ranges = vs => { const o = []; for (const v of [...vs].sort((a, b) => a - b)) { const l = o.at(-1); if (l && v === l[1] + 1) l[1] = v; else o.push([v, v]) } return o.map(([a, z]) => a === z ? `${a}` : `${a}-${z}`).join(',') };
-function markRead(b, c, v1, v2) {
+// Read: the verses marked; counted (count), each time again too (S.again), and how many a day (S.days)
+function markRead(b, c, v1, v2, count = true) {
 	const book = S.read[b] ||= {};
 	const set = new Set(expand(book[c]));
-	for (const v of versesOf(b, c)) if (v >= v1 && v <= v2) set.add(v);
+	for (const v of versesOf(b, c)) if (v >= v1 && v <= v2) {
+		if (count) {
+			const k = `${b} ${c}:${v}`, d = today();
+			if (set.has(v)) S.again[k] = (S.again[k] || 0) + 1;
+			S.days[d] = (S.days[d] || 0) + 1;
+		}
+		set.add(v);
+	}
 	book[c] = ranges(set);
+	if (count) sendProgress.soon();
 }
+const today = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago); return d.toLocaleDateString('en-CA') }; // (YYYY-MM-DD, here)
+// How many times you've read it (0: not yet)
+const timesRead = (b, c, v) => new Set(expand(S.read[b]?.[c])).has(v) ? 1 + (S.again[`${b} ${c}:${v}`] || 0) : 0;
 const readCount = b => Object.entries(S.read[b] || {}).reduce((n, [c, r]) => n + expand(r).filter(v => versesOf(b, +c).includes(v)).length, 0);
 const isDone = b => { const t = totalVerses(b); return t > 0 && readCount(b) >= t };
 const pct = b => { const t = totalVerses(b); return t ? Math.floor(readCount(b) * 100 / t) : 0 };
@@ -271,8 +301,8 @@ if (S.done) {
 }
 function migrate() {
 	const m = S.migrate; if (!m) return;
-	for (const b in m.done) for (const c of chaptersOf(b)) markRead(b, c, 1, 999);
-	for (const [b, [pc, pv]] of Object.entries(m.pos)) for (const c of chaptersOf(b)) if (c < pc) markRead(b, c, 1, 999); else if (c === pc && pv > 1) markRead(b, c, 1, pv - 1);
+	for (const b in m.done) for (const c of chaptersOf(b)) markRead(b, c, 1, 999, false);
+	for (const [b, [pc, pv]] of Object.entries(m.pos)) for (const c of chaptersOf(b)) if (c < pc) markRead(b, c, 1, 999, false); else if (c === pc && pv > 1) markRead(b, c, 1, pv - 1, false);
 	delete S.migrate;
 }
 
@@ -636,7 +666,8 @@ const social = {
 		const over = x => x.v1 <= card.v2 && x.v2 >= card.v1;
 		const likes = d.likes.filter(over);
 		return {likes: likes.reduce((n, l) => n + l.n, 0), liked: likes.some(l => l.mine && l.v1 === card.v1 && l.v2 === card.v2),
-			comments: d.comments.filter(over).sort((x, y) => x.ts - y.ts), notes: d.notes || {}, offline: d.offline,
+			comments: d.comments.filter(over).filter(m => myLangs().includes(langOf(m.tr || ''))).sort((x, y) => x.ts - y.ts), notes: d.notes || {}, offline: d.offline,
+			views: Object.entries(d.views || {}).reduce((n, [v, k]) => n + (+v >= card.v1 && +v <= card.v2 ? k : 0), 0),
 			recordings: (d.recordings || []).filter(over), edits: (d.edits || []).filter(e => e.v >= card.v1 && e.v <= card.v2 && !e.mine)};
 	},
 };
@@ -768,7 +799,7 @@ function verseBlock(ts, chs, b, c, v, cols, para) {
 	const multi = ts.length > 1;
 	const lines = ts.map((t, i) => {
 		const x = verseIn(t, chs[i], b, c, v);
-		return `<span class="tr t${i}${x?.edited ? ' edited' : ''}">${i || cols ? '' : `<span class="vn">${v}</span>`}${multi ? `<span class="tl">${esc(label(t.path))}</span>` : ''}${x ? x.html : '<span class="missing">—</span>'}</span>`;
+		return `<span class="tr t${i}${x?.edited ? ' edited' : ''}" data-p="${esc(t.path)}">${i || cols ? '' : `<span class="vn">${v}</span>`}${multi ? `<span class="tl">${esc(label(t.path))}</span>` : ''}${x ? verseHtml(x.text, langOf(t.path), hlOf(t.path, b, c, v)) : '<span class="missing">—</span>'}</span>`;
 	});
 	const a = `data-v="${v}"${para ? ' data-para="1"' : ''}`;
 	return cols ? `<div class="verse" ${a} style="--n:${ts.length}"><div class="vn-row"><span class="vn">${v}</span></div>${lines.join('')}</div>` : `<p class="verse" ${a}>${lines.join('')}</p>`;
@@ -791,7 +822,7 @@ async function passageEl(card) {
 	el.innerHTML = `<div class="head">
 			<div class="prog"></div>
 			<button class="refbtn" title="Chapters of ${esc(en)}">${avatar(b)}<span><b>${esc(name)} <span class="ref"></span></b>${name !== en ? ` <small>${esc(en)}</small>` : ''} <i>▾</i></span></button>
-			${card.seen ? `<div class="seen">✓ Read before <button class="fresh">Read something new ›</button></div>` : ''}
+			${card.seen ? `<div class="seen">✓ ${card.times > 1 ? `Read ${card.times} times` : 'Read before'} <button class="fresh">Read something new ›</button></div>` : ''}
 		</div>
 		<div class="card-body ${cols ? 'cols' : ''}">${html}</div>
 		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
@@ -800,6 +831,7 @@ async function passageEl(card) {
 			<div class="meta"></div>
 		</div>
 		<div class="rail">
+			<button class="lk" title="Like it">${ICON.heart}<span>Like</span></button>
 			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself)">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
 			<button class="rec" title="Record it (read it aloud)">${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
@@ -814,6 +846,12 @@ async function passageEl(card) {
 	el.querySelector('.rec').onclick = () => openRecord(card);
 	el.querySelector('.edt').onclick = () => openEdit(card);
 	el.querySelector('.tts').onclick = () => speech.toggle();
+	el.querySelector('.lk').onclick = async () => {
+		const on = !(await social.of(card)).liked;
+		if (on) { burst(); learn(card, 'share') }
+		await setLike(card, on);
+		fillCounts(el, card);
+	};
 	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
 	return el;
 }
@@ -858,12 +896,14 @@ async function fillCounts(el, card) {
 	const [s, ns] = await Promise.all([social.of(card), notesFor(card)]);
 	if (!el.isConnected) return;
 	const mine = !!S.liked[likeKey(card)] || s.liked;
-	const nr = s.recordings.length, ne = s.edits.length;
+	const nr = s.recordings.length, ne = s.edits.length, nc = s.comments.length;
+	el.querySelector('.lk').classList.toggle('on', s.liked);
+	el.querySelector('.lk span').textContent = s.likes ? s.likes.toLocaleString() : 'Like';
 	el.querySelector('.cmt .n').textContent = s.comments.length;
 	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
 	el.querySelector('.edt span').textContent = ne ? `${ne} edit${ne === 1 ? '' : 's'}` : 'Edit';
-	el.querySelector('.meta').innerHTML = `<b class="${mine ? 'saved' : ''}">♥ ${s.likes}</b> · ${s.comments.length} comment${s.comments.length === 1 ? '' : 's'} · ${ns.length} commentar${ns.length === 1 ? 'y' : 'ies'}${mine ? ' · <b class="saved">Saved</b>' : ''}`;
+	el.querySelector('.meta').innerHTML = `${s.views ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'} · ` : ''}${nc} comment${nc === 1 ? '' : 's'} · ${ns.length} commentar${ns.length === 1 ? 'y' : 'ies'}${mine ? ' · <b class="saved">Saved</b>' : ''}`;
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
 async function notesFor(card) {
@@ -875,11 +915,82 @@ async function notesFor(card) {
 	}));
 	return out.filter(Boolean);
 }
+// ---- Views: each verse you look at (2 seconds or more), once a day a device; sent now and then ----
+const views = (() => {
+	const q = [];
+	let timer = null;
+	const flush = keepalive => { clearTimeout(timer); if (q.length && server()) fetch(`${server()}/v1/views`, {method: 'POST', keepalive, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({views: q.splice(0), d: S.device})}).catch(() => {}) };
+	addEventListener('visibilitychange', () => document.hidden && flush(true));
+	return card => setTimeout(() => {
+		if (current !== card || !server()) return;
+		if (S.viewed?.day !== today()) S.viewed = {day: today(), k: []};
+		for (let v = card.v1; v <= card.v2; v++) { const k = `${card.b} ${card.c}:${v}`; if (!S.viewed.k.includes(k)) { S.viewed.k.push(k); q.push([card.b, card.c, v]) } }
+		clearTimeout(timer); timer = setTimeout(flush, 15000);
+	}, 2000);
+})();
+
+// ---- Friends: how far you've read (the Bible, this week, today, days in a row, books finished, where), sent
+// to the comments server when you're signed in, for the people who follow you ----
+function progress() {
+	for (const k in S.days) if (k < today(60)) delete S.days[k];
+	let streak = 0;
+	for (let i = S.days[today()] ? 0 : 1; S.days[today(i)]; i++) streak++;
+	const seq = order().filter(has);
+	return {pct: +bibleTotal().toFixed(3), verses: seq.reduce((n, b) => n + readCount(b), 0), week: [0, 1, 2, 3, 4, 5, 6].reduce((n, i) => n + (S.days[today(i)] || 0), 0),
+		today: S.days[today()] || 0, streak, books: seq.filter(isDone).length, at: S.readAt ? `${S.readAt.b} ${S.readAt.c}:${S.readAt.v1}` : ''};
+}
+const sendProgress = (() => {
+	let t = null;
+	const send = keepalive => { clearTimeout(t); t = null; return S.auth && server() ? fetch(`${server()}/v1/progress`, {method: 'POST', keepalive, headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({progress: progress(), d: S.device})}).catch(() => {}) : Promise.resolve() };
+	addEventListener('visibilitychange', () => document.hidden && t && send(true));
+	return {soon: () => { t ||= setTimeout(send, 20000) }, now: () => send(false)};
+})();
+// You and your friends, ranked: this week's verses, days in a row, or how much of the Bible; add one by their code
+async function openFriends(add) {
+	const s = sheet('Friends', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
+	const RANK = {week: ['This week', p => p.week || 0, n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`], streak: ['Days in a row', p => p.streak || 0, n => `${n} day${n === 1 ? '' : 's'} 🔥`], pct: ['Bible', p => p.pct || 0, n => `${n.toFixed(1)}%`]};
+	const draw = async () => {
+		if (!server()) { body.innerHTML = '<div class="empty">Friends need the comments server (Settings).</div>'; return }
+		if (!S.auth) {
+			body.innerHTML = '<p class="legend">Sign in to add friends, see how far they’ve read, and keep each other going.</p><div class="row" style="justify-content:center"><button class="btn" id="in">Sign in with Google</button></div>';
+			body.querySelector('#in').onclick = async () => { if (await signIn()) draw() };
+			return;
+		}
+		await sendProgress.now();
+		if (add) { const code = add; add = null; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { toast(e.message) } }
+		let j;
+		try { const r = await fetch(`${server()}/v1/friends`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
+		catch (e) { body.innerHTML = `<div class="empty">Couldn’t load your friends: ${esc(e.message)}</div>`; return }
+		const by = RANK[S.friendsBy] ? S.friendsBy : 'week', [, val, fmt] = RANK[by];
+		const all = [...(j.me ? [{...j.me, me: true}] : []), ...j.friends].sort((x, y) => val(y.progress) - val(x.progress));
+		const where = p => { const b = (p.at || '').split(' ')[0]; return BOOK[b] ? ` · in ${esc(bookName(b))}` : '' };
+		body.innerHTML = `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
+			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
+				${x.picture ? `<img src="${esc(x.picture)}" referrerpolicy="no-referrer" alt="">` : `<span class="av" style="background:hsl(${hue(x.name)} 55% 48%)">${esc((x.name || '?')[0])}</span>`}
+				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : ''}</b><small>${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row · ${p.books || 0} books${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
+				<span class="score">${fmt(val(p))}</span>${x.me ? '' : `<button class="unf" data-c="${esc(x.code)}" title="Remove">×</button>`}</div>` }).join('')}
+			${j.friends.length ? '' : '<p class="legend">No friends yet: send them an invite, or add theirs.</p>'}
+			<div class="sec">Add a friend</div>
+			<div class="row"><input id="fc" placeholder="Their friend code" maxlength="8" autocapitalize="characters"><button class="btn" id="add">Add</button></div>
+			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a></p>`;
+		body.querySelectorAll('.by').forEach(c => c.onclick = () => { S.friendsBy = c.dataset.k; persist(); draw() });
+		body.querySelectorAll('.unf').forEach(u => u.onclick = async () => { if (!confirm('Remove this friend?')) return; try { await social.post('follow', {code: u.dataset.c, off: true}) } catch (e) { toast(e.message) } draw() });
+		body.querySelector('#add').onclick = async () => { const code = body.querySelector('#fc').value.trim(); if (!code) return; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { return toast(e.message) } draw() };
+		body.querySelector('#inv').onclick = async e => {
+			e.preventDefault();
+			const url = `${location.origin}/swipe/?friend=${j.me?.code}`, text = 'Read the Bible with me on PeakSlab Swipe';
+			try { if (navigator.share) await navigator.share({text, url}); else { await navigator.clipboard.writeText(`${text}: ${url}`); toast('Invite copied') } } catch (e) { /* cancelled */ }
+		};
+	};
+	draw();
+}
+
 async function show(card, enter = 'in-up') {
 	current = card;
 	card.t0 = performance.now();
 	if (card.kind === 'passage' && !card.review) seen(card.b);
-	if (card.kind === 'passage' && !card.review && !card.ad && S.view !== 'review') { const r = new Set(expand(S.read[card.b]?.[card.c])); card.seen = r.has(card.v1) }
+	if (card.kind === 'passage' && !card.review && !card.ad && S.view !== 'review') { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
+	if (card.kind === 'passage') views(card);
 	if (card.kind === 'passage' && S.view !== 'review') S.readAt = {b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
 	persist();
 	if (card.kind === 'empty') { speech.stop(); return showEmpty() }
@@ -913,17 +1024,40 @@ function showEmpty() {
 
 // Swiping: up and down move the screen, right and left throw the card; far or fast enough, it goes
 (() => {
-	let x0 = null, y0, t0, dx = 0, dy = 0, axis = null, lastTap = 0, el = null;
+	let x0 = null, y0, t0, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null;
+	// Held (450 ms) on a word: it, and the words you drag over, highlighted (or, if it was, not any more)
+	const paint = () => {
+		const a = Math.min(hold.from, hold.to), z = Math.max(hold.from, hold.to);
+		hold.tr.querySelectorAll('[data-w]').forEach(w => { const i = +w.dataset.w; w.classList.toggle('hl', i >= a && i <= z ? hold.on : hold.had.has(i)) });
+	};
+	const keep = async ({tr}) => {
+		const card = current, k = editKey(tr.dataset.p, card.b, card.c, +tr.closest('.verse').dataset.v);
+		const set = new Set([...tr.querySelectorAll('[data-w].hl')].map(w => +w.dataset.w));
+		set.size ? S.hl[k] = ranges(set) : delete S.hl[k];
+		persist();
+		const body = deck.querySelector('.card:last-child .card-body'); // (drawn again: the spaces between highlighted words too)
+		if (body && current === card) body.innerHTML = (await verseBlocks(card.b, card.c, card.v1, card.v2)).html;
+	};
+	deck.addEventListener('contextmenu', e => { if (e.target.closest('.card-body')) e.preventDefault() });
 	const stamps = o => { el?.querySelectorAll('.stamp').forEach(s => s.style.opacity = s.classList.contains('yes') ? Math.max(0, Math.min(1, o / 110)) : Math.max(0, Math.min(1, -o / 110))) };
 	deck.addEventListener('pointerdown', e => {
 		if (busy || e.button > 0 || e.target.closest('button, a')) return;
 		el = deck.querySelector('.card:last-child'); if (!el) return;
-		x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dx = dy = 0; axis = null;
+		x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dx = dy = 0; axis = null; hold = null;
+		const w = e.target.closest('.tr [data-w]');
+		clearTimeout(holdT);
+		if (w && current?.kind === 'passage') holdT = setTimeout(() => {
+			const tr = w.closest('.tr'), i = +w.dataset.w, had = new Set([...tr.querySelectorAll('[data-w].hl')].map(x => +x.dataset.w));
+			hold = {tr, from: i, to: i, on: !had.has(i), had}; axis = 'hold';
+			deck.setPointerCapture(e.pointerId); navigator.vibrate?.(12); paint();
+		}, 450);
 	});
 	deck.addEventListener('pointermove', e => {
 		if (x0 == null || busy) return;
+		if (hold) { const w = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-w]'); if (w && hold.tr.contains(w)) { hold.to = +w.dataset.w; paint() } return }
 		const ddx = e.clientX - x0, ddy = e.clientY - y0;
 		if (!axis && Math.hypot(ddx, ddy) > 10) {
+			clearTimeout(holdT);
 			axis = Math.abs(ddx) > Math.abs(ddy) ? 'x' : 'y';
 			const body = el.querySelector('.card-body.scroll');
 			if (axis === 'y' && body && body.contains(e.target) && (ddy < 0 ? body.scrollTop + body.clientHeight < body.scrollHeight - 2 : body.scrollTop > 2)) { axis = 'scroll'; return }
@@ -936,8 +1070,10 @@ function showEmpty() {
 	});
 	const end = e => {
 		if (x0 == null) return;
+		clearTimeout(holdT);
 		const ms = Math.max(1, performance.now() - t0), tap = !axis;
 		x0 = null;
+		if (hold) { keep(hold); hold = null; return }
 		if (axis === 'x' && (Math.abs(dx) > Math.min(110, innerWidth / 4) || (Math.abs(dx) / ms > .6 && Math.abs(dx) > 40))) return go(dx > 0 ? 'save' : 'away');
 		if (axis === 'y' && (Math.abs(dy) > 70 || (Math.abs(dy) / ms > .5 && Math.abs(dy) > 30))) return dy < 0 ? go('up') : goBack();
 		if (axis === 'x' || axis === 'y') { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = ''; stamps(0); setTimeout(() => el?.classList.remove('snap'), 260) }
@@ -1099,7 +1235,9 @@ async function openComments(card) {
 	learn(card, 'comments');
 	const name = `${esc(bookName(card.b))} ${refText(card.b, card.c, card.v1, card.v2)}`;
 	const hint = `Add a comment${myName() ? ` as ${esc(myName())}` : ''}…`;
-	const foot = `<div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="1000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
+	const trs = activeTexts().filter(t => t.books.has(card.b));
+	let ctr = noteKey(activeText(card.b).path); // (the translation your comment's about)
+	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${noteKey(t.path)}">${esc(label(t.path))}</button>`).join('')}</div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="1000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
 	let take = null, cancel = null;
 	const s = sheet(`Comments · ${name}`, '<div class="empty">Loading…</div>', {foot, onclose: () => cancel?.()});
 	const body = s.querySelector('.sheet-body'), ta = s.querySelector('textarea'), btn = s.querySelector('.post'), tk = s.querySelector('.take');
@@ -1111,25 +1249,35 @@ async function openComments(card) {
 		tk.querySelector('.drop')?.addEventListener('click', () => setTake(null));
 	};
 	ta.onfocus = async () => { if (S.auth || !(await social.config()).google) return; ta.blur(); if (await signIn()) ta.focus() };
+	const pick = () => s.querySelectorAll('.ctr').forEach(c => c.classList.toggle('on', c.dataset.t === ctr));
+	s.querySelectorAll('.ctr').forEach(c => c.onclick = () => { ctr = c.dataset.t; pick() });
+	pick();
 	cancel = recButton(s.querySelector('.mic'), t => { ta.placeholder = `Recording ${t}… tap ■ to stop` }, setTake);
 	const draw = async (fresh, reopen) => {
 		if (fresh) await social.chapter(card.b, card.c, true);
 		const [x, ns] = await Promise.all([social.of(card), notesFor(card)]);
 		const banner = !social.shared() ? '<div class="banner">People’s comments stay on this device until the app has a comments server (Settings → Comments server).</div>'
 			: x.offline ? "<div class=\"banner\">Can't reach the comments server right now.</div>" : '';
-		const people = x.comments.map(m => `
+		const person = m => `
 			<div class="comment"><div class="av" style="background:hsl(${hue(m.name)} 55% 48%)">${esc((m.name || '?')[0].toUpperCase())}</div>
-			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}${m.tr ? `<span class="tl-tag">${esc(m.tr.toUpperCase())}</span>` : ''}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}${acts('comment', m)}</div>
-			<button class="c-like${m.liked ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>`).join('');
-		const books = ns.map((n, i) => {
+			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<span class="c-tr">${esc((m.tr || '').toUpperCase())}</span><small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}${acts('comment', m)}</div>
+			<button class="c-like${m.liked ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>`;
+		const book = (n, i) => {
 			const ps = paragraphs(n.notes), av = `<div class="av book" style="background:hsl(${hue(n.name)} 45% 40%)">${esc(n.name.replace(/[^\p{L}]/gu, '')[0] || '?')}</div>`;
 			const who = (p, prev) => `<div class="c-name">${esc(n.name)}<span class="ok" title="Commentary">✓</span><small>${p.ref !== prev ? esc(p.ref) : ''}</small></div>`;
 			const like = k => { const id = `${noteKey(n.path)}:${card.b}.${card.c}.${card.v1}:${k}`, l = x.notes?.[id]; return `<button class="c-like" data-note="${esc(id)}"${l?.mine ? ' data-on="1"' : ''}>${ICON.heart}${l?.n || ''}</button>` };
 			return `<div class="comment">${av}<div class="c-main">${who(ps[0] || {}, '')}<div class="c-text">${ps[0]?.html || ''}</div>
 				${ps.length > 1 ? `<button class="replies-btn" data-i="${i}">View ${ps.length - 1} more repl${ps.length === 2 ? 'y' : 'ies'}</button><div class="replies" data-i="${i}" hidden>${ps.slice(1).map((p, k) => `<div class="comment">${av}<div class="c-main">${who(p, ps[k].ref)}<div class="c-text">${p.html}</div></div>${like(k + 1)}</div>`).join('')}</div>` : ''}
 			</div>${like(0)}</div>`;
+		};
+		// Each language you read: its comments, then its commentaries
+		const ab = (await engine.files).abbr || {}, dir = l => Object.keys(ab).find(k => ab[k][0] === l);
+		const langName = l => dir(l) ? `${ab[dir(l)][3] || ''} ${dir(l)[0].toUpperCase()}${dir(l).slice(1)}` : l.toUpperCase();
+		body.innerHTML = banner + [...new Set([...myLangs(), ...ns.map(n => langOf(n.path))])].map(l => {
+			const cs = x.comments.filter(m => langOf(m.tr) === l), bs = ns.map((n, i) => [n, i]).filter(([n]) => langOf(n.path) === l);
+			return `<div class="lang-h">${esc(langName(l))}</div><div class="sec">Comments · ${cs.length}</div>${cs.map(person).join('') || '<div class="empty">No comments yet. Be the first!</div>'}
+				${bs.length ? `<div class="sec">Commentaries · ${bs.length}</div>${bs.map(([n, i]) => book(n, i)).join('')}` : ''}`;
 		}).join('');
-		body.innerHTML = banner + `<div class="sec">Comments · ${x.comments.length}</div>` + (people || '<div class="empty">No comments yet. Be the first!</div>') + (books ? `<div class="sec">Commentaries · ${ns.length}</div>${books}` : '');
 		body.querySelectorAll('.replies-btn').forEach(b => b.onclick = () => {
 			const r = body.querySelector(`.replies[data-i="${b.dataset.i}"]`);
 			r.hidden = !r.hidden;
@@ -1161,8 +1309,7 @@ async function openComments(card) {
 		if ((!text && !take) || !await ready()) return;
 		btn.disabled = true;
 		try {
-			await social.post('comment', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, name: myName(), text,
-				...(take && {audio: take.blob, dur: Math.round(take.dur), tr: noteKey(activeText(card.b).path)})});
+			await social.post('comment', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: ctr, name: myName(), text, ...(take && {audio: take.blob, dur: Math.round(take.dur)})});
 			ta.value = ''; ta.style.height = ''; setTake(null);
 			await draw(true);
 			body.scrollTop = 0;
@@ -1373,7 +1520,8 @@ function help() {
 		<b>↑</b><span>Swipe up: the next verse</span><b>↓</b><span>Swipe down: the verse before</span>
 		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span>
 		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span>
-		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span></div>
+		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span>
+		<b>🖍</b><span>Hold a word to highlight it (drag for more)</span><b>👥</b><span>Friends: see how far they’ve read</span></div>
 		<p class="hint">Your journey is every book in about the order it happened. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist() };
 	document.body.append(h);
@@ -1502,7 +1650,7 @@ async function openSettings() {
 	s.querySelector('#savedList').onclick = () => { s.close(); openSaved() };
 	s.querySelector('#reset').onclick = () => {
 		if (!confirm('Start over? Your place in every book is forgotten (your comments stay).')) return;
-		Object.assign(S, {pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
+		Object.assign(S, {pos: {}, read: {}, again: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
 		trs = [...S.trs]; s.close(); apply(true);
 	};
 	drawChips();
@@ -1548,6 +1696,9 @@ async function apply(reload) {
 // ---- Start ----
 $('#shelfBtn').onclick = openShelf;
 $('#setBtn').onclick = openSettings;
+$('#friendsBtn').onclick = () => openFriends();
+const invite = new URLSearchParams(location.search).get('friend'); // (an invite: that friend added, once you're signed in)
+if (invite) history.replaceState(null, '', location.pathname);
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setView(b.dataset.m));
 document.addEventListener('keydown', e => {
 	if (e.target.closest('input, textarea') || document.querySelector('.sheet-bg, #match, #help')) return;
@@ -1599,6 +1750,7 @@ addEventListener('resize', () => {
 			await show(r && has(r.b) ? {...r, kind: 'passage'} : side ? passageCard(S.detour, 'Your side trip') : passageCard(journeyBook(), 'Your journey'), 'in-book');
 		}
 		if (!S.helped) help();
+		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 	} catch (e) {
 		console.error(e);

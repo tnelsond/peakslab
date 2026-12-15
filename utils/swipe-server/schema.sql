@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS comments (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	b TEXT NOT NULL, c INTEGER NOT NULL, v1 INTEGER NOT NULL, v2 INTEGER NOT NULL, -- the passage: book (gen ...), chapter, verses
 	name TEXT NOT NULL, text TEXT NOT NULL,
-	tr TEXT, audio TEXT, dur INTEGER, -- a spoken comment: the translation it was made in, its recording (R2's key), seconds
+	tr TEXT, audio TEXT, dur INTEGER, -- the translation it's about; a spoken comment: its recording (R2's key), seconds
 	device TEXT NOT NULL, -- who: "g:" and their Google id, signed in; else the app's random id for this phone or browser
 	ip TEXT, ts INTEGER NOT NULL,
 	hidden INTEGER NOT NULL DEFAULT 0 -- 1: taken down (UPDATE comments SET hidden = 1 WHERE id = ...)
@@ -52,4 +52,15 @@ CREATE TABLE IF NOT EXISTS flags ( -- a comment or recording reported: by whom, 
 	kind TEXT NOT NULL, item INTEGER NOT NULL, -- 'comment' or 'recording', its id
 	device TEXT NOT NULL, reason TEXT, ts INTEGER NOT NULL,
 	PRIMARY KEY (kind, item, device)
+);
+CREATE TABLE IF NOT EXISTS views ( -- verses looked at (once a day a device)
+	b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL, n INTEGER NOT NULL,
+	PRIMARY KEY (b, c, v)
+);
+CREATE TABLE IF NOT EXISTS progress ( -- a signed-in person's friend code, and how far they've read (the app's numbers, JSON)
+	id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, data TEXT NOT NULL, ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS follows ( -- friends: who follows whom
+	who TEXT NOT NULL, whom TEXT NOT NULL, ts INTEGER NOT NULL,
+	PRIMARY KEY (who, whom)
 );
