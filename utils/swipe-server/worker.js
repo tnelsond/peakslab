@@ -3,11 +3,14 @@
 // to set it up (the free tiers are plenty).
 //   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, liked, mine, flagged, tr, audio, dur}],
 //                                           likes: [{v1, v2, n, mine}], notes: {id: {n, mine}} (the commentaries' comments' likes),
-//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine, flagged}], edits: [{id, tr, v, text, name, ts, mine}]}
+//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine, flagged}], edits: [{id, tr, v, text, name, ts, mine, up, down}]}
 //                                           (mine: yours; liked, flagged: by you)
 //   GET  /v1/books -> {gen: 120, ...}: likes by book
 //   GET  /v1/audio/KEY: a recording (KEY: "km-ulb/gen/1/1/verse-....webm", filed under its translation)
-//   GET  /v1/recordings?tr=km-ulb, /v1/edits?tr=km-ulb: a translation's, all of them (to take them out)
+//   GET  /v1/recordings?tr=km-ulb, /v1/edits?tr=km-ulb: a translation's, all of them (to take them out; edits with up, down: approvals)
+//   GET  /v1/recorded?tr=km-ulb&d= -> [[b, c, v1, v2, mine]]: which verses have a recording (for Record mode)
+//   GET  /v1/review?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, text, name, ts, up, down}]: others' corrections you haven't judged yet
+//   POST /v1/review  {edit, ok, d} (signed in): a correction approved (ok: true) or not
 //   POST /v1/comment {b, c, v1, v2, tr, name, text, d} (JSON; tr: the translation it's about), or with audio (a file): multipart form
 //   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio}: a verse read aloud; one per device a verse a translation (again: replaced)
 //   POST /v1/edit    {b, c, v, tr, text, name, d}: a correction; one per device a verse a translation (again: replaced; empty: taken back)
@@ -28,6 +31,7 @@
 // The pages allowed to use it (the app's address); '*' for any
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
 const LIMIT = {comments: 20, recordings: 120, edits: 200, per: 3600e3}; // At most these an hour from a device (and from an address)
+const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
 const FLAGS = 3; // Reported by this many people: hidden, until a moderator looks (README)
 const MAX_AUDIO = 1 << 20; // 1 MB: 8 minutes at 16 kbps
 const BOOKS = new Set('gen exo lev num deu jos jdg rut 1sa 2sa 1ki 2ki 1ch 2ch ezr neh est job psa pro ecc sol isa jer lam eze dan hos joe amo oba jon mic nah hab zep hag zec mal mat mar luk joh act rom 1co 2co gal eph phi col 1th 2th 1ti 2ti tit phm heb jam 1pe 2pe 1jo 2jo 3jo jud rev'.split(' '));
@@ -132,7 +136,7 @@ export default {
 					db.prepare(`SELECT note, COUNT(*) AS n, MAX(device = ?3) AS mine FROM note_likes WHERE b = ?1 AND c = ?2 GROUP BY note`).bind(b, c, d),
 					db.prepare(`SELECT id, tr, v1, v2, name, audio, dur, ts, device = ?3 AS mine,
 						EXISTS (SELECT 1 FROM flags WHERE kind = 'recording' AND item = recordings.id AND device = ?3) AS flagged FROM recordings WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
-					db.prepare(`SELECT id, tr, v, text, name, ts, device = ?3 AS mine FROM edits WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
+					db.prepare(`SELECT id, tr, v, text, name, ts, device = ?3 AS mine, ${VOTES} FROM edits e WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
 					db.prepare('SELECT v, n FROM views WHERE b = ? AND c = ?').bind(b, c),
 				]);
 				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine, ...('liked' in x && {liked: !!x.liked}), ...('flagged' in x && {flagged: !!x.flagged})}));
@@ -172,8 +176,23 @@ export default {
 				const tr = url.searchParams.get('tr');
 				if (!trOk(tr)) return bad(req, 'Which translation?');
 				const r = url.pathname === '/v1/edits'
-					? await db.prepare('SELECT b, c, v, text, name, ts FROM edits WHERE tr = ? AND hidden = 0 ORDER BY b, c, v, ts DESC').bind(tr).all()
+					? await db.prepare(`SELECT b, c, v, text, name, ts, ${VOTES} FROM edits e WHERE tr = ? AND hidden = 0 ORDER BY b, c, v, ts DESC`).bind(tr).all()
 					: await db.prepare('SELECT b, c, v1, v2, name, audio, dur, ts FROM recordings WHERE tr = ? AND hidden = 0 ORDER BY b, c, v1, ts DESC').bind(tr).all();
+				return json(req, r.results);
+			}
+			if (req.method === 'GET' && url.pathname === '/v1/recorded') { // Which verses of a translation have a recording (yours or not)
+				const tr = url.searchParams.get('tr');
+				if (!trOk(tr)) return bad(req, 'Which translation?');
+				const who = user?.id || device(url.searchParams.get('d'));
+				const r = await db.prepare('SELECT b, c, v1, v2, MAX(device = ?) AS mine FROM recordings WHERE tr = ? AND hidden = 0 GROUP BY b, c, v1, v2').bind(who, tr).all();
+				return json(req, r.results.map(x => [x.b, x.c, x.v1, x.v2, !!x.mine]));
+			}
+			if (req.method === 'GET' && url.pathname === '/v1/review') { // Others' corrections you haven't judged yet, the oldest first
+				if (!user) return bad(req, 'Sign in first', 401);
+				const trs = (url.searchParams.get('tr') || '').split(',').filter(trOk).slice(0, 20);
+				if (!trs.length) return bad(req, 'Which translation?');
+				const r = await db.prepare(`SELECT id, tr, b, c, v, text, name, ts, ${VOTES} FROM edits e WHERE tr IN (${trs.map(() => '?').join(', ')}) AND hidden = 0 AND device != ?
+					AND NOT EXISTS (SELECT 1 FROM edit_votes x WHERE x.edit = e.id AND x.device = ?) ORDER BY ts LIMIT 200`).bind(...trs, user.id, user.id).all();
 				return json(req, r.results);
 			}
 			if (req.method !== 'POST') return bad(req, 'Not found', 404);
@@ -233,6 +252,13 @@ export default {
 				if (await over(db, 'edits', d, ip, now, LIMIT.edits)) return bad(req, 'Too many corrections for now: try again later', 429);
 				await db.prepare('DELETE FROM edits WHERE tr = ? AND b = ? AND c = ? AND v = ? AND device = ?').bind(p.tr, p.b, p.c, p.v, d).run();
 				if (text) await db.prepare('INSERT INTO edits (tr, b, c, v, text, name, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(p.tr, p.b, p.c, p.v, text, name, d, ip, now).run();
+				return json(req, {ok: true});
+			}
+			if (url.pathname === '/v1/review') { // A correction approved, or not (again: changed)
+				const id = +p.edit, x = Number.isInteger(id) && await db.prepare('SELECT device FROM edits WHERE id = ?').bind(id).first();
+				if (!x) return bad(req, 'It’s gone', 404);
+				if (x.device === d) return bad(req, 'Not your own');
+				await db.prepare('INSERT OR REPLACE INTO edit_votes (edit, device, ok, ts) VALUES (?, ?, ?, ?)').bind(id, d, p.ok ? 1 : 0, now).run();
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/delete' || url.pathname === '/v1/flag') { // A comment or recording: yours, deleted; another's, reported

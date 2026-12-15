@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS edits ( -- a correction to a verse, in a translation:
 CREATE INDEX IF NOT EXISTS edits_chapter ON edits (b, c);
 CREATE INDEX IF NOT EXISTS edits_tr ON edits (tr, b, c, v);
 CREATE INDEX IF NOT EXISTS edits_device ON edits (device, ts);
+CREATE TABLE IF NOT EXISTS edit_votes ( -- a correction approved (ok 1) or not (0), by someone else
+	edit INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
+	PRIMARY KEY (edit, device)
+);
 CREATE TABLE IF NOT EXISTS users ( -- signed in with Google (the email is kept for moderation, never sent out)
 	id TEXT PRIMARY KEY, -- "g:" and the Google id
 	name TEXT NOT NULL, email TEXT NOT NULL, picture TEXT NOT NULL,

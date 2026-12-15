@@ -453,6 +453,11 @@ async function nextCard(card, how) {
 		tabs();
 		return reviewCard((card.ri ?? -1) + 1);
 	}
+	if (S.view === 'edits') {
+		if (card.kind === 'edit' && how !== 'up') social.post('review', {edit: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
+		return editCard((card.ri ?? -1) + 1);
+	}
+	if (S.view === 'record') return recordCard((card.ri ?? -1) + 1);
 	if (card.ad) {
 		if (how !== 'away') {
 			markRead(card.b, card.c, card.v1, card.v2);
@@ -514,6 +519,59 @@ function reviewCard(i) {
 	return {kind: 'passage', review: true, fixed: true, ri: i, b: x.b, c: x.c, v1: x.v1, v2: x.v2,
 		reason: due ? `Due · saved ${since(x.at)}` : `Saved ${since(x.at)} · due in ${days} day${days === 1 ? '' : 's'}`};
 }
+// ---- Record: the verses of the active translation nobody has read aloud yet, in the Bible's order; then
+// the ones you haven't. Its bars are how much you've recorded; nothing here counts as read. ----
+let rec = {tr: null, any: new Set(), mine: new Set(), list: []};
+async function loadRecorded() {
+	const tr = activeTr(), t = texts.get(tr), k = noteKey(tr), any = new Set(), mine = new Set();
+	const add = (b, c, v1, v2, me) => { for (let v = v1; v <= v2; v++) { const x = `${b} ${c}:${v}`; any.add(x); if (me) mine.add(x) } };
+	if (social.shared()) {
+		const r = await fetch(`${server()}/v1/recorded?tr=${encodeURIComponent(k)}&d=${S.device}`, {headers: authed()});
+		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+		for (const [b, c, v1, v2, me] of await r.json()) add(b, c, v1, v2, me);
+	} else for (const x of local.get().recordings || []) if (x.tr === k) add(x.b, x.c, x.v1, x.v2, true);
+	const none = [], notMine = [];
+	for (const b of CANON.filter(b => t?.books.has(b))) for (const c of chaptersOf(b)) for (const v of versesOf(b, c)) {
+		const x = `${b} ${c}:${v}`;
+		if (!any.has(x)) none.push([b, c, v]); else if (!mine.has(x)) notMine.push([b, c, v]);
+	}
+	rec = {tr, any, mine, list: none.concat(notMine)};
+}
+const recCount = b => [...rec.mine].filter(x => x.startsWith(b + ' ')).length;
+function recordCard(i) {
+	const x = rec.list[i];
+	if (!x) return {kind: 'empty', ri: i};
+	const [b, c, v] = x, nobody = !rec.any.has(`${b} ${c}:${v}`);
+	return {kind: 'passage', review: true, fixed: true, ri: i, b, c, v1: v, v2: v, tr: rec.tr, rec: true,
+		reason: `${nobody ? 'Nobody has recorded it yet' : 'Others have; you haven’t yet'} · ${label(rec.tr)}`};
+}
+// ---- Edits: others' corrections in your translations, before and after; right approves, left rejects ----
+let edList = [];
+async function loadEdits() {
+	const trs = activeTexts().map(t => noteKey(t.path)).join(',');
+	const r = await fetch(`${server()}/v1/review?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
+	const j = await r.json().catch(() => ({}));
+	if (!r.ok) throw new Error(j.error || r.status);
+	edList = j.filter(e => activeTexts().some(t => noteKey(t.path) === e.tr && t.books.has(e.b)));
+}
+function editCard(i) {
+	const e = edList[i];
+	if (!e) return {kind: 'empty', ri: i};
+	return {...e, kind: 'edit', review: true, ri: i, id: e.id, v1: e.v, v2: e.v, path: activeTexts().find(t => noteKey(t.path) === e.tr).path};
+}
+const LISTS = {review: i => reviewCard(i), record: recordCard, edits: editCard};
+const inList = () => !!LISTS[S.view];
+async function openList(m) {
+	S.view = m; tabs(); persist();
+	if (m === 'review') { reviewList = reviewQueue(); return show(reviewCard(0), 'in-book') }
+	speech.stop();
+	try {
+		if (m === 'record') await loadRecorded();
+		else if (!server() || !S.auth) return show({kind: 'empty', ri: 0}, 'in-book');
+		else await loadEdits();
+	} catch (e) { toast('Couldn’t load them: ' + e.message); if (m === 'record') rec = {...rec, list: []}; else edList = []; if (m === 'edits' && /sign in/i.test(e.message)) signOut() }
+	if (S.view === m) show(LISTS[m](0), 'in-book');
+}
 function tabs() {
 	document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === (S.view || 'read')));
 	const n = dueCount();
@@ -521,8 +579,8 @@ function tabs() {
 }
 async function setView(m) {
 	if ((S.view || 'read') === m && current) return;
+	if (LISTS[m]) return openList(m);
 	S.view = m; tabs();
-	if (m === 'review') { reviewList = reviewQueue(); return show(reviewCard(0), 'in-book') }
 	const r = S.readAt;
 	show(r && has(r.b) ? {...r, kind: 'passage'} : passageCard(journeyBook(), 'Your journey'), 'in-book');
 }
@@ -805,8 +863,8 @@ function verseBlock(ts, chs, b, c, v, cols, para) {
 	return cols ? `<div class="verse" ${a} style="--n:${ts.length}"><div class="vn-row"><span class="vn">${v}</span></div>${lines.join('')}</div>` : `<p class="verse" ${a}>${lines.join('')}</p>`;
 }
 // The verses from..to (at most 40) of b's chapter c: their blocks
-async function verseBlocks(b, c, from, to) {
-	const ts = activeTexts().filter(t => t.books.has(b));
+async function verseBlocks(b, c, from, to, only) {
+	const ts = only ? [texts.get(only)] : activeTexts().filter(t => t.books.has(b));
 	const chs = await Promise.all(ts.map(t => t.chapter(b, c)));
 	const cols = ts.length > 1 && S.layout === 'cols' && innerWidth >= 560, pv = await primary(b).chapter(b, c);
 	let vs = versesOf(b, c).filter(v => v >= from && v <= to);
@@ -815,7 +873,7 @@ async function verseBlocks(b, c, from, to) {
 }
 async function passageEl(card) {
 	const {b, c} = card;
-	const {cols, html} = await verseBlocks(b, c, card.v1, card.v2);
+	const {cols, html} = await verseBlocks(b, c, card.v1, card.v2, card.tr);
 	const name = bookName(b), en = BOOK[b].en;
 	const el = document.createElement('div');
 	el.className = 'card' + (card.seen ? ' was-read' : ''); // (read before: dimmed, and says so at the top)
@@ -829,6 +887,7 @@ async function passageEl(card) {
 		<div class="caption">
 			${card.reason ? `<span class="why${card.ad ? ' ad' : ''}">${esc(card.reason)}</span>` : ''}
 			<div class="meta"></div>
+			${card.rec ? `<div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
 		</div>
 		<div class="rail">
 			<button class="lk" title="Like it: saved, as swiping right does">${ICON.heart}<span>Like</span></button>
@@ -838,7 +897,7 @@ async function passageEl(card) {
 			<button class="edt" title="Correct it">${ICON.pencil}<span>Edit</span></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
-		<div class="stamp yes">${card.review ? 'Later ♥' : 'Saved ♥'}</div><div class="stamp no">${card.review ? 'Forget' : 'Other book'}</div>`;
+		<div class="stamp yes">${card.rec ? 'Skip' : card.review ? 'Later ♥' : 'Saved ♥'}</div><div class="stamp no">${card.rec ? 'Skip' : card.review ? 'Forget' : 'Other book'}</div>`;
 	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
 	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
@@ -848,14 +907,68 @@ async function passageEl(card) {
 	el.querySelector('.tts').onclick = () => speech.toggle();
 	el.querySelector('.lk').onclick = () => S.liked[likeKey(card)] ? unsave(card) : saveHere();
 	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
+	if (card.rec) recordHere(el, card);
 	return el;
+}
+// Record mode's bar: record, hear it, save it, and on to the next
+function recordHere(el, card) {
+	const st = el.querySelector('.rec-t'), tk = el.querySelector('.take'), save = el.querySelector('.recbar .post');
+	let take = null;
+	const setTake = t => { take = t; save.hidden = !t; st.textContent = t ? '' : 'Tap, then read it aloud'; tk.innerHTML = t ? audBtn(t.url, t.dur) : ''; bindAud(tk) };
+	card.stopRec = recButton(el.querySelector('.mic-btn'), t => { st.textContent = `Recording ${t}… tap ■ to stop`; tk.innerHTML = ''; save.hidden = true }, setTake);
+	save.onclick = async () => {
+		if (!take || !await ready()) return;
+		save.disabled = true;
+		try {
+			await social.post('recording', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: noteKey(card.tr), name: myName(), dur: Math.round(take.dur), audio: take.blob});
+			const k = `${card.b} ${card.c}:${card.v1}`; rec.any.add(k); rec.mine.add(k);
+			social.chapter(card.b, card.c, true);
+			toast('Saved'); if (current === card) go('up');
+		} catch (e) { toast('Couldn’t save it: ' + e.message); save.disabled = false }
+	};
+}
+// Edits mode's card: a correction, before and after (what changed marked), who, and what others thought
+async function editEl(card) {
+	const {b, c, v} = card, t = texts.get(card.path), was = (await t.chapter(b, c)).get(v)?.text || '';
+	const {before, after} = diffWords(was, card.text, langOf(card.path)), name = bookName(b);
+	const el = document.createElement('div');
+	el.className = 'card editcard';
+	el.innerHTML = `<div class="head"><div class="prog"><span class="pb"><em>To review</em><small>${card.ri + 1} of ${edList.length}</small></span></div>
+			<button class="refbtn">${avatar(b)}<span><b>${esc(name)} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(card.path))}</small></span></button></div>
+		<div class="card-body scroll">
+			<div class="ed-who">✎ <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)}${card.up || card.down ? ` · ✓ ${card.up} · ✗ ${card.down}` : ''}</div>
+			<div class="sec">Before</div><div class="diff">${before}</div>
+			<div class="sec">After</div><div class="diff">${after}</div>
+		</div>
+		<div class="judge"><button class="no">✗ Reject</button><button class="skip">Skip</button><button class="yes">✓ Approve</button></div>
+		<div class="stamp yes">Approve</div><div class="stamp no">Reject</div>`;
+	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
+	el.querySelector('.judge .no').onclick = () => go('away');
+	el.querySelector('.judge .skip').onclick = () => go('up');
+	el.querySelector('.judge .yes').onclick = () => go('save');
+	return el;
+}
+// Two texts, word by word (the longest run in common kept): before with what went <del>, after with what came <ins>
+function diffWords(a, b, lang) {
+	const seg = new Intl.Segmenter(lang, {granularity: 'word'}), split = s => [...seg.segment(s)].map(x => x.segment);
+	const x = split(a), y = split(b), n = x.length, m = y.length;
+	const L = Array.from({length: n + 1}, () => new Uint16Array(m + 1));
+	for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+	let i = 0, j = 0, before = '', after = '';
+	while (i < n || j < m) {
+		if (i < n && j < m && x[i] === y[j]) { before += esc(x[i++]); after += esc(y[j++]) }
+		else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) after += `<ins>${esc(y[j++])}</ins>`;
+		else before += `<del>${esc(x[i++])}</del>`;
+	}
+	return {before: before.replace(/<\/del><del>/g, ''), after: after.replace(/<\/ins><ins>/g, '')};
 }
 // Progress where you are: this book and the whole Bible at the top; the chapter down the right edge
 const chapRead = (b, c) => { const vs = versesOf(b, c), r = new Set(expand(S.read[b]?.[c])); return vs.length ? vs.filter(v => r.has(v)).length / vs.length : 0 };
 function drawProgress(el, card) {
-	const {b} = card, bk = totalVerses(b) ? readCount(b) * 100 / totalVerses(b) : 0, all = bibleTotal();
+	const {b} = card, R = card.rec, all = R ? rec.mine.size * 100 / Math.max(1, CANON.filter(x => texts.get(rec.tr)?.books.has(x)).reduce((n, x) => n + totalVerses(x), 0)) : bibleTotal();
+	const bk = totalVerses(b) ? (R ? recCount(b) : readCount(b)) * 100 / totalVerses(b) : 0;
 	const bar = (lbl, p, cls, dp) => `<span class="pb ${cls}" title="${esc(lbl)}: ${p.toFixed(3)}% read"><em>${esc(lbl)}</em><i><u style="width:${p}%"></u></i><small>${p.toFixed(dp)}%</small></span>`;
-	el.querySelector('.prog').innerHTML = bar(bookName(b), bk, 'b', 1) + bar('Bible', all, 'a', 3);
+	el.querySelector('.prog').innerHTML = bar(R ? `🎙 ${bookName(b)}` : bookName(b), bk, 'b', 1) + bar(R ? '🎙 Bible' : 'Bible', all, 'a', 3);
 }
 
 // One verse a screen (likes, comments, commentaries and suggestions are about just it), as big as fits:
@@ -898,6 +1011,7 @@ async function fillCounts(el, card) {
 	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
 	el.querySelector('.edt span').textContent = ne ? `${ne} edit${ne === 1 ? '' : 's'}` : 'Edit';
+	if (card.rec) { el.querySelector('.meta').textContent = `You’ve recorded ${rec.mine.size.toLocaleString()} verse${rec.mine.size === 1 ? '' : 's'} · ${nr} voice${nr === 1 ? '' : 's'} on this one`; return }
 	el.querySelector('.meta').innerHTML = `${social.shared() ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'} · ` : ''}${nc} comment${nc === 1 ? '' : 's'} · ${ns.length} commentar${ns.length === 1 ? 'y' : 'ies'}`;
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
@@ -995,22 +1109,23 @@ async function show(card, enter = 'in-up') {
 	current = card;
 	card.t0 = performance.now();
 	if (card.kind === 'passage' && !card.review) seen(card.b);
-	if (card.kind === 'passage' && !card.review && !card.ad && S.view !== 'review') { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
-	if (card.kind === 'passage') views(card);
-	if (card.kind === 'passage' && S.view !== 'review') S.readAt = {b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
+	current?.stopRec?.(); // (a recording on the card before: stopped)
+	if (card.kind === 'passage' && !card.review && !card.ad && !inList()) { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
+	if (card.kind === 'passage' && !card.rec) views(card);
+	if (card.kind === 'passage' && !inList()) S.readAt = {b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
 	persist();
 	if (card.kind === 'empty') { speech.stop(); return showEmpty() }
 	backdrop.set(themeOf(card.b, card.c));
-	const el = await passageEl(card);
+	const el = card.kind === 'edit' ? await editEl(card) : await passageEl(card);
 	if (current !== card) return;
 	deck.querySelectorAll('.card').forEach(c => c.remove());
 	el.style.visibility = 'hidden';
 	deck.append(el);
-	await document.fonts.ready; fit(el, card); // (measured in its font)
+	if (card.kind === 'passage') { await document.fonts.ready; fit(el, card) } // (measured in its font)
 	el.style.visibility = '';
 	el.classList.add(enter);
 	$('#loading')?.remove();
-	speech.say(card); // (listening: this one, now)
+	if (!card.rec && card.kind === 'passage') speech.say(card); // (listening: this one, now)
 }
 
 // The end of Saved (or nothing saved yet)
@@ -1018,11 +1133,21 @@ function showEmpty() {
 	const el = document.createElement('div');
 	el.className = 'card journey in-book';
 	const any = Object.keys(S.liked).length;
-	el.innerHTML = `<div class="card-body"><h2>${any ? 'All caught up' : 'Nothing saved yet'}</h2>
+	if (S.view === 'record' || S.view === 'edits') {
+		const R = S.view === 'record', trs = activeTexts().map(t => label(t.path)).join(', ');
+		const [h, p] = R ? [rec.list.length ? 'That’s all of them' : 'All recorded', rec.list.length ? `You went through all ${rec.list.length.toLocaleString()} verses still to record.` : `Every verse of ${label(activeTr())} has your voice. Thank you!`]
+			: !server() ? ['Edits need the comments server', 'People’s corrections are shared there (Settings → Comments server).']
+			: !S.auth ? ['Review people’s corrections', 'Sign in to see the corrections people suggest for your translations, before and after, and approve them or not.']
+			: [edList.length ? 'That’s all of them' : 'Nothing to review', `No more corrections to look at in ${esc(trs)}. Thank you!`];
+		el.innerHTML = `<div class="card-body"><h2>${h}</h2><div class="hint">${p}</div><div class="row" style="justify-content:center">
+			${!R && server() && !S.auth ? '<button class="pill in">Sign in with Google</button>' : `<button class="pill again">${R ? 'Start again' : 'Look again'}</button>`}<button class="pill read">Read</button></div></div>`;
+		el.querySelector('.in')?.addEventListener('click', async () => { if (await signIn()) openList(S.view) });
+		el.querySelector('.again')?.addEventListener('click', () => openList(S.view));
+	} else el.innerHTML = `<div class="card-body"><h2>${any ? 'All caught up' : 'Nothing saved yet'}</h2>
 		<div class="hint">${any ? `That’s all ${reviewList.length} of your saved verses. They come back here as they’re due again: sooner if you’d forgotten them, later each time you swipe right.` : 'Swipe right on a verse (or double tap it) while reading to save it. It comes back here, spaced out like flash cards.'}</div>
 		<div class="row" style="justify-content:center"><button class="pill read">Read</button>${any ? '<button class="pill again">Go through them again</button>' : ''}</div></div>`;
 	el.querySelector('.read').onclick = () => setView('read');
-	el.querySelector('.again')?.addEventListener('click', () => { reviewList = reviewQueue(); show(reviewCard(0), 'in-book') });
+	if (S.view === 'review') el.querySelector('.again')?.addEventListener('click', () => { reviewList = reviewQueue(); show(reviewCard(0), 'in-book') });
 	deck.querySelectorAll('.card').forEach(c => c.remove());
 	deck.append(el);
 	$('#loading')?.remove();
@@ -1042,7 +1167,7 @@ function showEmpty() {
 		set.size ? S.hl[k] = ranges(set) : delete S.hl[k];
 		persist();
 		const body = deck.querySelector('.card:last-child .card-body'); // (drawn again: the spaces between highlighted words too)
-		if (body && current === card) body.innerHTML = (await verseBlocks(card.b, card.c, card.v1, card.v2)).html;
+		if (body && current === card) body.innerHTML = (await verseBlocks(card.b, card.c, card.v1, card.v2, card.tr)).html;
 	};
 	deck.addEventListener('contextmenu', e => { if (e.target.closest('.card-body')) e.preventDefault() });
 	const stamps = o => { el?.querySelectorAll('.stamp').forEach(s => s.style.opacity = s.classList.contains('yes') ? Math.max(0, Math.min(1, o / 110)) : Math.max(0, Math.min(1, -o / 110))) };
@@ -1122,8 +1247,8 @@ async function go(how) {
 // Down: the card before (or the passage before this one)
 async function goBack() {
 	if (busy || !current) return;
-	const prev = S.view === 'review' ? (current.ri > 0 ? reviewCard(current.ri - 1) : null) : previousCard(current);
-	if (!prev) { toast(S.view === 'review' ? 'The first one' : current.ad ? 'The start of this break' : `The start of ${bookName(current.b)}`); const el = deck.querySelector('.card:last-child'); if (el) { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = '' } return }
+	const prev = inList() ? (current.ri > 0 ? LISTS[S.view](current.ri - 1) : null) : previousCard(current);
+	if (!prev) { toast(inList() ? 'The first one' : current.ad ? 'The start of this break' : `The start of ${bookName(current.b)}`); const el = deck.querySelector('.card:last-child'); if (el) { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = '' } return }
 	busy = true;
 	learn(current, 'down');
 	const el = deck.querySelector('.card:last-child');
@@ -1398,29 +1523,35 @@ async function openRecord(card) {
 async function openEdit(card) {
 	if (card?.kind !== 'passage') return;
 	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b)), vs = versesOf(b, c).filter(v => v >= card.v1 && v <= card.v2);
+	let tr = ts.find(t => t.path === card.tr)?.path || activeText(b).path;
 	const s = sheet(`Edit · ${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {foot: '<div class="compose"><span class="legend">{Braces}: words the translators added</span><button class="post">Save</button></div>'});
 	const body = s.querySelector('.sheet-body');
-	const [chs, d] = await Promise.all([Promise.all(ts.map(t => t.chapter(b, c))), social.chapter(b, c, true)]);
-	body.innerHTML = ts.map((t, i) => vs.map(v => {
-		const o = chs[i].get(v), mine = S.edits[editKey(t.path, b, c, v)], tr = noteKey(t.path);
-		const others = (d.edits || []).filter(e => e.tr === tr && e.v === v && !e.mine);
-		return `<div class="edit" data-p="${esc(t.path)}" data-v="${v}"><div class="sec">${esc(label(t.path))}${vs.length > 1 ? ` · ${v}` : ''}${mine != null ? ' · ✎ yours' : ''}</div>
-			<textarea rows="3" data-orig="${esc(o?.text || '')}">${esc(mine ?? o?.text ?? '')}</textarea>
-			${mine != null ? `<div class="orig">Was: ${o?.html || ''} <button class="undo">Put it back</button></div>` : ''}
-			${others.map(e => `<div class="comment"><div class="av" style="background:hsl(${hue(e.name)} 55% 48%)">${esc((e.name || '?')[0].toUpperCase())}</div>
-				<div class="c-main"><div class="c-name">${esc(e.name || 'Anonymous')}<small>${ago(e.ts)}</small></div><div class="c-text plain">${esc(e.text)}</div><button class="use" data-t="${esc(e.text)}">Use this</button></div></div>`).join('')}
-		</div>`;
-	}).join('')).join('');
-	body.querySelectorAll('.edit').forEach(x => {
-		const ta = x.querySelector('textarea');
-		x.querySelector('.undo')?.addEventListener('click', () => { ta.value = ta.dataset.orig });
-		x.querySelectorAll('.use').forEach(u => u.onclick = () => { ta.value = u.dataset.t });
-	});
+	const d = await social.chapter(b, c, true);
+	const draw = async () => {
+		const t = texts.get(tr), ch = await t.chapter(b, c), k = noteKey(tr);
+		body.innerHTML = (ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${esc(x.path)}">${esc(label(x.path))}</button>`).join('')}</div>` : '') + vs.map(v => {
+			const o = ch.get(v), mine = S.edits[editKey(tr, b, c, v)];
+			const others = (d.edits || []).filter(e => e.tr === k && e.v === v && !e.mine);
+			return `<div class="edit" data-v="${v}"><div class="sec">${esc(label(tr))}${vs.length > 1 ? ` · ${v}` : ''}${mine != null ? ' · ✎ yours' : ''}</div>
+				<textarea rows="3" data-orig="${esc(o?.text || '')}">${esc(mine ?? o?.text ?? '')}</textarea>
+				${mine != null ? `<div class="orig">Was: ${o?.html || ''} <button class="undo">Put it back</button></div>` : ''}
+				${others.map(e => `<div class="comment"><div class="av" style="background:hsl(${hue(e.name)} 55% 48%)">${esc((e.name || '?')[0].toUpperCase())}</div>
+					<div class="c-main"><div class="c-name">${esc(e.name || 'Anonymous')}<small>${ago(e.ts)}${e.up || e.down ? ` · ✓ ${e.up} · ✗ ${e.down}` : ''}</small></div><div class="c-text plain">${esc(e.text)}</div><button class="use" data-t="${esc(e.text)}">Use this</button></div></div>`).join('')}
+			</div>`;
+		}).join('');
+		body.querySelectorAll('.trp').forEach(x => x.onclick = () => { tr = x.dataset.p; draw() });
+		body.querySelectorAll('.edit').forEach(x => {
+			const ta = x.querySelector('textarea');
+			x.querySelector('.undo')?.addEventListener('click', () => { ta.value = ta.dataset.orig });
+			x.querySelectorAll('.use').forEach(u => u.onclick = () => { ta.value = u.dataset.t });
+		});
+	};
+	await draw();
 	s.querySelector('.post').onclick = async () => {
 		const changed = [...body.querySelectorAll('.edit')].map(x => {
-			const ta = x.querySelector('textarea'), k = editKey(x.dataset.p, b, c, +x.dataset.v), text = ta.value.replace(/\s+/g, ' ').trim();
+			const ta = x.querySelector('textarea'), k = editKey(tr, b, c, +x.dataset.v), text = ta.value.replace(/\s+/g, ' ').trim();
 			const next = text && text !== ta.dataset.orig ? text : null;
-			return next === (S.edits[k] ?? null) ? null : {k, next, path: x.dataset.p, v: +x.dataset.v};
+			return next === (S.edits[k] ?? null) ? null : {k, next, v: +x.dataset.v};
 		}).filter(Boolean);
 		if (!changed.length) return s.close();
 		if (!await ready()) return;
@@ -1428,7 +1559,7 @@ async function openEdit(card) {
 		persist(); s.close();
 		if (current === card) show(card, 'in-book');
 		try {
-			for (const x of changed) await social.post('edit', {b, c, v: x.v, tr: noteKey(x.path), text: x.next || '', name: myName()});
+			for (const x of changed) await social.post('edit', {b, c, v: x.v, tr: noteKey(tr), text: x.next || '', name: myName()});
 			toast(social.shared() ? 'Saved, and sent for the translators' : 'Saved on this device');
 		} catch (e) { toast('Saved here; couldn’t send it: ' + e.message) }
 	};
@@ -1529,7 +1660,7 @@ function help() {
 	h.id = 'help';
 	h.innerHTML = `<div><h2>The Bible, a verse at a time</h2><div class="g">
 		<b>↑</b><span>Swipe up: the next verse</span><b>↓</b><span>Swipe down: the verse before</span>
-		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span>
+		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span><b>🎙</b><span>Record (at the top): the verses nobody has read aloud yet, one after another; then the ones you haven’t</span><b>✎</b><span>Edits (at the top): people’s corrections, before and after: right approves, left rejects</span>
 		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span>
 		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span>
 		<b>🖍</b><span>Hold a word to highlight it (drag for more)</span><b>👥</b><span>Friends: see how far they’ve read</span></div>
@@ -1755,7 +1886,7 @@ addEventListener('resize', () => {
 		// Where you were: on a side trip, the journey card first (with the side trip to go back to)
 		const side = S.mode === 'detour' && S.detour && has(S.detour) && !isDone(S.detour);
 		tabs();
-		if (S.view === 'review') { reviewList = reviewQueue(); await show(reviewCard(0), 'in-book') }
+		if (inList()) await openList(S.view);
 		else {
 			const r = S.readAt;
 			await show(r && has(r.b) ? {...r, kind: 'passage'} : side ? passageCard(S.detour, 'Your side trip') : passageCard(journeyBook(), 'Your journey'), 'in-book');

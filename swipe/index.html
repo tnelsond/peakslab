@@ -38,7 +38,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 /* Over it */
 #top { position: fixed; left: 0; right: 0; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px; padding: calc(env(safe-area-inset-top) + 8px) 10px 8px; background: linear-gradient(#0008, #0000) }
 #top .logo { display: flex; align-items: center; gap: 6px; font-weight: 700; text-shadow: 0 1px 4px #0008 }
-#modes { margin: 0 auto; display: flex; gap: 18px }
+#modes { margin: 0 auto; display: flex; gap: 14px }
 #modes button { border: 0; background: none; color: #fffa; font: 700 16px/1 system-ui, sans-serif; padding: 6px 2px; border-bottom: 2px solid transparent; text-shadow: 0 1px 4px #0008 }
 #modes button.on { color: #fff; border-bottom-color: #fff }
 #modes button:focus { outline: none }
@@ -227,6 +227,20 @@ button { font: inherit; color: inherit; cursor: pointer }
 .recbar .rec-t { flex: 1; font-size: 14px; color: var(--muted) }
 .recbar .rec-t:empty { display: none }
 .recbar .take { flex: 1 }
+.recbar.onCard { border: 0; padding: 10px 0 0; text-shadow: none }
+.recbar.onCard .mic-btn { width: 64px; height: 64px; box-shadow: 0 4px 18px #0008 }
+.recbar.onCard .rec-t { color: #fffc }
+.recbar.onCard .post { border: 0; border-radius: 999px; padding: 10px 20px; background: var(--accent); color: #fff; font: 700 15px system-ui, sans-serif }
+.editcard .card-body { top: calc(env(safe-area-inset-top) + 150px); bottom: calc(env(safe-area-inset-bottom) + 96px); right: 20px; font-size: 21px; gap: 4px }
+.editcard .prog small { margin-left: 8px; opacity: .8 }
+.editcard .sec { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; opacity: .75; margin-top: 12px; text-shadow: none }
+.ed-who { font-size: 14px; opacity: .9 }
+.diff { line-height: 1.55 }
+.diff del { background: #ff4d6d66; text-decoration: line-through; text-decoration-color: #ffb3c1; border-radius: 3px }
+.diff ins { background: #3ddc8466; text-decoration: none; border-radius: 3px }
+.judge { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 22px); display: flex; gap: 10px }
+.judge button { flex: 1; border: 0; border-radius: 999px; padding: 13px 0; font: 700 15px system-ui, sans-serif; background: #fff2; color: #fff; backdrop-filter: blur(6px) }
+.judge .yes { background: #2fb36d } .judge .no { background: #d6455d }
 .edit textarea { width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 16px; line-height: 1.5; background: var(--soft); color: var(--text) }
 .edit .orig { font-size: 13.5px; color: var(--muted); margin: 4px 0 6px }
 .edit .use, .edit .undo { border: 0; background: none; color: #3897f0; font-weight: 600; font-size: 13px; padding: 2px 0 }
@@ -299,7 +313,7 @@ details.lang .chips { padding: 6px 0 4px }
 <canvas id="fx"></canvas>
 <header id="top">
 	<div class="logo"><img src="/peakslab.svg" alt="PeakSlab Swipe"></div>
-	<nav id="modes"><button data-m="read" class="on">Read</button><button data-m="review">Saved <span class="n"></span></button></nav>
+	<nav id="modes"><button data-m="read" class="on">Read</button><button data-m="review">Saved <span class="n"></span></button><button data-m="record">Record</button><button data-m="edits">Edits</button></nav>
 	<button class="icon-btn" id="friendsBtn" title="Friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button>
 	<button class="icon-btn" id="shelfBtn" title="Books and progress"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
 	<button class="icon-btn" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
