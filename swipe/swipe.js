@@ -238,11 +238,30 @@ const activeText = b => { const t = texts.get(activeTr()); return t?.books.has(b
 const bookName = b => { for (const t of activeTexts()) if (t.names[b]) return t.names[b]; return BOOK[b]?.en || b };
 // The languages you read (your translations'), in your order: comments and commentaries in them
 const myLangs = () => [...new Set(S.trs.map(langOf))];
-async function notePaths() {
-	if (S.notes) return S.notes.filter(p => p !== TSK);
-	// By default: every commentary in the languages read, but the heavy ones
-	const f = await engine.files, langs = myLangs();
-	return f.dicts.map(d => d[0]).filter(p => p.includes('/bible/notes/') && !p.includes('_articles') && p !== TSK && langs.includes(langOf(p)) && !HEAVY_NOTES.includes(p));
+// The commentaries you've turned on: none until you say (a language's are offered when you first read a Bible in it)
+async function notePaths() { return (S.notes || []).filter(p => p !== TSK) }
+const allNotes = async () => (await engine.files).dicts.filter(d => d[0].includes('/bible/notes/') && !d[0].includes('_articles') && d[0] !== TSK);
+// A Bible in a language whose commentaries you haven't been asked about: asked now, once (the light ones picked)
+async function askNotes() {
+	const ns = await allNotes(), asked = S.notesAsked ||= [...new Set((S.notes || []).map(langOf))]; // (yours picked before: asked)
+	const l = myLangs().find(l => !asked.includes(l) && ns.some(d => langOf(d[0]) === l));
+	if (!l || document.querySelector('.sheet-bg')) return;
+	const mine = ns.filter(d => langOf(d[0]) === l), ab = (await engine.files).abbr || {}, dir = Object.keys(ab).find(k => ab[k][0] === l);
+	const lang = dir ? `${dir[0].toUpperCase()}${dir.slice(1).replace(/-/g, ' ')}` : l.toUpperCase();
+	let pick = mine.map(d => d[0]).filter(p => !HEAVY_NOTES.includes(p));
+	const s = sheet(`Commentaries in ${esc(lang)}`, `<p class="legend">Load the ${esc(lang)} commentaries? Their notes show in the comments on each verse. They download once, then work offline. (Settings → ${esc(lang)} to change it later.)</p>
+		<div class="chips">${mine.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>
+		<div class="row" style="justify-content:center;margin-top:14px"><button class="btn" id="nNo">Not now</button><button class="btn" id="nYes" style="background:var(--accent);color:#fff;border-color:var(--accent)">Load them</button></div>`, {onclose: () => { if (!asked.includes(l)) asked.push(l); persist(); askNotes() }});
+	const draw = () => s.querySelectorAll('.nt-chip').forEach(c => c.classList.toggle('on', pick.includes(c.dataset.p)));
+	s.querySelectorAll('.nt-chip').forEach(c => c.onclick = () => { pick = pick.includes(c.dataset.p) ? pick.filter(p => p !== c.dataset.p) : [...pick, c.dataset.p]; draw() });
+	draw();
+	s.querySelector('#nNo').onclick = () => s.close();
+	s.querySelector('#nYes').onclick = () => {
+		S.notes = [...new Set([...(S.notes || []), ...pick])];
+		pick.forEach(openNotes);
+		s.close();
+		if (current?.kind === 'passage') fillCounts(deck.querySelector('.card:last-child'), current);
+	};
 }
 
 // ---- Where you are ----
@@ -1687,7 +1706,7 @@ function help() {
 		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span>
 		<b>🖍</b><span>Hold a word to highlight it (drag for more)</span><b>👥</b><span>Friends: see how far they’ve read</span></div>
 		<p class="hint">Your journey is every book in about the order it happened. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
-	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist() };
+	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist(); askNotes() };
 	document.body.append(h);
 }
 function sheet(title, html, opts = {}) {
@@ -1757,14 +1776,15 @@ function toast(msg) {
 async function openSettings() {
 	const f = await engine.files, ab = f.abbr || {};
 	const bibles = f.dicts.filter(d => d[0].includes('/bible/text/'));
-	const langs = [...new Set(bibles.map(d => d[0].split('/')[0]))];
-	const nps = f.dicts.filter(d => d[0].includes('/bible/notes/') && !d[0].includes('_articles') && d[0] !== TSK);
+	const nps = await allNotes(), dir = p => p.split('/')[0];
+	const langs = [...new Set([...bibles, ...nps].map(d => dir(d[0])))];
 	let trs = [...S.trs], nts = [...await notePaths()];
 	const title = l => `${ab[l]?.[3] || ''} ${l[0].toUpperCase() + l.slice(1).replace(/-/g, ' ')}`;
 	const s = sheet('Settings', `<div class="set">
-		<h4>Translations (in parallel, in the order you pick them)</h4>
+		<h4>Translations (in parallel, in the order you pick them) and commentaries, by language</h4>
 		<div class="chips" id="picked"></div>
-		${langs.map(l => `<details class="lang" ${trs.some(p => p.startsWith(l + '/')) ? 'open' : ''}><summary>${title(l)}</summary><div class="chips">${bibles.filter(d => d[0].startsWith(l + '/')).map(d => `<button class="chip tr-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(label(d[0]))}</button>`).join('')}</div></details>`).join('')}
+		${langs.map(l => { const ns = nps.filter(d => dir(d[0]) === l); return `<details class="lang" ${[...trs, ...nts].some(p => dir(p) === l) ? 'open' : ''}><summary>${title(l)}</summary><div class="chips">${bibles.filter(d => dir(d[0]) === l).map(d => `<button class="chip tr-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(label(d[0]))}</button>`).join('')}</div>
+			${ns.length ? `<div class="sub">Commentaries (downloaded once, then offline)</div><div class="chips">${ns.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>` : ''}</details>` }).join('')}
 		<h4>Parallel layout</h4>
 		<div class="chips"><button class="chip lay" data-v="stack">Verse by verse</button><button class="chip lay" data-v="cols">Side by side</button></div>
 		<h4>Listen in</h4>
@@ -1775,8 +1795,6 @@ async function openSettings() {
 		<div class="row"><button class="btn" id="szm">A−</button><span id="szv">${S.size}px</span><button class="btn" id="szp">A+</button></div>
 		<h4>Reading plan</h4>
 		<div class="chips"><button class="chip ord-c" data-v="chrono">Chronological</button><button class="chip ord-c" data-v="canon">Bible order</button></div>
-		<h4>Commentaries counted (downloaded once, then offline)</h4>
-		<div class="chips">${nps.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>
 		<h4>You</h4>
 		<div class="row" id="acct"></div>
 		<div class="row" id="nmRow"><input type="text" id="nm" maxlength="40" value="${esc(S.name)}" placeholder="Your name (on comments): Anonymous"></div>
@@ -1837,7 +1855,8 @@ async function openSettings() {
 		const trChanged = trs.length && trs.join() !== S.trs.join();
 		if (trs.length) S.trs = trs;
 		if (nts.join() !== (S.notes || []).join()) S.notes = nts;
-		if (trChanged || was() !== before) apply(trChanged); else persist();
+		S.notesAsked = [...new Set([...(S.notesAsked || []), ...nts.map(langOf)])]; // (picked here: asked)
+		if (trChanged || was() !== before) apply(trChanged).then(askNotes); else persist();
 	};
 	s.onclick = e => { if (e.target === s) s.close() };
 	s.querySelector('.x').onclick = s.close;
@@ -1913,7 +1932,7 @@ addEventListener('resize', () => {
 			const r = S.readAt;
 			await show(r && has(r.b) ? {...r, kind: 'passage'} : side ? passageCard(S.detour, 'Your side trip') : passageCard(journeyBook(), 'Your journey'), 'in-book');
 		}
-		if (!S.helped) help();
+		if (!S.helped) help(); else askNotes();
 		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 	} catch (e) {
