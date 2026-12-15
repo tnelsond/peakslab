@@ -33,7 +33,7 @@ const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
 const LIMIT = {comments: 20, recordings: 120, edits: 200, per: 3600e3}; // At most these an hour from a device (and from an address)
 const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
 const FLAGS = 3; // Reported by this many people: hidden, until a moderator looks (README)
-const MAX_AUDIO = 1 << 20; // 1 MB: 8 minutes at 16 kbps
+const MAX_AUDIO = 1 << 20; // 1 MB: 5 minutes at 24 kbps
 const BOOKS = new Set('gen exo lev num deu jos jdg rut 1sa 2sa 1ki 2ki 1ch 2ch ezr neh est job psa pro ecc sol isa jer lam eze dan hos joe amo oba jon mic nah hab zep hag zec mal mat mar luk joh act rom 1co 2co gal eph phi col 1th 2th 1ti 2ti tit phm heb jam 1pe 2pe 1jo 2jo 3jo jud rev'.split(' '));
 
 const cors = req => {

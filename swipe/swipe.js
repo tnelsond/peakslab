@@ -9,7 +9,7 @@
 // go to the comments server (utils/swipe-server/), or stay on this device when there isn't one; the
 // commentaries' notes are there too, each commentary a comment, its other paragraphs replies. A verse can be
 // recorded (read aloud, filed under a translation: Listen plays it) and corrected, and a comment can be
-// spoken: these go to the comments server too, the recordings as Opus at 16 kbps.
+// spoken: these go to the comments server too, the recordings as Opus at 24 kbps.
 
 // The shared comments server (utils/swipe-server/README.md). Empty: comments and likes stay on this device.
 const COMMENTS_SERVER = 'https://peakslab-swipe.peakslab.workers.dev';
@@ -735,14 +735,15 @@ async function recordingsOf(card, path) {
 	return (d.recordings || []).filter(r => r.tr === tr && r.v1 === card.v1 && r.v2 === card.v2).sort((x, y) => y.mine - x.mine || y.ts - x.ts);
 }
 
-// ---- Recording: the microphone, as Opus at 16 kbps, mono (about 2 KB a second; Safari: AAC) ----
+// ---- Recording: the microphone, as Opus at 24 kbps, mono (about 3 KB a second; Safari: AAC).
+// No echo cancellation: nothing plays while you record, and it can make a voice sound watery ----
 const MIC_TYPE = typeof MediaRecorder === 'undefined' ? null : ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(t => MediaRecorder.isTypeSupported(t)) ?? '';
 // Recording: {stop() and done: its {blob, dur}}; it stops by itself after max seconds
 async function record(onTick, max = 300) {
 	if (MIC_TYPE == null || !navigator.mediaDevices?.getUserMedia) throw new Error('this browser can’t record');
 	speech.stop(); player.stop();
-	const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
-	const mr = new MediaRecorder(stream, {...(MIC_TYPE && {mimeType: MIC_TYPE}), audioBitsPerSecond: 16000}), parts = [], t0 = Date.now();
+	const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true}});
+	const mr = new MediaRecorder(stream, {...(MIC_TYPE && {mimeType: MIC_TYPE}), audioBitsPerSecond: 24000}), parts = [], t0 = Date.now();
 	const tick = setInterval(() => { const s = (Date.now() - t0) / 1000; onTick?.(s); if (s >= max) stop() }, 250);
 	const stop = () => { if (mr.state !== 'inactive') mr.stop() };
 	mr.ondataavailable = e => { if (e.data.size) parts.push(e.data) };

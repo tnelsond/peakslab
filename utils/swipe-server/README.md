@@ -15,8 +15,8 @@ It's a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with a D1
 - views: how many times each verse has been looked at
 - friends (added by friend code, both ways), and how far each signed-in person has read
 
-The recordings are Opus at 16 kbps, mono (Safari: AAC, as small as it makes it): about 2 KB a second, 20 KB a
-verse, 600 MB for a whole Bible read once. R2's free plan keeps 10 GB, with nothing to pay for downloads. They're
+The recordings are Opus at 24 kbps, mono (Safari: AAC): about 3 KB a second, 30 KB a
+verse, 900 MB for a whole Bible read once. R2's free plan keeps 10 GB, with nothing to pay for downloads. They're
 filed under their translation, book, chapter and verse: `km-ulb/gen/1/1/verse-1765800000000-a1b2c3d4.webm`.
 
 People sign in with Google to comment, record and correct (liking needs no account). Signed in, you're your Google
