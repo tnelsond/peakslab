@@ -519,8 +519,9 @@ function reviewCard(i) {
 	return {kind: 'passage', review: true, fixed: true, ri: i, b: x.b, c: x.c, v1: x.v1, v2: x.v2,
 		reason: due ? `Due · saved ${since(x.at)}` : `Saved ${since(x.at)} · due in ${days} day${days === 1 ? '' : 's'}`};
 }
-// ---- Record: the verses of the active translation nobody has read aloud yet, in the Bible's order; then
-// the ones you haven't. Its bars are how much you've recorded; nothing here counts as read. ----
+// ---- Record: the active translation's verses in the Bible's order, by your goal: every verse yourself
+// (S.recGoal 'all'), or the ones nobody has recorded ('gaps'). Its progress (the bars, the chapters, the books)
+// is the verses you've recorded; nothing here counts as read. One tap records, another saves and goes on. ----
 let rec = {tr: null, any: new Set(), mine: new Set(), list: []};
 async function loadRecorded() {
 	const tr = activeTr(), t = texts.get(tr), k = noteKey(tr), any = new Set(), mine = new Set();
@@ -530,20 +531,24 @@ async function loadRecorded() {
 		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
 		for (const [b, c, v1, v2, me] of await r.json()) add(b, c, v1, v2, me);
 	} else for (const x of local.get().recordings || []) if (x.tr === k) add(x.b, x.c, x.v1, x.v2, true);
-	const none = [], notMine = [];
+	const list = [], all = S.recGoal === 'all', ch = new Map();
+	for (const x of mine) { const c = x.split(':')[0]; ch.set(c, (ch.get(c) || 0) + 1) }
 	for (const b of CANON.filter(b => t?.books.has(b))) for (const c of chaptersOf(b)) for (const v of versesOf(b, c)) {
 		const x = `${b} ${c}:${v}`;
-		if (!any.has(x)) none.push([b, c, v]); else if (!mine.has(x)) notMine.push([b, c, v]);
+		if (all ? !mine.has(x) : !any.has(x)) list.push([b, c, v]);
 	}
-	rec = {tr, any, mine, list: none.concat(notMine)};
+	rec = {tr, any, mine, ch, list};
 }
-const recCount = b => [...rec.mine].filter(x => x.startsWith(b + ' ')).length;
+const recorded = (b, c, v) => { const x = `${b} ${c}:${v}`; if (rec.mine.has(x)) return; rec.any.add(x); rec.mine.add(x); rec.ch.set(`${b} ${c}`, (rec.ch.get(`${b} ${c}`) || 0) + 1) };
+// What progress counts: in Record, the verses you've recorded (of its translation's books); else what you've read
+const tally = () => S.view === 'record' && rec.tr ? {word: 'recorded', books: CANON.filter(b => texts.get(rec.tr)?.books.has(b)), count: b => chaptersOf(b).reduce((n, c) => n + (rec.ch.get(`${b} ${c}`) || 0), 0), chap: (b, c) => (rec.ch.get(`${b} ${c}`) || 0) / (versesOf(b, c).length || 1)}
+	: {word: 'read', books: order().filter(has), count: readCount, chap: chapRead};
 function recordCard(i) {
 	const x = rec.list[i];
 	if (!x) return {kind: 'empty', ri: i};
-	const [b, c, v] = x, nobody = !rec.any.has(`${b} ${c}:${v}`);
+	const [b, c, v] = x;
 	return {kind: 'passage', review: true, fixed: true, ri: i, b, c, v1: v, v2: v, tr: rec.tr, rec: true,
-		reason: `${nobody ? 'Nobody has recorded it yet' : 'Others have; you haven’t yet'} · ${label(rec.tr)}`};
+		reason: label(rec.tr)};
 }
 // ---- Edits: others' corrections in your translations, before and after; right approves, left rejects ----
 let edList = [];
@@ -742,7 +747,7 @@ const MIC_TYPE = typeof MediaRecorder === 'undefined' ? null : ['audio/webm;code
 async function record(onTick, max = 300) {
 	if (MIC_TYPE == null || !navigator.mediaDevices?.getUserMedia) throw new Error('this browser can’t record');
 	speech.stop(); player.stop();
-	const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true}});
+	const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true}});
 	const mr = new MediaRecorder(stream, {...(MIC_TYPE && {mimeType: MIC_TYPE}), audioBitsPerSecond: 24000}), parts = [], t0 = Date.now();
 	const tick = setInterval(() => { const s = (Date.now() - t0) / 1000; onTick?.(s); if (s >= max) stop() }, 250);
 	const stop = () => { if (mr.state !== 'inactive') mr.stop() };
@@ -888,12 +893,12 @@ async function passageEl(card) {
 		<div class="caption">
 			${card.reason ? `<span class="why${card.ad ? ' ad' : ''}">${esc(card.reason)}</span>` : ''}
 			<div class="meta"></div>
-			${card.rec ? `<div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
+			${card.rec ? `<button class="goal" title="Change your goal">🎯 ${S.recGoal === 'all' ? 'Every verse, myself' : 'What nobody has recorded'} ⇄</button><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
 		</div>
 		<div class="rail">
 			<button class="lk" title="Like it: saved, as swiping right does">${ICON.heart}<span>Like</span></button>
 			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself)">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
-			<button class="rec" title="Record it (read it aloud)">${ICON.mic}<span>Record</span></button>
+			<button class="rec" title="Record it (read it aloud)"${card.rec ? ' hidden' : ''}>${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
 			<button class="edt" title="Correct it">${ICON.pencil}<span>Edit</span></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
@@ -913,20 +918,23 @@ async function passageEl(card) {
 }
 // Record mode's bar: record, hear it, save it, and on to the next
 function recordHere(el, card) {
-	const st = el.querySelector('.rec-t'), tk = el.querySelector('.take'), save = el.querySelector('.recbar .post');
+	const st = el.querySelector('.rec-t'), save = el.querySelector('.recbar .post');
 	let take = null;
-	const setTake = t => { take = t; save.hidden = !t; st.textContent = t ? '' : 'Tap, then read it aloud'; tk.innerHTML = t ? audBtn(t.url, t.dur) : ''; bindAud(tk) };
-	card.stopRec = recButton(el.querySelector('.mic-btn'), t => { st.textContent = `Recording ${t}… tap ■ to stop`; tk.innerHTML = ''; save.hidden = true }, setTake);
-	save.onclick = async () => {
-		if (!take || !await ready()) return;
-		save.disabled = true;
+	el.querySelector('.goal').onclick = () => { S.recGoal = S.recGoal === 'all' ? 'gaps' : 'all'; openList('record') };
+	const send = async () => {
+		if (!take) return;
+		save.hidden = true; st.textContent = 'Saving…';
 		try {
 			await social.post('recording', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: noteKey(card.tr), name: myName(), dur: Math.round(take.dur), audio: take.blob});
-			const k = `${card.b} ${card.c}:${card.v1}`; rec.any.add(k); rec.mine.add(k);
+			recorded(card.b, card.c, card.v1);
 			social.chapter(card.b, card.c, true);
-			toast('Saved'); if (current === card) go('up');
-		} catch (e) { toast('Couldn’t save it: ' + e.message); save.disabled = false }
+			if (current === card) go('up');
+		} catch (e) { st.textContent = 'Couldn’t save it: ' + e.message; save.hidden = false; save.textContent = 'Try again' }
 	};
+	// Tap: recording; tap again: saved, and on to the next
+	card.stopRec = recButton(el.querySelector('.mic-btn'), t => { st.textContent = `Recording ${t}… tap ■ when you’re done`; save.hidden = true },
+		t => { take = t; if (t) send(); else st.textContent = 'Too short: tap and read it again' });
+	save.onclick = send;
 }
 // Edits mode's card: a correction, before and after (what changed marked), who, and what others thought
 async function editEl(card) {
@@ -966,8 +974,8 @@ function diffWords(a, b, lang) {
 // Progress where you are: this book and the whole Bible at the top; the chapter down the right edge
 const chapRead = (b, c) => { const vs = versesOf(b, c), r = new Set(expand(S.read[b]?.[c])); return vs.length ? vs.filter(v => r.has(v)).length / vs.length : 0 };
 function drawProgress(el, card) {
-	const {b} = card, R = card.rec, all = R ? rec.mine.size * 100 / Math.max(1, CANON.filter(x => texts.get(rec.tr)?.books.has(x)).reduce((n, x) => n + totalVerses(x), 0)) : bibleTotal();
-	const bk = totalVerses(b) ? (R ? recCount(b) : readCount(b)) * 100 / totalVerses(b) : 0;
+	const {b} = card, R = card.rec, T = tally(), all = T.books.reduce((n, x) => n + T.count(x), 0) * 100 / Math.max(1, T.books.reduce((n, x) => n + totalVerses(x), 0));
+	const bk = totalVerses(b) ? T.count(b) * 100 / totalVerses(b) : 0;
 	const bar = (lbl, p, cls, dp) => `<span class="pb ${cls}" title="${esc(lbl)}: ${p.toFixed(3)}% read"><em>${esc(lbl)}</em><i><u style="width:${p}%"></u></i><small>${p.toFixed(dp)}%</small></span>`;
 	el.querySelector('.prog').innerHTML = bar(R ? `🎙 ${bookName(b)}` : bookName(b), bk, 'b', 1) + bar(R ? '🎙 Bible' : 'Bible', all, 'a', 3);
 }
@@ -1012,7 +1020,7 @@ async function fillCounts(el, card) {
 	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
 	el.querySelector('.edt span').textContent = ne ? `${ne} edit${ne === 1 ? '' : 's'}` : 'Edit';
-	if (card.rec) { el.querySelector('.meta').textContent = `You’ve recorded ${rec.mine.size.toLocaleString()} verse${rec.mine.size === 1 ? '' : 's'} · ${nr} voice${nr === 1 ? '' : 's'} on this one`; return }
+	if (card.rec) { el.querySelector('.meta').textContent = `You’ve recorded ${rec.mine.size.toLocaleString()} verse${rec.mine.size === 1 ? '' : 's'}${rec.mine.has(`${card.b} ${card.c}:${card.v1}`) ? ' · ✓ this one (again replaces it)' : ''}`; return }
 	el.querySelector('.meta').innerHTML = `${social.shared() ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'} · ` : ''}${nc} comment${nc === 1 ? '' : 's'} · ${ns.length} commentar${ns.length === 1 ? 'y' : 'ies'}`;
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
@@ -1617,41 +1625,45 @@ function openSaved() {
 }
 // A book's chapters, each filled as far as you've read it; tap one to read it (from its start)
 function openChapters(b, here) {
-	const cs = chaptersOf(b), pc = posOf(b)[0];
+	const cs = chaptersOf(b), T = tally(), pc = T.word === 'read' ? posOf(b)[0] : null, n = T.count(b), all = totalVerses(b);
 	const s = sheet(`${esc(bookName(b))}${bookName(b) !== BOOK[b].en ? ` · ${esc(BOOK[b].en)}` : ''}`, `
-		<p class="legend">${pct(b)}% read · ${readCount(b).toLocaleString()} of ${totalVerses(b).toLocaleString()} verses · <a href="#" class="to-books">Other books</a></p>
-		<div class="chapters" style="${themeVars(b)}">${cs.map(c => { const f = chapRead(b, c); return `<button data-c="${c}" class="${c === here ? 'here' : ''} ${c === pc && !isDone(b) ? 'at' : ''} ${f >= 1 ? 'done' : ''}" style="--f:${f * 100}%">${c}</button>` }).join('')}</div>
-		<p class="legend">Filled: how much of each chapter you’ve read. Outlined: where you were.</p>`);
+		<p class="legend">${all ? Math.floor(n * 100 / all) : 0}% ${T.word} · ${n.toLocaleString()} of ${all.toLocaleString()} verses · <a href="#" class="to-books">Other books</a></p>
+		<div class="chapters" style="${themeVars(b)}">${cs.map(c => { const f = T.chap(b, c); return `<button data-c="${c}" class="${c === here ? 'here' : ''} ${c === pc && n < all ? 'at' : ''} ${f >= 1 ? 'done' : ''}" style="--f:${f * 100}%">${c}</button>` }).join('')}</div>
+		<p class="legend">Filled: how much of each chapter you’ve ${T.word}.${pc ? ' Outlined: where you were.' : ''}</p>`);
 	s.querySelectorAll('.chapters button').forEach(bt => bt.onclick = () => { s.close(); pick(b, +bt.dataset.c) });
 	s.querySelector('.to-books').onclick = e => { e.preventDefault(); s.close(); openShelf() };
 }
 function openShelf() {
-	const jb = journeyBook(), seq = order().filter(has);
-	const s = sheet(`Books · <a href="#" class="to-prog">${bibleTotal().toFixed(1)}% read</a>`, `<p class="legend">${S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve read; tap one for its chapters. Your journey keeps its place.</p>
-		<div class="shelf">${seq.map(b => `<button data-b="${b}" class="${b === jb ? 'here' : ''} ${isDone(b) ? 'done' : ''}">${avatar(b)}${esc(bookName(b))}</button>`).join('')}</div>`);
+	const T = tally(), R = T.word !== 'read', jb = R ? null : journeyBook(), seq = T.books, sum = bs => bs.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]), [r, t] = sum(seq);
+	const s = sheet(`Books · <a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a>`, `<p class="legend">${R ? `Recording ${esc(label(rec.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} ${R ? 'Tap one for its chapters.' : 'The ring is how much you’ve read; tap one for its chapters. Your journey keeps its place.'}</p>
+		<div class="shelf">${seq.map(b => `<button data-b="${b}" class="${b === jb ? 'here' : ''} ${T.count(b) >= totalVerses(b) ? 'done' : ''}">${avatar(b)}${esc(bookName(b))}</button>`).join('')}</div>`);
 	s.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { s.close(); openChapters(bt.dataset.b) });
 	s.querySelector('.to-prog').onclick = e => { e.preventDefault(); s.close(); openProgress() };
 }
 // Progress: the whole Bible, each Testament, every book (tap one to read it)
 function openProgress() {
-	const seq = order().filter(has), jb = journeyBook();
-	const sum = bs => bs.reduce(([r, t], b) => [r + readCount(b), t + totalVerses(b)], [0, 0]);
+	const T = tally(), R = T.word !== 'read', seq = T.books, jb = R ? null : journeyBook();
+	const sum = bs => bs.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]);
 	const [r, t] = sum(seq), all = t ? r * 100 / t : 0;
 	const nt = new Set(CANON.slice(CANON.indexOf('mat'))), part = bs => { const [a, z] = sum(bs); return z ? (a * 100 / z).toFixed(1) : '0.0' };
-	const done = seq.filter(isDone).length, saved = Object.keys(S.liked).length;
-	const row = b => { const [c, v] = posOf(b), p = pct(b);
+	const fin = b => T.count(b) >= totalVerses(b), done = seq.filter(fin).length, saved = Object.keys(S.liked).length;
+	const row = b => { const [c, v] = posOf(b), n = T.count(b), p = Math.floor(n * 100 / (totalVerses(b) || 1));
 		return `<button class="prow ${b === jb ? 'here' : ''}" data-b="${b}" style="${themeVars(b)}">${avatar(b)}<span>${esc(bookName(b))}${bookName(b) !== BOOK[b].en ? ` <small>${esc(BOOK[b].en)}</small>` : ''}</span>
-			<small>${isDone(b) ? '✓ read' : readCount(b) ? `${p}% · at ${c}:${v}` : b === jb ? 'up next' : ''}</small><span class="strip">${chaptersOf(b).map(c => `<i style="--f:${chapRead(b, c)}" title="${c}"></i>`).join('')}</span></button>` };
-	const s = sheet('Your progress', `
+			<small>${fin(b) ? `✓ ${T.word}` : n ? (R ? `${p}%` : `${p}% · at ${c}:${v}`) : b === jb ? 'up next' : ''}</small><span class="strip">${chaptersOf(b).map(c => `<i style="--f:${T.chap(b, c)}" title="${c}"></i>`).join('')}</span></button>` };
+	const s = sheet(R ? `Your recording · ${esc(label(rec.tr))}` : 'Your progress', `
 		<div class="prog-top"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" fill="none" stroke="var(--line)" stroke-width="9"/><circle cx="42" cy="42" r="36" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${all * 2.262} 226.2" transform="rotate(-90 42 42)"/></svg>
-			<div><div class="big">${all.toFixed(1)}%</div><div class="sm">of the Bible: ${r.toLocaleString()} of ${t.toLocaleString()} verses<br>${done} of ${seq.length} books finished · ${saved} passage${saved === 1 ? '' : 's'} saved</div></div></div>
+			<div><div class="big">${all.toFixed(1)}%</div><div class="sm">of the Bible ${T.word}: ${r.toLocaleString()} of ${t.toLocaleString()} verses<br>${done} of ${seq.length} books finished${R ? '' : ` · ${saved} passage${saved === 1 ? '' : 's'} saved`}</div></div></div>
 		<div class="split"><div><b>${part(seq.filter(b => !nt.has(b)))}%</b><small>Old Testament</small></div><div><b>${part(seq.filter(b => nt.has(b)))}%</b><small>New Testament</small></div></div>
-		<p class="legend">${S.order === 'canon' ? 'Bible order' : 'Your journey, in chronological order'}. Each book’s strip is its chapters, brighter as you read them. Tap a book for its chapters.</p>
+		<p class="legend">${R ? 'Bible order' : S.order === 'canon' ? 'Bible order' : 'Your journey, in chronological order'}. Each book’s strip is its chapters, brighter as you ${R ? 'record' : 'read'} them. Tap a book for its chapters.</p>
 		${seq.map(row).join('')}`);
 	s.querySelectorAll('.prow').forEach(bt => bt.onclick = () => { document.querySelectorAll('.sheet-bg').forEach(x => x.close?.()); openChapters(bt.dataset.b) });
 }
 // A book picked: read it now (where you were in it); the journey keeps its place
 async function pick(b, c) {
+	if (S.view === 'record') {
+		const i = rec.list.findIndex(([x, y]) => x === b && (!c || y === c));
+		return i < 0 ? toast(`Nothing left to record there${S.recGoal === 'all' ? '' : ' (by your goal)'}`) : show(recordCard(i), 'in-book');
+	}
 	if (isDone(b)) { delete S.read[b]; delete S.pos[b] } // (again, from the start)
 	S.mode = b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? b : null; S.streak = S.bored = 0; S.patience = 10;
 	show(passageCard(b, b === journeyBook() ? 'Your journey' : 'You picked it', c ? [c, versesOf(b, c)[0] || 1] : undefined), 'in-book');
