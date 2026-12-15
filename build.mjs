@@ -86,6 +86,13 @@ async function build() {
 	appJs = `const ${workerUrlVar}=URL.createObjectURL(new Blob([${workerStr}],{type:"text/javascript"}));` +
 		appJs.replace(new RegExp(workerCallRe, 'g'), `new Worker(${workerUrlVar}`);
 
+	// The folders with a page of their own (swipe/404.html): peak.html's hand-off to them
+	const { readdir, access } = await import('node:fs/promises');
+	const own = [];
+	for (const e of await readdir(srcDir, { withFileTypes: true }))
+		if (e.isDirectory() && await access(join(srcDir, e.name, '404.html')).then(() => true, () => false)) own.push(e.name);
+	html = html.replace('[/*OWN_PAGES*/]', JSON.stringify(own.sort()));
+
 	// Inline the stylesheet <link> and the app.js <script src>.
 	html = html.replace(
 		/<link[^>]*rel=["']stylesheet["'][^>]*href=["']\/style\.css["'][^>]*>/i,

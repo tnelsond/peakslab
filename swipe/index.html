@@ -251,7 +251,16 @@ button { font: inherit; color: inherit; cursor: pointer }
 .tagcard.rev .caption { bottom: calc(env(safe-area-inset-bottom) + 80px) }
 .tg-verse { font-size: calc(var(--size) * 1.15); line-height: 1.7 }
 .tg-verse [data-w] { border-radius: 4px; padding: 1px 0; cursor: pointer }
-.tg-verse [data-w].sel { outline: 2px solid #fff; outline-offset: 1px }
+.tg-verse [data-w].sel { text-decoration: underline 3px #fff; text-underline-offset: 7px; text-decoration-skip-ink: none }
+.tagcard.cutting .tg-verse [data-w] { text-decoration: underline dotted 2px #fff9; text-underline-offset: 7px }
+.tg-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; font: 600 13px/1 system-ui, sans-serif }
+.tg-tools button { border: 0; border-radius: 999px; padding: 7px 11px; background: #fff2; color: #fff; font: inherit; backdrop-filter: blur(6px) }
+.tg-tools button.on { background: #fff; color: #111 }
+.tg-tools .take { background: var(--accent); color: #fff }
+.cutter { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; padding: 18px 0 8px; font-size: 40px; line-height: 1.6 }
+.cutter .gap { align-self: stretch; width: 18px; margin: 0 -2px; border: 0; padding: 0; background: linear-gradient(currentColor, currentColor) center / 1px 60% no-repeat; color: #fff3; cursor: pointer }
+.cutter .gap.on { color: var(--accent); background-size: 4px 100% }
+.lex { margin-bottom: 16px } .lex-body { line-height: 1.5 } .lex-body b { font-weight: 700 }
 .tg-orig { display: flex; flex-wrap: wrap; gap: 8px; text-shadow: none }
 .profile { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px }
 .profile .stat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); color: var(--text); font: inherit }

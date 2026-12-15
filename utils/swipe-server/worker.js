@@ -24,6 +24,7 @@
 //                                     (stats: {comments, recordings, tags}: how many each has made, here)
 //   GET  /v1/tags?tr=km-ulb&b=gen&c=1&d= -> [{id, v, links, name, ts, mine}]: a chapter's taggings (its words linked to the
 //                                     Hebrew or Greek: links {"0": [2, 3]}: the original's word 0 is the translation's words 2 and 3)
+//                                     (and cut: [12]: where its words were cut further, in the verse's text: the pieces numbered)
 //   POST /v1/tag     {tr, b, c, v, links, base} (signed in): your tagging of a verse (again: changed; no links: taken back);
 //                                     with base (another's tagging): your change to it, for them to approve
 //   GET  /v1/tagreview?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, links, name, ts, base, was}]: your friends' taggings you
@@ -284,9 +285,9 @@ export default {
 			if (url.pathname === '/v1/tag') { // Your tagging of a verse, or your change to another's
 				const links = p.links && typeof p.links === 'object' ? p.links : {}, js = JSON.stringify(links);
 				if (!BOOKS.has(p.b) || !int(p.c) || !int(p.v) || !trOk(p.tr)) return bad(req, 'Which verse?');
-				if (js.length > 4000 || Object.entries(links).some(([k, ws]) => !/^\d{1,3}$/.test(k) || !Array.isArray(ws) || ws.some(w => !Number.isInteger(w) || w < 0 || w > 999))) return bad(req, 'Which words?');
+				if (js.length > 4000 || Object.entries(links).some(([k, ws]) => !/^(\d{1,3}|cut)$/.test(k) || !Array.isArray(ws) || ws.some(w => !Number.isInteger(w) || w < 0 || w > (k === 'cut' ? 9999 : 999)))) return bad(req, 'Which words?');
 				if (await over(db, 'tags', d, ip, now, LIMIT.tags)) return bad(req, 'Too many for now: try again later', 429);
-				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', none = !Object.keys(links).length;
+				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', none = !Object.keys(links).some(k => k !== 'cut');
 				if (p.base != null) { // A change to another's: theirs to take, or not (yours again replaces yours)
 					const o = await db.prepare('SELECT device, tr, b, c, v FROM tags WHERE id = ? AND base IS NULL').bind(+p.base).first();
 					if (!o) return bad(req, 'It’s gone', 404);

@@ -148,8 +148,8 @@ class Text {
 				if (!e) return;
 				const f = e.body.split('\t'), raw = f.pop(); // (its title, "Genesis 1:1", then its text)
 				if (!this.names[b] && f.length) this.names[b] = stripTags(f[0]).replace(/\s*\d+\s*:\s*[\d\-–]+\s*$/, '').trim();
-				const text = plain(raw);
-				out.set(vs[i][0], {para: /^\s*¶/.test(stripTags(raw)), text, raw, html: verseHtml(text, langOf(this.path))});
+				const {text, strongs} = parseVerse(raw);
+				out.set(vs[i][0], {para: /^\s*¶/.test(stripTags(raw)), text, raw, strongs, html: verseHtml(text, langOf(this.path), null, strongs)});
 			});
 			return out;
 		})());
@@ -158,17 +158,45 @@ class Text {
 }
 // A verse's text: the markup (word tags, Strong's) out
 const plain = raw => stripTags(raw).replace(/¶/g, '').replace(/\s+/g, ' ').trim();
+// ...and where its Strong's numbers were (<p-w s=G3056>word</p-w>): {text (as plain's), strongs: [[from, to, 'G3056']]}
+function parseVerse(raw) {
+	let text = '', gap = false;
+	const strongs = [];
+	for (const [, s, inner, other] of String(raw).matchAll(/<p-w s="?([^">\s]+)"?>([^<]*)<\/p-w>|([^<]+|<[^>]*>)/g)) {
+		const from = text.length + (gap && text ? 1 : 0);
+		for (const ch of (inner ?? (other.startsWith('<') ? '' : other)).replace(/¶/g, '')) {
+			if (/\s/.test(ch)) { gap = true; continue }
+			if (gap && text) text += ' ';
+			gap = false; text += ch;
+		}
+		if (s && text.length > from) strongs.push([from, text.length, s]);
+	}
+	return {text, strongs};
+}
+// A verse's words (each a word the browser's dictionary finds, cut further at cut's places): [{s, w (a word's number), at}]
+const segmenters = {};
+function wordsOf(text, lang = 'en', cut = []) {
+	const seg = segmenters[lang] ||= (() => { try { return new Intl.Segmenter(lang, {granularity: 'word'}) } catch (e) { return new Intl.Segmenter('en', {granularity: 'word'}) } })();
+	const out = [];
+	for (const x of seg.segment(text)) {
+		if (!x.isWordLike) { out.push({s: x.segment, at: x.index}); continue }
+		const end = x.index + x.segment.length, at = [x.index, ...cut.filter(o => o > x.index && o < end), end];
+		for (let i = 0; i + 1 < at.length; i++) out.push({s: text.slice(at[i], at[i + 1]), at: at[i], word: true});
+	}
+	let w = 0;
+	for (const x of out) if (x.word) x.w = w++;
+	return out;
+}
 // A translation's language: its file's name's start ("km-ulb": km)
 const langOf = path => noteKey(path).split('-')[0];
 // Shown: each word its own (numbered, to hold and highlight; Khmer's split by the browser's dictionary), its
 // {implied words} in italics, the words in marks highlighted (and the spaces between two of them)
-const segmenters = {};
-function verseHtml(text, lang = 'en', marks) {
-	const seg = segmenters[lang] ||= (() => { try { return new Intl.Segmenter(lang, {granularity: 'word'}) } catch (e) { return new Intl.Segmenter('en', {granularity: 'word'}) } })();
-	let w = 0;
-	const xs = [...seg.segment(text)].map(x => x.isWordLike ? {w: w++, s: x.segment} : {s: x.segment});
+// (a word in a Strong's number's span: tap it for its entry)
+function verseHtml(text, lang = 'en', marks, strongs, cut) {
+	const xs = wordsOf(text, lang, cut);
 	return xs.map((x, i) => {
-		if (x.w != null) return `<span data-w="${x.w}"${marks?.has(x.w) ? ' class="hl"' : ''}>${esc(x.s)}</span>`;
+		const sn = x.w != null && strongs?.find(([a, z]) => x.at >= a && x.at < z)?.[2];
+		if (x.w != null) return `<span data-w="${x.w}"${sn ? ` data-s="${esc(sn)}"` : ''}${marks?.has(x.w) ? ' class="hl"' : ''}>${esc(x.s)}</span>`;
 		const h = esc(x.s).replace(/\{/g, '<i>').replace(/\}/g, '</i>');
 		return marks?.has(xs[i - 1]?.w) && marks.has(xs[i + 1]?.w) && /^\s+$/.test(x.s) ? `<span class="hl">${h}</span>` : h;
 	}).join('');
@@ -176,7 +204,7 @@ function verseHtml(text, lang = 'en', marks) {
 const spoken = text => (text || '').replace(/[{}]/g, '');
 // A verse as you have it: your correction (Edit) in its place, if you made one
 const editKey = (path, b, c, v) => `${noteKey(path)} ${b} ${c}:${v}`;
-const verseIn = (t, ch, b, c, v) => { const e = S.edits[editKey(t.path, b, c, v)], x = ch.get(v); return e == null || !x ? x : {...x, text: e, html: verseHtml(e, langOf(t.path)), edited: true} };
+const verseIn = (t, ch, b, c, v) => { const e = S.edits[editKey(t.path, b, c, v)], x = ch.get(v); return e == null || !x ? x : {...x, text: e, strongs: null, html: verseHtml(e, langOf(t.path)), edited: true} };
 // Highlights: the words you held, in a translation: S.hl["km-ulb gen 1:1"] = "2-4,9" (the words' numbers)
 const hlOf = (path, b, c, v) => new Set(expand(S.hl[editKey(path, b, c, v)]));
 
@@ -902,7 +930,7 @@ function verseBlock(ts, chs, b, c, v, cols, para) {
 	const multi = ts.length > 1;
 	const lines = ts.map((t, i) => {
 		const x = verseIn(t, chs[i], b, c, v);
-		return `<span class="tr t${i}${x?.edited ? ' edited' : ''}" data-p="${esc(t.path)}">${i || cols ? '' : `<span class="vn">${v}</span>`}${multi ? `<span class="tl">${esc(label(t.path))}</span>` : ''}${x ? verseHtml(x.text, langOf(t.path), hlOf(t.path, b, c, v)) : '<span class="missing">—</span>'}</span>`;
+		return `<span class="tr t${i}${x?.edited ? ' edited' : ''}" data-p="${esc(t.path)}">${i || cols ? '' : `<span class="vn">${v}</span>`}${multi ? `<span class="tl">${esc(label(t.path))}</span>` : ''}${x ? verseHtml(x.text, langOf(t.path), hlOf(t.path, b, c, v), x.strongs) : '<span class="missing">—</span>'}</span>`;
 	});
 	const a = `data-v="${v}"${para ? ' data-para="1"' : ''}`;
 	return cols ? `<div class="verse" ${a} style="--n:${ts.length}"><div class="vn-row"><span class="vn">${v}</span></div>${lines.join('')}</div>` : `<p class="verse" ${a}>${lines.join('')}</p>`;
@@ -998,7 +1026,7 @@ async function tagsOf(tr, b, c, fresh) {
 // Your tagging kept: everyone's to see; or your change to another's, for them; the verse done (tagging's progress)
 async function saveTag(card) {
 	card.dirty = false;
-	const links = Object.fromEntries(Object.entries(card.links).filter(([, ws]) => ws.length)), tr = noteKey(card.path);
+	const links = packTag(card), any = Object.values(card.links).some(ws => ws.length), tr = noteKey(card.path);
 	const k = `${tr} ${card.b} ${card.c}`;
 	try {
 		if (card.kind === 'tagrev') { // Reviewing: your change to a friend's (theirs to take), or yours instead of a change to yours
@@ -1007,19 +1035,23 @@ async function saveTag(card) {
 			return toast(card.base ? 'Yours changed' : 'Sent to them to look at');
 		}
 		if (social.shared()) await social.post('tag', {tr, b: card.b, c: card.c, v: card.v1, links, name: myName()});
-		else { S.tagsHere ||= {}; Object.keys(links).length ? S.tagsHere[`${k}:${card.v1}`] = links : delete S.tagsHere[`${k}:${card.v1}`] }
+		else { S.tagsHere ||= {}; any ? S.tagsHere[`${k}:${card.v1}`] = links : delete S.tagsHere[`${k}:${card.v1}`] }
 		tagCache.delete(k);
-		if (Object.keys(links).length) { markRead(card.b, card.c, card.v1, card.v1, true, trackOf('tag')); persist() }
+		if (any) { markRead(card.b, card.c, card.v1, card.v1, true, trackOf('tag')); persist() }
 	} catch (e) { card.dirty = true; toast('Couldn’t keep your tagging: ' + e.message) }
 }
 const hueOfWord = i => (i * 137.5 + 20) % 360;
+// A tagging as kept: the original's words' links ({"0": [2, 3]}) and where you cut a word further (cut: places in
+// the verse's text: the words' numbers count the pieces)
+const unpackTag = (o = {}) => { const {cut = [], ...links} = o; return {links: structuredClone(links), cut: [...cut]} };
+const packTag = ({links, cut}) => ({...Object.fromEntries(Object.entries(links).filter(([, ws]) => ws.length)), ...(cut.length ? {cut} : {})});
 async function tagEl(card) {
 	const R = card.kind === 'tagrev', path = card.path ||= activeTr(), {b, c, v1: v} = card, t = texts.get(path) || await openText(path), lang = langOf(path);
 	const [ch, ow, all] = await Promise.all([t.chapter(b, c), origWords(b, c, v), R ? [] : tagsOf(path, b, c)]);
-	const text = ch.get(v)?.text || '', mine = all.find(x => x.v === v && x.mine), others = all.filter(x => x.v === v && !x.mine).length;
-	if (!R) card.links ||= structuredClone(mine?.links || {});
-	const was = R && card.was; // (a change to yours: what yours is)
-	let sel = null, edit = !R;
+	const text = ch.get(v)?.text || '', mine = all.find(x => x.v === v && x.mine), others = all.filter(x => x.v === v && !x.mine);
+	if (!card.cut) Object.assign(card, unpackTag(R ? card.links : mine?.links));
+	const was = R && card.was && unpackTag(card.was).links; // (a change to yours: what yours is)
+	let sel = null, edit = !R, view = card, cutting = false; // (view: whose you see: yours, or someone else's)
 	const el = document.createElement('div');
 	el.className = 'card tagcard' + (R ? ' rev' : '');
 	const heb = origOf(b) === ORIG.ot, name = bookName(b);
@@ -1027,41 +1059,78 @@ async function tagEl(card) {
 			<button class="refbtn">${avatar(b)}<span><b>${esc(name)} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(path))}</small></span></button></div>
 		<div class="card-body scroll">
 			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
-			<div class="tg-verse">${verseHtml(text, lang)}</div>
+			<div class="tg-verse"></div>
+			<div class="tg-tools"><button class="cutbtn">✂ Split a word</button>${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
 			<div class="tg-orig" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
 		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="meta"></div></div>
 		${R ? '<div class="judge"><button class="no">✗ Reject</button><button class="skip">Change</button><button class="yes">✓ Approve</button></div>' : ''}
 		<div class="stamp yes">${R ? 'Approve' : 'Liked ♥'}</div><div class="stamp no">${R ? 'Reject' : 'Other book'}</div>`;
-	const words = [...el.querySelectorAll('.tg-verse [data-w]')], chips = [...el.querySelectorAll('.og')];
+	const vEl = el.querySelector('.tg-verse'), chips = [...el.querySelectorAll('.og')];
+	let words = [];
 	const paint = () => {
+		vEl.innerHTML = verseHtml(text, lang, null, null, view.cut); words = [...vEl.querySelectorAll('[data-w]')];
 		const owner = new Map();
-		for (const [i, ws] of Object.entries(card.links)) for (const w of ws) if (!owner.has(w)) owner.set(w, +i);
-		words.forEach(w => { const i = owner.get(+w.dataset.w); w.style.background = i == null ? '' : `hsl(${hueOfWord(i)} 70% 45% / .55)`; w.classList.toggle('sel', sel != null && card.links[sel]?.includes(+w.dataset.w)) });
+		for (const [i, ws] of Object.entries(view.links)) for (const w of ws) if (!owner.has(w)) owner.set(w, +i);
+		words.forEach(w => { const i = owner.get(+w.dataset.w); w.style.background = i == null ? '' : `hsl(${hueOfWord(i)} 70% 45% / .55)`; w.classList.toggle('sel', sel != null && view.links[sel]?.includes(+w.dataset.w)) });
 		chips.forEach(ch => {
-			const i = +ch.dataset.i, ws = card.links[i] || [], changed = was && JSON.stringify(was[i] || []) !== JSON.stringify(ws);
+			const i = +ch.dataset.i, ws = view.links[i] || [], changed = was && JSON.stringify(was[i] || []) !== JSON.stringify(ws);
 			ch.classList.toggle('on', sel === i); ch.classList.toggle('linked', ws.length > 0); ch.classList.toggle('changed', !!changed);
 			ch.style.setProperty('--h', hueOfWord(i));
 			ch.querySelector('i').textContent = ws.map(w => words[w]?.textContent || '').join(' ');
 		});
-		const n = Object.values(card.links).filter(ws => ws.length).length;
+		el.classList.toggle('cutting', cutting);
+		el.querySelector('.cutbtn').classList.toggle('on', cutting);
+		const n = Object.values(view.links).filter(ws => ws.length).length;
 		el.querySelector('.meta').textContent = R ? `${n} of ${ow.length} words linked${was ? ' · changed ones marked' : ''}`
-			: `${n} of ${ow.length} ${heb ? 'Hebrew' : 'Greek'} words linked · you’ve tagged ${(n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`)(Object.keys(trackOf('tag').read).reduce((m, x) => m + readCount(x, trackOf('tag')), 0))}${others ? ` · ${others} other${others === 1 ? '' : 's'} tagged it` : ''}`;
+			: `${n} of ${ow.length} ${heb ? 'Hebrew' : 'Greek'} words linked · you’ve tagged ${(n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`)(Object.keys(trackOf('tag').read).reduce((m, x) => m + readCount(x, trackOf('tag')), 0))}${others.length ? ` · ${others.length} other${others.length === 1 ? '' : 's'} tagged it` : ''}`;
 	};
-	chips.forEach(ch => ch.onclick = () => { if (!edit) return; sel = sel === +ch.dataset.i ? null : +ch.dataset.i; paint() });
-	words.forEach(w => w.addEventListener('click', () => {
-		if (!edit) return;
+	const editing = () => edit && view === card;
+	// Your cuts changed: the links follow their words (a word cut: its links on both pieces; joined: on the whole)
+	const recut = cut => {
+		const a = wordsOf(text, lang, card.cut).filter(x => x.word), z = wordsOf(text, lang, cut).filter(x => x.word);
+		const over = (x, y) => x.at < y.at + y.s.length && y.at < x.at + x.s.length;
+		for (const [i, ws] of Object.entries(card.links)) card.links[i] = [...new Set(ws.flatMap(w => a[w] ? z.filter(y => over(a[w], y)).map(y => y.w) : []))].sort((p, q) => p - q);
+		card.cut = cut.sort((p, q) => p - q); card.dirty = true; paint();
+	};
+	// Splitting a word: its letters, and between them, places to tap to cut it there (again: joined)
+	const splitter = at => {
+		const base = wordsOf(text, lang).find(x => x.word && at >= x.at && at < x.at + x.s.length); if (!base) return;
+		const gs = [...new Intl.Segmenter(lang, {granularity: 'grapheme'}).segment(base.s)];
+		if (gs.length < 2) return toast('That’s one letter');
+		const s = sheet('Split it', '<p class="legend">Tap between the letters where it breaks (again, and it’s joined).</p><div class="cutter"></div>', {foot: '<div class="compose"><span></span><button class="post">Done</button></div>'});
+		const box = s.querySelector('.cutter');
+		const draw = () => box.innerHTML = gs.map((g, i) => (i ? `<button class="gap${card.cut.includes(base.at + g.index) ? ' on' : ''}" data-o="${base.at + g.index}"></button>` : '') + `<span>${esc(g.segment)}</span>`).join('');
+		box.onclick = e => { const o = +e.target.closest('.gap')?.dataset.o; if (!o) return; recut(card.cut.includes(o) ? card.cut.filter(x => x !== o) : [...card.cut, o]); draw() };
+		s.querySelector('.post').onclick = () => s.close();
+		draw();
+	};
+	chips.forEach(ch => ch.onclick = () => { if (!editing()) return; cutting = false; sel = sel === +ch.dataset.i ? null : +ch.dataset.i; paint() });
+	vEl.addEventListener('click', e => {
+		const w = e.target.closest('[data-w]'); if (!w || !editing()) return;
 		const x = +w.dataset.w;
+		if (cutting) return splitter(wordsOf(text, lang, card.cut).find(y => y.w === x).at);
 		if (sel == null) { const i = Object.entries(card.links).find(([, ws]) => ws.includes(x))?.[0]; if (i == null) return toast(`Tap a ${heb ? 'Hebrew' : 'Greek'} word first`); sel = +i; return paint() }
 		const ws = card.links[sel] ||= [];
 		ws.includes(x) ? ws.splice(ws.indexOf(x), 1) : ws.push(x);
 		ws.sort((p, q) => p - q); card.dirty = true; paint();
-	}));
+	});
+	el.querySelector('.cutbtn').onclick = () => { if (!edit) return; view = card; cutting = !cutting; sel = null; showWho(-1) };
+	// Someone else's tagging (before anyone's approved it): yours stays as it is unless you take theirs
+	const take = el.querySelector('.take');
+	const showWho = i => {
+		view = i < 0 ? card : {...unpackTag(others[i].links)};
+		if (i >= 0) { cutting = false; sel = null }
+		el.querySelectorAll('.who').forEach(b => b.classList.toggle('on', +b.dataset.i === i));
+		if (take) { take.hidden = i < 0; take.onclick = () => { Object.assign(card, unpackTag(others[i].links)); card.dirty = true; showWho(-1) } }
+		paint();
+	};
+	el.querySelectorAll('.who').forEach(b => b.onclick = () => showWho(+b.dataset.i));
 	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
 	if (R) {
 		el.querySelector('.judge .no').onclick = () => go('away');
 		el.querySelector('.judge .yes').onclick = () => go('save');
-		el.querySelector('.judge .skip').onclick = e => { edit = !edit; e.target.textContent = edit ? 'Done' : 'Change'; el.classList.toggle('editing', edit); if (!edit && card.dirty) go('save') };
+		el.querySelector('.judge .skip').onclick = e => { edit = !edit; cutting = false; e.target.textContent = edit ? 'Done' : 'Change'; el.classList.toggle('editing', edit); paint(); if (!edit && card.dirty) go('save') };
 	} else drawProgress(el, card);
 	paint();
 	return el;
@@ -1314,7 +1383,7 @@ function showEmpty() {
 
 // Swiping: up and down move the screen, right and left throw the card; far or fast enough, it goes
 (() => {
-	let x0 = null, y0, t0, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null;
+	let x0 = null, y0, t0, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null, strongT = null;
 	// Held (450 ms) on a word: it, and the words you drag over, highlighted (or, if it was, not any more)
 	const paint = () => {
 		const a = Math.min(hold.from, hold.to), z = Math.max(hold.from, hold.to);
@@ -1368,8 +1437,10 @@ function showEmpty() {
 		if (axis === 'y' && (Math.abs(dy) > 70 || (Math.abs(dy) / ms > .5 && Math.abs(dy) > 30))) return dy < 0 ? go('up') : goBack();
 		if (axis === 'x' || axis === 'y') { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = ''; stamps(0); setTimeout(() => el?.classList.remove('snap'), 260) }
 		if (tap && e?.type === 'pointerup' && current?.kind === 'passage' && S.view !== 'tag') { // Double tap: save it, here (not while tagging: taps are words)
-			const now = performance.now();
-			if (now - lastTap < 320) { lastTap = 0; saveHere() } else lastTap = now;
+			const now = performance.now(), w = e.target.closest('.tr [data-s]');
+			clearTimeout(strongT);
+			if (now - lastTap < 320) { lastTap = 0; saveHere() }
+			else { lastTap = now; if (w) strongT = setTimeout(() => openStrongs(w.dataset.s, w.textContent, langOf(w.closest('.tr').dataset.p)), 320) } // (one tap on a word with a Strong's number: its entry)
 		}
 	};
 	deck.addEventListener('pointerup', end);
@@ -1870,6 +1941,24 @@ function dragDown(bg) {
 	sh.addEventListener('touchend', end); sh.addEventListener('touchcancel', end);
 	sh.querySelector('.sheet-head').addEventListener('mousedown', e => { if (e.target.closest('button')) return; start(e.clientY, e.target); const mm = ev => move(ev.clientY, ev), mu = () => { end(); removeEventListener('mousemove', mm); removeEventListener('mouseup', mu) }; addEventListener('mousemove', mm); addEventListener('mouseup', mu) });
 }
+// A Strong's number's entries, from below: the translation's language's Strong's dictionary (the words it's
+// translated with there), your language's, Strong's own, and the Hebrew or Greek lexicon
+const lexHeads = new Map();
+async function lexEntry(path, sn) {
+	const did = await engine.open(path); if (did == null) return null;
+	if (!lexHeads.has(did)) lexHeads.set(did, engine.heads(did).then(hs => new Map(hs.map((h, i) => [h, i]))));
+	const i = (await lexHeads.get(did)).get(sn.toLowerCase().replace(/^([gh])0*(\d+).*$/, '$1$2'));
+	return i == null ? null : (await engine.render(did, [i]))[0];
+}
+async function openStrongs(sn, word, lang) {
+	const f = await engine.files, lex = sn[0].toUpperCase() === 'H' ? 'biblical-hebrew/bible/dict/hbo-tbesh.peak.m77' : 'ancient-greek/bible/dict/grc-tbesg.peak.m77';
+	const own = l => f.dicts.find(d => d[0].endsWith(`/bible/dict/${l}-strongs.peak.m77`))?.[0];
+	const paths = [...new Set([own(lang), own(S.ui), own('en'), lex].filter(Boolean))];
+	const s = sheet(`<span class="lex-w">${esc(word)}</span> · ${esc(sn)}`, '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
+	const es = await Promise.all(paths.map(p => lexEntry(p, sn).catch(() => null)));
+	body.innerHTML = es.map((e, i) => e && `<div class="lex"><div class="sec">${esc(label(paths[i]))}</div><div class="lex-body">${clean(e.body.replace(/\t/g, '<br>'))}</div></div>`).filter(Boolean).join('') || '<div class="empty">Nothing on it here</div>';
+	body.querySelectorAll('[data-xref]').forEach(x => x.replaceWith(x.textContent)); // (its references: just text here)
+}
 // Notes' HTML, but only the harmless parts: tags we know, http(s) links
 function clean(html) {
 	html = String(html).replace(/<p-a>([^<]*)<\/p-a>/g, (m, r) => `<span data-xref="${esc(r)}">${r}</span>`); // A cross reference: tap it to read it
@@ -2002,6 +2091,8 @@ async function apply(reload) {
 }
 
 // ---- Your language: /swipe/khmer (or /swipe/km) is Swipe in Khmer: its interface, and a new reader's Bible ----
+// (/swipe/khmer: GitHub Pages has no such page, so the site's own sends it to /swipe/?at=/swipe/khmer: put the address back)
+{ const q = new URLSearchParams(location.search), at = q.get('at'); q.delete('at'); if (at?.startsWith('/swipe/')) history.replaceState(null, '', at + (q.size ? '?' + q : '') + location.hash) }
 const pathLang = decodeURIComponent(location.pathname).replace(/^\/swipe\/?/, '').split('/')[0].toLowerCase();
 const firstTime = localStorage.getItem(KEY) == null;
 async function langOfPath() {
@@ -2020,19 +2111,19 @@ async function langOfPath() {
 const i18n = (() => {
 	let dict = null, pats = [];
 	const missing = new Set(), done = new WeakMap();
-	const SKIP = '.verse, .tr, .tg-verse, .og, .c-text, .c-name b, .read-me, .diff, .ed-who b, .refbtn b, .who b, .voice small, .lang-h, textarea, script, style, .saved-item b';
-	const part = t => {
+	const SKIP = '.verse, .tr, .tg-verse, .og, .lex-body, .lex-w, .tg-name, .cutter, .c-text, .c-name b, .read-me, .diff, .ed-who b, .refbtn b, .who b, .voice small, .lang-h, textarea, script, style, .saved-item b';
+	const match = t => {
 		if (!/[A-Za-z]/.test(t)) return t;
 		if (dict[t] != null) return dict[t];
-		for (const [re, names, out] of pats) { const m = re.exec(t); if (m) return names.reduce((o, n, i) => o.replace(`{${n}}`, m[i + 1]), out) }
-		missing.add(t);
-		return t;
+		for (const [re, names, out] of pats) { const m = re.exec(t); if (m) return names.reduce((o, n, i) => o.replace(`{${n}}`, dict[m[i + 1]] ?? m[i + 1]), out) } // (what it holds: in the language too, if it's there)
+		return null;
 	};
+	const part = t => { const x = match(t); if (x == null) missing.add(t); return x ?? t };
 	const tr = s => {
 		if (!dict || !s) return s;
 		const [, a, t, z] = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
 		if (!t) return s;
-		return a + (dict[t] ?? (t.includes(' · ') ? t.split(' · ').map(x => part(x.trim())).join(' · ') : part(t))) + z;
+		return a + (match(t) ?? (t.includes(' · ') ? t.split(' · ').map(x => part(x.trim())).join(' · ') : part(t))) + z;
 	};
 	const text = n => {
 		if (done.get(n) === n.data || n.parentElement?.closest(SKIP)) return;

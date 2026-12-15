@@ -2,6 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+	<script>
+	// GitHub Pages serves this page for any address it doesn't have. One under a folder with a page of its own
+	// (/swipe/khmer: Swipe in Khmer) goes to that page, which puts the address back. (The list: build.mjs, the
+	// folders with a 404.html.)
+	(() => {
+		const [, d, rest] = location.pathname.match(/^\/([^/]+)\/(.+)/) || [];
+		if (rest && [/*OWN_PAGES*/].includes(d)) location.replace(`/${d}/?at=${encodeURIComponent(location.pathname)}${location.search.replace('?', '&')}${location.hash}`);
+	})();
+	</script>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PeakSlab</title>
 	<link rel="stylesheet" href="/style.css">
