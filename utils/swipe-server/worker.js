@@ -8,7 +8,7 @@
 //   GET  /v1/books -> {gen: 120, ...}: likes by book
 //   GET  /v1/audio/KEY: a recording (KEY: "km-ulb/gen/1/1/verse-....webm", filed under its translation)
 //   GET  /v1/recordings?tr=km-ulb, /v1/edits?tr=km-ulb: a translation's, all of them (to take them out; edits with up, down: approvals)
-//   GET  /v1/recorded?tr=km-ulb&d= -> [[b, c, v1, v2, mine]]: which verses have a recording (for Record mode)
+//   GET  /v1/recorded?tr=km-ulb&d= -> [[b, c, v1, v2, mine, n]]: which verses have a recording, yours or not, and how many (for Record mode)
 //   GET  /v1/review?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, text, name, ts, up, down}]: others' corrections you haven't judged yet
 //   POST /v1/review  {edit, ok, d} (signed in): a correction approved (ok: true) or not
 //   POST /v1/comment {b, c, v1, v2, tr, name, text, d} (JSON; tr: the translation it's about), or with audio (a file): multipart form
@@ -184,8 +184,8 @@ export default {
 				const tr = url.searchParams.get('tr');
 				if (!trOk(tr)) return bad(req, 'Which translation?');
 				const who = user?.id || device(url.searchParams.get('d'));
-				const r = await db.prepare('SELECT b, c, v1, v2, MAX(device = ?) AS mine FROM recordings WHERE tr = ? AND hidden = 0 GROUP BY b, c, v1, v2').bind(who, tr).all();
-				return json(req, r.results.map(x => [x.b, x.c, x.v1, x.v2, !!x.mine]));
+				const r = await db.prepare('SELECT b, c, v1, v2, MAX(device = ?) AS mine, COUNT(*) AS n FROM recordings WHERE tr = ? AND hidden = 0 GROUP BY b, c, v1, v2').bind(who, tr).all();
+				return json(req, r.results.map(x => [x.b, x.c, x.v1, x.v2, !!x.mine, x.n]));
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/review') { // Others' corrections you haven't judged yet, the oldest first
 				if (!user) return bad(req, 'Sign in first', 401);

@@ -524,12 +524,12 @@ function reviewCard(i) {
 // is the verses you've recorded; nothing here counts as read. One tap records, another saves and goes on. ----
 let rec = {tr: null, any: new Set(), mine: new Set(), list: []};
 async function loadRecorded() {
-	const tr = activeTr(), t = texts.get(tr), k = noteKey(tr), any = new Set(), mine = new Set();
-	const add = (b, c, v1, v2, me) => { for (let v = v1; v <= v2; v++) { const x = `${b} ${c}:${v}`; any.add(x); if (me) mine.add(x) } };
+	const tr = activeTr(), t = texts.get(tr), k = noteKey(tr), any = new Set(), mine = new Set(), others = new Set();
+	const add = (b, c, v1, v2, me, n = 1) => { for (let v = v1; v <= v2; v++) { const x = `${b} ${c}:${v}`; any.add(x); if (me) mine.add(x); if (n > (me ? 1 : 0)) others.add(x) } };
 	if (social.shared()) {
 		const r = await fetch(`${server()}/v1/recorded?tr=${encodeURIComponent(k)}&d=${S.device}`, {headers: authed()});
 		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
-		for (const [b, c, v1, v2, me] of await r.json()) add(b, c, v1, v2, me);
+		for (const [b, c, v1, v2, me, n] of await r.json()) add(b, c, v1, v2, me, n);
 	} else for (const x of local.get().recordings || []) if (x.tr === k) add(x.b, x.c, x.v1, x.v2, true);
 	const list = [], all = S.recGoal === 'all', ch = new Map();
 	for (const x of mine) { const c = x.split(':')[0]; ch.set(c, (ch.get(c) || 0) + 1) }
@@ -537,7 +537,7 @@ async function loadRecorded() {
 		const x = `${b} ${c}:${v}`;
 		if (all ? !mine.has(x) : !any.has(x)) list.push([b, c, v]);
 	}
-	rec = {tr, any, mine, ch, list};
+	rec = {tr, any, mine, others, ch, list};
 }
 const recorded = (b, c, v) => { const x = `${b} ${c}:${v}`; if (rec.mine.has(x)) return; rec.any.add(x); rec.mine.add(x); rec.ch.set(`${b} ${c}`, (rec.ch.get(`${b} ${c}`) || 0) + 1) };
 // What progress counts: in Record, the verses you've recorded (of its translation's books); else what you've read
@@ -893,7 +893,7 @@ async function passageEl(card) {
 		<div class="caption">
 			${card.reason ? `<span class="why${card.ad ? ' ad' : ''}">${esc(card.reason)}</span>` : ''}
 			<div class="meta"></div>
-			${card.rec ? `<button class="goal" title="Change your goal">🎯 ${S.recGoal === 'all' ? 'Every verse, myself' : 'What nobody has recorded'} ⇄</button><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
+			${card.rec ? `<button class="goal" title="Change your goal">🎯 ${S.recGoal === 'all' ? 'Every verse, myself' : 'What nobody has recorded'} ⇄</button><div class="voices"></div><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
 		</div>
 		<div class="rail">
 			<button class="lk" title="Like it: saved, as swiping right does">${ICON.heart}<span>Like</span></button>
@@ -1020,7 +1020,16 @@ async function fillCounts(el, card) {
 	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
 	el.querySelector('.edt span').textContent = ne ? `${ne} edit${ne === 1 ? '' : 's'}` : 'Edit';
-	if (card.rec) { el.querySelector('.meta').textContent = `You’ve recorded ${rec.mine.size.toLocaleString()} verse${rec.mine.size === 1 ? '' : 's'}${rec.mine.has(`${card.b} ${card.c}:${card.v1}`) ? ' · ✓ this one (again replaces it)' : ''}`; return }
+	if (card.rec) { // Yours, how many others have recorded, and this verse's voices to hear (yours first)
+		const n = rec.others.size, k = `${card.b} ${card.c}:${card.v1}`;
+		let rs = await recordingsOf(card, card.tr).catch(() => []);
+		if (rec.others.has(k) && !rs.some(r => !r.mine)) { await social.chapter(card.b, card.c, true); rs = await recordingsOf(card, card.tr).catch(() => []) } // (newer than what's kept)
+		if (!el.isConnected) return;
+		el.querySelector('.meta').textContent = `You’ve recorded ${rec.mine.size.toLocaleString()} verse${rec.mine.size === 1 ? '' : 's'} · others, ${n.toLocaleString()}`;
+		el.querySelector('.voices').innerHTML = rs.map(r => `<span class="voice">${audBtn(r.audio, r.dur)}<small>${r.mine ? 'You' : esc(r.name || 'Anonymous')}</small></span>`).join('');
+		bindAud(el.querySelector('.voices'));
+		return;
+	}
 	el.querySelector('.meta').innerHTML = `${social.shared() ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'} · ` : ''}${nc} comment${nc === 1 ? '' : 's'} · ${ns.length} commentar${ns.length === 1 ? 'y' : 'ies'}`;
 }
 // The commentaries with notes on this passage: [{path, name, notes}]

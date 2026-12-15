@@ -227,6 +227,11 @@ button { font: inherit; color: inherit; cursor: pointer }
 .recbar .rec-t { flex: 1; font-size: 14px; color: var(--muted) }
 .recbar .rec-t:empty { display: none }
 .recbar .take { flex: 1 }
+.caption .voices { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin-top: 4px }
+.caption .voices:empty { display: none }
+.caption .voice { display: inline-flex; align-items: center; gap: 5px; flex: none; text-shadow: none }
+.caption .voice .aud { margin: 0; background: #fff2; border-color: #fff4; color: #fff; backdrop-filter: blur(6px) }
+.caption .voice small { font-size: 12px; opacity: .85; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .caption .goal { display: inline-block; margin: 6px 6px 0 0; border: 0; border-radius: 999px; padding: 4px 11px; background: #fff2; color: #fff; font: 600 12.5px system-ui, sans-serif; backdrop-filter: blur(6px) }
 .recbar.onCard { border: 0; padding: 10px 0 0; text-shadow: none }
 .recbar.onCard .mic-btn { width: 64px; height: 64px; box-shadow: 0 4px 18px #0008 }
