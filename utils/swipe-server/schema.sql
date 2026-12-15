@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS views ( -- verses looked at (once a day a device)
 CREATE TABLE IF NOT EXISTS progress ( -- a signed-in person's friend code, and how far they've read (the app's numbers, JSON)
 	id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, data TEXT NOT NULL, ts INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS follows ( -- friends: who follows whom
+CREATE TABLE IF NOT EXISTS follows ( -- friends: a row each way (who sees whom)
 	who TEXT NOT NULL, whom TEXT NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (who, whom)
 );

@@ -16,7 +16,7 @@
 //   POST /v1/flag    {comment or recording: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
 //   POST /v1/views   {views: [[b, c, v], ...], d}: verses looked at (the app sends each once a day a device); the chapter has them: views {v: n}
 //   POST /v1/progress {progress} (signed in): how far you've read, for your friends (the app's own numbers: pct, week, streak, ...)
-//   POST /v1/follow  {code, off} (signed in): a friend, by their friend code: followed, or not any more
+//   POST /v1/follow  {code, off} (signed in): a friend, by their friend code: friends both ways, or not any more
 //   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress}, friends: [{code, name, picture, progress, ts}]}
 //   GET  /v1/config -> {google: the Google client id, or null}
 //   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
@@ -199,7 +199,8 @@ export default {
 				const f = await db.prepare('SELECT id FROM progress WHERE code = ?').bind(String(p.code || '').trim().toUpperCase()).first();
 				if (!user || !f) return bad(req, 'No one has that friend code', 404);
 				if (f.id === user.id) return bad(req, 'That’s your own code');
-				await db.prepare(p.off ? 'DELETE FROM follows WHERE who = ? AND whom = ?' : 'INSERT OR IGNORE INTO follows (who, whom, ts) VALUES (?, ?, ?)').bind(user.id, f.id, ...(p.off ? [] : [now])).run();
+				// Friends both ways: added by either, removed by either
+				await db.batch([[user.id, f.id], [f.id, user.id]].map(([a, z]) => p.off ? db.prepare('DELETE FROM follows WHERE who = ? AND whom = ?').bind(a, z) : db.prepare('INSERT OR IGNORE INTO follows (who, whom, ts) VALUES (?, ?, ?)').bind(a, z, now)));
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/comment') {
