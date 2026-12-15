@@ -48,3 +48,8 @@ CREATE TABLE IF NOT EXISTS users ( -- signed in with Google (the email is kept f
 	ts INTEGER NOT NULL, seen INTEGER,
 	banned INTEGER NOT NULL DEFAULT 0 -- 1: can't post (UPDATE users SET banned = 1 WHERE email = ...)
 );
+CREATE TABLE IF NOT EXISTS flags ( -- a comment or recording reported: by whom, why
+	kind TEXT NOT NULL, item INTEGER NOT NULL, -- 'comment' or 'recording', its id
+	device TEXT NOT NULL, reason TEXT, ts INTEGER NOT NULL,
+	PRIMARY KEY (kind, item, device)
+);

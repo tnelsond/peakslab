@@ -541,7 +541,7 @@ const local = {
 		const likes = {};
 		for (const l of d.likes.filter(l => l.b === b && l.c === c)) (likes[l.v1 + '-' + l.v2] ||= {v1: l.v1, v2: l.v2, n: 0, mine: true}).n++;
 		const notes = Object.fromEntries((d.nlikes || []).filter(id => id.includes(`:${b}.${c}.`)).map(id => [id, {n: 1, mine: true}]));
-		return {comments: d.comments.filter(x => x.b === b && x.c === c).map(x => ({...x, likes: d.clikes.includes(x.id) ? 1 : 0, mine: d.clikes.includes(x.id)})), likes: Object.values(likes), notes,
+		return {comments: d.comments.filter(x => x.b === b && x.c === c).map(x => ({...x, likes: d.clikes.includes(x.id) ? 1 : 0, liked: d.clikes.includes(x.id), mine: true})), likes: Object.values(likes), notes,
 			recordings: (d.recordings || []).filter(x => x.b === b && x.c === c).map(x => ({...x, mine: true})), edits: []};
 	},
 	like({b, c, v1, v2, comment, note}) {
@@ -567,6 +567,12 @@ const local = {
 		this.put(d);
 	},
 	edit() { /* (yours are kept in S.edits) */ },
+	async delete({comment, recording}) {
+		const d = this.get(), k = comment ? 'comments' : 'recordings', id = comment || recording, x = (d[k] || []).find(x => x.id === id);
+		if (x?.audio) await blobs.del(x.audio).catch(() => {});
+		d[k] = (d[k] || []).filter(x => x.id !== id); this.put(d);
+	},
+	flag() { /* (here everything's yours) */ },
 };
 // Recordings kept on this device: IndexedDB (too big for localStorage)
 const blobs = (() => {
@@ -678,6 +684,20 @@ const player = (() => {
 	};
 })();
 const audBtn = (key, dur) => `<button class="aud" data-a="${esc(key)}"><span class="pl">${ICON.tri}</span><span class="ps">${ICON.pause}</span>${mmss(dur || 0)}</button>`;
+// Yours: delete it; another's: report it (once)
+const acts = (kind, x) => x.mine ? `<button class="c-act" data-act="delete" data-k="${kind}" data-id="${esc(x.id)}">Delete</button>`
+	: `<button class="c-act" data-act="flag" data-k="${kind}" data-id="${esc(x.id)}"${x.flagged ? ' disabled>Reported' : '>Report'}</button>`;
+const bindActs = (el, redraw) => el.querySelectorAll('.c-act').forEach(bt => bt.onclick = async () => {
+	const del = bt.dataset.act === 'delete', what = bt.dataset.k;
+	let reason = '';
+	if (del ? !confirm(`Delete your ${what}?`) : (reason = prompt(`Report this ${what} to the moderators? Why (optional):`, '')) == null) return;
+	if (!await ready()) return;
+	try {
+		await social.post(bt.dataset.act, {[what]: bt.dataset.id, ...(!del && {reason})});
+		toast(del ? 'Deleted' : 'Reported: thank you');
+		await redraw();
+	} catch (e) { toast(`Couldn’t ${del ? 'delete' : 'report'} it: ${e.message}`) }
+});
 const bindAud = el => el.querySelectorAll('.aud').forEach(b => b.onclick = () => player.toggle(b, b.dataset.a));
 // ---- Who you are: signed in with Google (when the comments server has it), else a name you type ----
 const authed = () => S.auth ? {Authorization: 'Bearer ' + S.auth.token} : {};
@@ -698,17 +718,18 @@ function signIn() {
 		let done = false;
 		const s = sheet('Sign in', `<p class="legend">Sign in to comment, record and correct. Your Google name shows on what you post; your email stays private.</p><div class="gbtn"></div>`, {onclose: () => done || res(false)});
 		const box = s.querySelector('.gbtn');
+		signIn.done = async ({credential}) => { // (Google calls it: set up once, it's this sheet's)
+			try {
+				const r = await fetch(`${server()}/v1/login`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({credential})}), j = await r.json();
+				if (!r.ok) throw new Error(j.error || r.status);
+				S.auth = {token: j.token, ...j.user}; persist(); social.reset();
+				done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
+			} catch (e) { toast('Couldn’t sign in: ' + e.message) }
+		};
 		(async () => {
 			const {google: client} = await social.config();
 			await loadScript('https://accounts.google.com/gsi/client');
-			google.accounts.id.initialize({client_id: client, callback: async ({credential}) => {
-				try {
-					const r = await fetch(`${server()}/v1/login`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({credential})}), j = await r.json();
-					if (!r.ok) throw new Error(j.error || r.status);
-					S.auth = {token: j.token, ...j.user}; persist(); social.reset();
-					done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
-				} catch (e) { toast('Couldn’t sign in: ' + e.message) }
-			}});
+			if (signIn.client !== client) google.accounts.id.initialize({client_id: (signIn.client = client), callback: x => signIn.done(x)});
 			google.accounts.id.renderButton(box, {theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with'});
 		})().catch(e => { box.textContent = 'Couldn’t open Google sign-in: ' + e.message });
 	});
@@ -781,7 +802,7 @@ async function passageEl(card) {
 		<div class="rail">
 			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself)">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
 			<button class="rec" title="Record it (read it aloud)">${ICON.mic}<span>Record</span></button>
-			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span></button>
+			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
 			<button class="edt" title="Correct it">${ICON.pencil}<span>Edit</span></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
@@ -838,7 +859,8 @@ async function fillCounts(el, card) {
 	if (!el.isConnected) return;
 	const mine = !!S.liked[likeKey(card)] || s.liked;
 	const nr = s.recordings.length, ne = s.edits.length;
-	el.querySelector('.cmt .n').textContent = s.comments.length + ns.length;
+	el.querySelector('.cmt .n').textContent = s.comments.length;
+	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
 	el.querySelector('.edt span').textContent = ne ? `${ne} edit${ne === 1 ? '' : 's'}` : 'Edit';
 	el.querySelector('.meta').innerHTML = `<b class="${mine ? 'saved' : ''}">♥ ${s.likes}</b> · ${s.comments.length} comment${s.comments.length === 1 ? '' : 's'} · ${ns.length} commentar${ns.length === 1 ? 'y' : 'ies'}${mine ? ' · <b class="saved">Saved</b>' : ''}`;
@@ -1088,6 +1110,7 @@ async function openComments(card) {
 		bindAud(tk);
 		tk.querySelector('.drop')?.addEventListener('click', () => setTake(null));
 	};
+	ta.onfocus = async () => { if (S.auth || !(await social.config()).google) return; ta.blur(); if (await signIn()) ta.focus() };
 	cancel = recButton(s.querySelector('.mic'), t => { ta.placeholder = `Recording ${t}… tap ■ to stop` }, setTake);
 	const draw = async (fresh, reopen) => {
 		if (fresh) await social.chapter(card.b, card.c, true);
@@ -1096,8 +1119,8 @@ async function openComments(card) {
 			: x.offline ? "<div class=\"banner\">Can't reach the comments server right now.</div>" : '';
 		const people = x.comments.map(m => `
 			<div class="comment"><div class="av" style="background:hsl(${hue(m.name)} 55% 48%)">${esc((m.name || '?')[0].toUpperCase())}</div>
-			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}${m.tr ? `<span class="tl-tag">${esc(m.tr.toUpperCase())}</span>` : ''}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}</div>
-			<button class="c-like${m.mine ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>`).join('');
+			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}${m.tr ? `<span class="tl-tag">${esc(m.tr.toUpperCase())}</span>` : ''}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}${acts('comment', m)}</div>
+			<button class="c-like${m.liked ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>`).join('');
 		const books = ns.map((n, i) => {
 			const ps = paragraphs(n.notes), av = `<div class="av book" style="background:hsl(${hue(n.name)} 45% 40%)">${esc(n.name.replace(/[^\p{L}]/gu, '')[0] || '?')}</div>`;
 			const who = (p, prev) => `<div class="c-name">${esc(n.name)}<span class="ok" title="Commentary">✓</span><small>${p.ref !== prev ? esc(p.ref) : ''}</small></div>`;
@@ -1106,7 +1129,7 @@ async function openComments(card) {
 				${ps.length > 1 ? `<button class="replies-btn" data-i="${i}">View ${ps.length - 1} more repl${ps.length === 2 ? 'y' : 'ies'}</button><div class="replies" data-i="${i}" hidden>${ps.slice(1).map((p, k) => `<div class="comment">${av}<div class="c-main">${who(p, ps[k].ref)}<div class="c-text">${p.html}</div></div>${like(k + 1)}</div>`).join('')}</div>` : ''}
 			</div>${like(0)}</div>`;
 		}).join('');
-		body.innerHTML = banner + (people || '<div class="empty">No comments yet. Be the first!</div>') + (books ? `<div class="sec">Commentaries · ${ns.length}</div>${books}` : '');
+		body.innerHTML = banner + `<div class="sec">Comments · ${x.comments.length}</div>` + (people || '<div class="empty">No comments yet. Be the first!</div>') + (books ? `<div class="sec">Commentaries · ${ns.length}</div>${books}` : '');
 		body.querySelectorAll('.replies-btn').forEach(b => b.onclick = () => {
 			const r = body.querySelector(`.replies[data-i="${b.dataset.i}"]`);
 			r.hidden = !r.hidden;
@@ -1114,6 +1137,7 @@ async function openComments(card) {
 		});
 		body.querySelectorAll('.replies-btn').forEach(b => b.dataset.label = b.textContent);
 		bindAud(body);
+		bindActs(body, async () => { await draw(true); if (current === card) fillCounts(deck.querySelector('.card:last-child'), card) });
 		body.querySelectorAll('.c-like[data-on]').forEach(bt => bt.classList.add('on'));
 		body.querySelectorAll('.c-like').forEach(bt => bt.onclick = async () => {
 			const keep = [...body.querySelectorAll('.replies:not([hidden])')].map(r => r.dataset.i), top = body.scrollTop;
@@ -1153,6 +1177,7 @@ function recButton(bt, status, onTake) {
 	let r = null;
 	bt.onclick = async () => {
 		if (r) return r.stop();
+		if (!await ready()) return; // (signed in before you record, not after)
 		try { r = await record(s => status(mmss(s))) } catch (e) { return toast('Can’t record: ' + e.message) }
 		bt.classList.add('on'); bt.innerHTML = ICON.stop; status('0:00');
 		const take = await r.done;
@@ -1184,9 +1209,10 @@ async function openRecord(card) {
 			<p class="legend">Filed under ${esc(label(tr))}. Listen plays it in place of the phone’s voice. ${social.shared() ? 'Everyone hears it.' : 'Only on this device until the app has a comments server.'}</p>
 			<div class="sec">Recordings · ${rs.length}</div>
 			${rs.map(r => `<div class="comment"><div class="av" style="background:hsl(${hue(r.name)} 55% 48%)">${esc((r.name || '?')[0].toUpperCase())}</div>
-				<div class="c-main"><div class="c-name">${esc(r.name || 'Anonymous')}<small>${r.mine ? 'you · ' : ''}${ago(r.ts)}</small></div>${audBtn(r.audio, r.dur)}</div></div>`).join('') || '<div class="empty">Nobody has recorded it yet.</div>'}`;
+				<div class="c-main"><div class="c-name">${esc(r.name || 'Anonymous')}<small>${r.mine ? 'you · ' : ''}${ago(r.ts)}</small></div>${audBtn(r.audio, r.dur)}${acts('recording', r)}</div></div>`).join('') || '<div class="empty">Nobody has recorded it yet.</div>'}`;
 		body.querySelectorAll('.trp').forEach(x => x.onclick = () => { tr = x.dataset.p; draw() });
 		bindAud(body);
+		bindActs(body, async () => { await draw(true); if (current === card) fillCounts(deck.querySelector('.card:last-child'), card) });
 	};
 	const setTake = t => {
 		take = t; save.hidden = !t;

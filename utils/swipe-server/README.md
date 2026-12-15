@@ -61,6 +61,7 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - `POST /v1/comment {b, c, v1, v2, name, text, d}`; spoken, a multipart form with `tr`, `dur` (seconds) and `audio` (the file) too
 - `POST /v1/recording` (multipart) `{b, c, v1, v2, tr, name, dur, d, audio}`
 - `POST /v1/edit {b, c, v, tr, text, name, d}` (empty `text`: taken back)
+- `POST /v1/delete {comment or recording: id, d}` (yours), `POST /v1/flag {comment or recording: id, reason, d}` (another's)
 - `POST /v1/like {b, c, v1, v2, d}` (a passage), `{comment, d}` or `{note, b, c, d}` (a commentary's paragraph,
   `en-jfb:gen.1.1:0`): on, or off again
 
@@ -74,6 +75,16 @@ npx wrangler r2 object get peakslab-swipe-audio/km-ulb/gen/1/1/verse-....webm --
 ```
 
 ## Moderation
+
+People can delete their own comments and recordings, and report anyone else's. Reported by 3 people (`FLAGS` in
+`worker.js`), a comment or recording is hidden until you look at it: what's been reported, and putting one back:
+
+```sh
+npx wrangler d1 execute peakslab-swipe --remote --command "SELECT kind, item, COUNT(*) AS n, GROUP_CONCAT(reason, ' | ') FROM flags GROUP BY kind, item ORDER BY n DESC"
+npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE comments SET hidden = 0 WHERE id = 123; DELETE FROM flags WHERE kind = 'comment' AND item = 123"
+```
+
+Or by hand:
 
 ```sh
 npx wrangler d1 execute peakslab-swipe --remote --command "SELECT id, b, c, v1, name, text FROM comments ORDER BY ts DESC LIMIT 50"

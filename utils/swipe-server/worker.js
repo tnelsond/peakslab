@@ -1,9 +1,10 @@
 // PeakSlab Swipe's comments server: a Cloudflare Worker with a D1 (SQLite) database and an R2 bucket for the
 // recordings. Everyone using the app sees the same comments, likes, recordings and corrections. See README.md
 // to set it up (the free tiers are plenty).
-//   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, mine, tr, audio, dur}], likes: [{v1, v2, n, mine}],
-//                                           notes: {id: {n, mine}} (the commentaries' comments' likes),
-//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine}], edits: [{id, tr, v, text, name, ts, mine}]}
+//   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, liked, mine, flagged, tr, audio, dur}],
+//                                           likes: [{v1, v2, n, mine}], notes: {id: {n, mine}} (the commentaries' comments' likes),
+//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine, flagged}], edits: [{id, tr, v, text, name, ts, mine}]}
+//                                           (mine: yours; liked, flagged: by you)
 //   GET  /v1/books -> {gen: 120, ...}: likes by book
 //   GET  /v1/audio/KEY: a recording (KEY: "km-ulb/gen/1/1/verse-....webm", filed under its translation)
 //   GET  /v1/recordings?tr=km-ulb, /v1/edits?tr=km-ulb: a translation's, all of them (to take them out)
@@ -11,6 +12,8 @@
 //   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio}: a verse read aloud; one per device a verse a translation (again: replaced)
 //   POST /v1/edit    {b, c, v, tr, text, name, d}: a correction; one per device a verse a translation (again: replaced; empty: taken back)
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
+//   POST /v1/delete  {comment or recording: id, d}: yours, gone (its recording too)
+//   POST /v1/flag    {comment or recording: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
 //   GET  /v1/config -> {google: the Google client id, or null}
 //   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
 // Signed in (the token as "Authorization: Bearer …"), you are your Google account on every device: your name is
@@ -21,6 +24,7 @@
 // The pages allowed to use it (the app's address); '*' for any
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
 const LIMIT = {comments: 20, recordings: 120, edits: 200, per: 3600e3}; // At most these an hour from a device (and from an address)
+const FLAGS = 3; // Reported by this many people: hidden, until a moderator looks (README)
 const MAX_AUDIO = 1 << 20; // 1 MB: 8 minutes at 16 kbps
 const BOOKS = new Set('gen exo lev num deu jos jdg rut 1sa 2sa 1ki 2ki 1ch 2ch ezr neh est job psa pro ecc sol isa jer lam eze dan hos joe amo oba jon mic nah hab zep hag zec mal mat mar luk joh act rom 1co 2co gal eph phi col 1th 2th 1ti 2ti tit phm heb jam 1pe 2pe 1jo 2jo 3jo jud rev'.split(' '));
 
@@ -117,14 +121,16 @@ export default {
 				const [cs, ls, ns, rs, es] = await db.batch([
 					db.prepare(`SELECT id, v1, v2, name, text, ts, tr, audio, dur,
 						(SELECT COUNT(*) FROM comment_likes WHERE comment = comments.id) AS likes,
-						EXISTS (SELECT 1 FROM comment_likes WHERE comment = comments.id AND device = ?3) AS mine
+						EXISTS (SELECT 1 FROM comment_likes WHERE comment = comments.id AND device = ?3) AS liked, device = ?3 AS mine,
+						EXISTS (SELECT 1 FROM flags WHERE kind = 'comment' AND item = comments.id AND device = ?3) AS flagged
 						FROM comments WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts LIMIT 500`).bind(b, c, d),
 					db.prepare(`SELECT v1, v2, COUNT(*) AS n, MAX(device = ?3) AS mine FROM passage_likes WHERE b = ?1 AND c = ?2 GROUP BY v1, v2`).bind(b, c, d),
 					db.prepare(`SELECT note, COUNT(*) AS n, MAX(device = ?3) AS mine FROM note_likes WHERE b = ?1 AND c = ?2 GROUP BY note`).bind(b, c, d),
-					db.prepare(`SELECT id, tr, v1, v2, name, audio, dur, ts, device = ?3 AS mine FROM recordings WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
+					db.prepare(`SELECT id, tr, v1, v2, name, audio, dur, ts, device = ?3 AS mine,
+						EXISTS (SELECT 1 FROM flags WHERE kind = 'recording' AND item = recordings.id AND device = ?3) AS flagged FROM recordings WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
 					db.prepare(`SELECT id, tr, v, text, name, ts, device = ?3 AS mine FROM edits WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
 				]);
-				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine}));
+				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine, ...('liked' in x && {liked: !!x.liked}), ...('flagged' in x && {flagged: !!x.flagged})}));
 				return json(req, {
 					comments: ids(cs.results), recordings: ids(rs.results), edits: ids(es.results),
 					likes: ls.results.map(x => ({...x, mine: !!x.mine})),
@@ -194,6 +200,24 @@ export default {
 				if (await over(db, 'edits', d, ip, now, LIMIT.edits)) return bad(req, 'Too many corrections for now: try again later', 429);
 				await db.prepare('DELETE FROM edits WHERE tr = ? AND b = ? AND c = ? AND v = ? AND device = ?').bind(p.tr, p.b, p.c, p.v, d).run();
 				if (text) await db.prepare('INSERT INTO edits (tr, b, c, v, text, name, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(p.tr, p.b, p.c, p.v, text, name, d, ip, now).run();
+				return json(req, {ok: true});
+			}
+			if (url.pathname === '/v1/delete' || url.pathname === '/v1/flag') { // A comment or recording: yours, deleted; another's, reported
+				const kind = p.recording != null ? 'recording' : 'comment', id = +(p.recording ?? p.comment), table = kind + 's';
+				if (!Number.isInteger(id)) return bad(req, 'Which one?');
+				const x = await db.prepare(`SELECT device, audio FROM ${table} WHERE id = ?`).bind(id).first();
+				if (!x) return bad(req, 'It’s gone', 404);
+				if (url.pathname === '/v1/delete') {
+					if (x.device !== d) return bad(req, 'Only yours', 403);
+					if (x.audio) await env.AUDIO.delete(x.audio);
+					await db.batch([db.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id), db.prepare('DELETE FROM flags WHERE kind = ? AND item = ?').bind(kind, id),
+						...(kind === 'comment' ? [db.prepare('DELETE FROM comment_likes WHERE comment = ?').bind(id)] : [])]);
+					return json(req, {ok: true});
+				}
+				if (x.device === d) return bad(req, 'Delete it instead');
+				await db.prepare('INSERT OR IGNORE INTO flags (kind, item, device, reason, ts) VALUES (?, ?, ?, ?, ?)').bind(kind, id, d, String(p.reason || '').slice(0, 200), now).run();
+				const n = await db.prepare('SELECT COUNT(*) AS n FROM flags WHERE kind = ? AND item = ?').bind(kind, id).first();
+				if (n.n >= FLAGS) await db.prepare(`UPDATE ${table} SET hidden = 1 WHERE id = ?`).bind(id).run();
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/like') {
