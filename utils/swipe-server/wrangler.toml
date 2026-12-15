@@ -6,3 +6,7 @@ compatibility_date = "2026-12-01"
 binding = "DB"
 database_name = "peakslab-swipe"
 database_id = "PASTE-THE-ID-FROM-wrangler-d1-create"
+
+[[r2_buckets]]
+binding = "AUDIO"
+bucket_name = "peakslab-swipe-audio"

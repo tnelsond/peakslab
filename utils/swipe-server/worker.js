@@ -1,15 +1,22 @@
-// PeakSlab Swipe's comments server: a Cloudflare Worker with a D1 (SQLite) database. Everyone using the app
-// sees the same comments and like counts. See README.md to set it up (free tier is plenty).
-//   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, mine}], likes: [{v1, v2, n, mine}],
-//                                           notes: {id: {n, mine}}} (the commentaries' comments' likes)
+// PeakSlab Swipe's comments server: a Cloudflare Worker with a D1 (SQLite) database and an R2 bucket for the
+// recordings. Everyone using the app sees the same comments, likes, recordings and corrections. See README.md
+// to set it up (the free tiers are plenty).
+//   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, mine, tr, audio, dur}], likes: [{v1, v2, n, mine}],
+//                                           notes: {id: {n, mine}} (the commentaries' comments' likes),
+//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine}], edits: [{id, tr, v, text, name, ts, mine}]}
 //   GET  /v1/books -> {gen: 120, ...}: likes by book
-//   POST /v1/comment {b, c, v1, v2, name, text, d}
+//   GET  /v1/audio/KEY: a recording (KEY: "km-ulb/gen/1/1/verse-....webm", filed under its translation)
+//   GET  /v1/recordings?tr=km-ulb, /v1/edits?tr=km-ulb: a translation's, all of them (to take them out)
+//   POST /v1/comment {b, c, v1, v2, name, text, d} (JSON), or with tr and audio (a file): multipart form
+//   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio}: a verse read aloud; one per device a verse a translation (again: replaced)
+//   POST /v1/edit    {b, c, v, tr, text, name, d}: a correction; one per device a verse a translation (again: replaced; empty: taken back)
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
 // d is the app's random id for the device: it keeps one like per device, and counts posts for the limit.
 
 // The pages allowed to use it (the app's address); '*' for any
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
-const LIMIT = {comments: 20, per: 3600e3}; // At most 20 comments an hour from a device (and from an address)
+const LIMIT = {comments: 20, recordings: 120, edits: 200, per: 3600e3}; // At most these an hour from a device (and from an address)
+const MAX_AUDIO = 1 << 20; // 1 MB: 8 minutes at 16 kbps
 const BOOKS = new Set('gen exo lev num deu jos jdg rut 1sa 2sa 1ki 2ki 1ch 2ch ezr neh est job psa pro ecc sol isa jer lam eze dan hos joe amo oba jon mic nah hab zep hag zec mal mat mar luk joh act rom 1co 2co gal eph phi col 1th 2th 1ti 2ti tit phm heb jam 1pe 2pe 1jo 2jo 3jo jud rev'.split(' '));
 
 const cors = req => {
@@ -23,6 +30,27 @@ const int = (x, max = 200) => Number.isInteger(x) && x >= 1 && x <= max;
 const device = d => typeof d === 'string' && /^[\w-]{8,64}$/.test(d) ? d : null;
 // One passage: a known book, a chapter, a range of verses
 const passage = p => BOOKS.has(p.b) && int(p.c) && int(p.v1) && int(p.v2) && p.v1 <= p.v2;
+// A translation: its file's name ("km-ulb")
+const trOk = t => typeof t === 'string' && /^[a-z]{2,4}-[\w-]{1,30}$/.test(t);
+const KEY = /^[a-z]{2,4}-[\w-]{1,30}\/[0-9a-z]{3}\/\d{1,3}\/[\d-]{1,7}\/(verse|comment)-\d+-[0-9a-f]{8}\.(webm|ogg|m4a)$/;
+const EXT = {'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a'};
+// A recording, into the bucket: filed under its translation, book, chapter, verse
+async function store(env, p, kind, now) {
+	const f = p.audio, type = String(f?.type || '').split(';')[0], ext = EXT[type];
+	if (!ext || !f.size || f.size > MAX_AUDIO) return null;
+	const rnd = [...crypto.getRandomValues(new Uint8Array(4))].map(x => x.toString(16).padStart(2, '0')).join('');
+	const key = `${p.tr}/${p.b}/${p.c}/${p.v1}${p.v2 > p.v1 ? '-' + p.v2 : ''}/${kind}-${now}-${rnd}.${ext}`;
+	await env.AUDIO.put(key, f.stream ? f.stream() : f, {httpMetadata: {contentType: f.type}});
+	return key;
+}
+// Too many from this device (or address) this past hour?
+const over = (db, table, d, ip, now, n) => db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE (device = ?1 OR (?2 != '' AND ip = ?2)) AND ts > ?3`).bind(d, ip, now - LIMIT.per).first().then(r => r.n >= n);
+// A POST's fields: JSON, or a multipart form (with a recording); its numbers numbers
+async function fields(req) {
+	const p = (req.headers.get('Content-Type') || '').includes('multipart/form-data') ? Object.fromEntries(await req.formData()) : await req.json();
+	for (const k of ['c', 'v', 'v1', 'v2', 'dur']) if (typeof p[k] === 'string') p[k] = +p[k];
+	return p;
+}
 
 export default {
 	async fetch(req, env) {
@@ -32,16 +60,19 @@ export default {
 			if (req.method === 'GET' && url.pathname === '/v1/chapter') {
 				const b = url.searchParams.get('b'), c = +url.searchParams.get('c'), d = device(url.searchParams.get('d')) || '';
 				if (!BOOKS.has(b) || !int(c)) return bad(req, 'Which chapter?');
-				const [cs, ls, ns] = await db.batch([
-					db.prepare(`SELECT id, v1, v2, name, text, ts,
+				const [cs, ls, ns, rs, es] = await db.batch([
+					db.prepare(`SELECT id, v1, v2, name, text, ts, tr, audio, dur,
 						(SELECT COUNT(*) FROM comment_likes WHERE comment = comments.id) AS likes,
 						EXISTS (SELECT 1 FROM comment_likes WHERE comment = comments.id AND device = ?3) AS mine
 						FROM comments WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts LIMIT 500`).bind(b, c, d),
 					db.prepare(`SELECT v1, v2, COUNT(*) AS n, MAX(device = ?3) AS mine FROM passage_likes WHERE b = ?1 AND c = ?2 GROUP BY v1, v2`).bind(b, c, d),
 					db.prepare(`SELECT note, COUNT(*) AS n, MAX(device = ?3) AS mine FROM note_likes WHERE b = ?1 AND c = ?2 GROUP BY note`).bind(b, c, d),
+					db.prepare(`SELECT id, tr, v1, v2, name, audio, dur, ts, device = ?3 AS mine FROM recordings WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
+					db.prepare(`SELECT id, tr, v, text, name, ts, device = ?3 AS mine FROM edits WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
 				]);
+				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine}));
 				return json(req, {
-					comments: cs.results.map(x => ({...x, id: String(x.id), mine: !!x.mine})),
+					comments: ids(cs.results), recordings: ids(rs.results), edits: ids(es.results),
 					likes: ls.results.map(x => ({...x, mine: !!x.mine})),
 					notes: Object.fromEntries(ns.results.map(x => [x.note, {n: x.n, mine: !!x.mine}])),
 				});
@@ -50,19 +81,63 @@ export default {
 				const r = await db.prepare('SELECT b, COUNT(*) AS n FROM passage_likes GROUP BY b').all();
 				return json(req, Object.fromEntries(r.results.map(x => [x.b, x.n])));
 			}
+			if (req.method === 'GET' && url.pathname.startsWith('/v1/audio/')) { // A recording (a range of it, as players ask)
+				const key = decodeURIComponent(url.pathname.slice(10));
+				if (!KEY.test(key)) return bad(req, 'Which recording?', 404);
+				const o = await env.AUDIO.get(key, {range: req.headers});
+				if (!o) return bad(req, 'No such recording', 404);
+				const h = new Headers(cors(req));
+				o.writeHttpMetadata(h);
+				h.set('ETag', o.httpEtag); h.set('Accept-Ranges', 'bytes'); h.set('Cache-Control', 'public, max-age=31536000, immutable');
+				const r = o.range;
+				if (!req.headers.has('Range') || !r || !o.body) return new Response(o.body, {headers: h});
+				const start = r.suffix != null ? o.size - r.suffix : r.offset ?? 0, len = r.suffix != null ? r.suffix : r.length ?? o.size - start;
+				h.set('Content-Range', `bytes ${start}-${start + len - 1}/${o.size}`);
+				return new Response(o.body, {status: 206, headers: h});
+			}
+			if (req.method === 'GET' && (url.pathname === '/v1/recordings' || url.pathname === '/v1/edits')) { // A translation's, all of them
+				const tr = url.searchParams.get('tr');
+				if (!trOk(tr)) return bad(req, 'Which translation?');
+				const r = url.pathname === '/v1/edits'
+					? await db.prepare('SELECT b, c, v, text, name, ts FROM edits WHERE tr = ? AND hidden = 0 ORDER BY b, c, v, ts DESC').bind(tr).all()
+					: await db.prepare('SELECT b, c, v1, v2, name, audio, dur, ts FROM recordings WHERE tr = ? AND hidden = 0 ORDER BY b, c, v1, ts DESC').bind(tr).all();
+				return json(req, r.results);
+			}
 			if (req.method !== 'POST') return bad(req, 'Not found', 404);
-			const p = await req.json().catch(() => ({})), d = device(p.d), ip = req.headers.get('CF-Connecting-IP') || '';
+			const p = await fields(req).catch(() => ({})), d = device(p.d), ip = req.headers.get('CF-Connecting-IP') || '';
 			if (!d) return bad(req, 'Which device?');
 			const now = Date.now();
 			if (url.pathname === '/v1/comment') {
-				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', text = String(p.text || '').trim();
-				if (!passage(p)) return bad(req, 'Which passage?');
-				if (!text || text.length > 1000) return bad(req, 'A comment is 1 to 1000 characters');
-				const recent = await db.prepare(`SELECT COUNT(*) AS n FROM comments WHERE (device = ?1 OR (?2 != '' AND ip = ?2)) AND ts > ?3`).bind(d, ip, now - LIMIT.per).first();
-				if (recent.n >= LIMIT.comments) return bad(req, 'Too many comments for now: try again later', 429);
-				const r = await db.prepare('INSERT INTO comments (b, c, v1, v2, name, text, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-					.bind(p.b, p.c, p.v1, p.v2, name, text, d, ip, now).run();
+				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', text = String(p.text || '').trim(), voiced = p.audio != null;
+				if (!passage(p) || (voiced && !trOk(p.tr))) return bad(req, 'Which passage?');
+				if ((!text && !voiced) || text.length > 1000) return bad(req, 'A comment is 1 to 1000 characters');
+				if (await over(db, 'comments', d, ip, now, LIMIT.comments)) return bad(req, 'Too many comments for now: try again later', 429);
+				const audio = voiced ? await store(env, p, 'comment', now) : null;
+				if (voiced && !audio) return bad(req, 'A recording is webm, ogg or mp4 audio, at most 1 MB');
+				const r = await db.prepare('INSERT INTO comments (b, c, v1, v2, name, text, tr, audio, dur, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+					.bind(p.b, p.c, p.v1, p.v2, name, text, voiced ? p.tr : null, audio, voiced ? Math.round(+p.dur || 0) : null, d, ip, now).run();
 				return json(req, {ok: true, id: String(r.meta?.last_row_id ?? '')});
+			}
+			if (url.pathname === '/v1/recording') { // A verse read aloud: yours again replaces yours
+				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous';
+				if (!passage(p) || !trOk(p.tr)) return bad(req, 'Which verse?');
+				if (await over(db, 'recordings', d, ip, now, LIMIT.recordings)) return bad(req, 'Too many recordings for now: try again later', 429);
+				const audio = await store(env, p, 'verse', now);
+				if (!audio) return bad(req, 'A recording is webm, ogg or mp4 audio, at most 1 MB');
+				const old = await db.prepare('SELECT id, audio FROM recordings WHERE tr = ? AND b = ? AND c = ? AND v1 = ? AND v2 = ? AND device = ?').bind(p.tr, p.b, p.c, p.v1, p.v2, d).all();
+				for (const o of old.results) { await env.AUDIO.delete(o.audio); await db.prepare('DELETE FROM recordings WHERE id = ?').bind(o.id).run() }
+				const r = await db.prepare('INSERT INTO recordings (tr, b, c, v1, v2, name, audio, dur, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+					.bind(p.tr, p.b, p.c, p.v1, p.v2, name, audio, Math.round(+p.dur || 0), d, ip, now).run();
+				return json(req, {ok: true, id: String(r.meta?.last_row_id ?? ''), audio});
+			}
+			if (url.pathname === '/v1/edit') { // A correction to a verse: yours again replaces yours; empty takes it back
+				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', text = String(p.text || '').trim();
+				if (!BOOKS.has(p.b) || !int(p.c) || !int(p.v) || !trOk(p.tr)) return bad(req, 'Which verse?');
+				if (text.length > 3000) return bad(req, 'A verse is at most 3000 characters');
+				if (await over(db, 'edits', d, ip, now, LIMIT.edits)) return bad(req, 'Too many corrections for now: try again later', 429);
+				await db.prepare('DELETE FROM edits WHERE tr = ? AND b = ? AND c = ? AND v = ? AND device = ?').bind(p.tr, p.b, p.c, p.v, d).run();
+				if (text) await db.prepare('INSERT INTO edits (tr, b, c, v, text, name, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(p.tr, p.b, p.c, p.v, text, name, d, ip, now).run();
+				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/like') {
 				let on;

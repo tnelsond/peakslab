@@ -1,8 +1,10 @@
--- PeakSlab Swipe's comments and likes (Cloudflare D1, which is SQLite)
+-- PeakSlab Swipe's comments, likes, recordings and corrections (Cloudflare D1, which is SQLite; the recordings'
+-- audio is in R2, under its translation: km-ulb/gen/1/1/verse-....webm)
 CREATE TABLE IF NOT EXISTS comments (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	b TEXT NOT NULL, c INTEGER NOT NULL, v1 INTEGER NOT NULL, v2 INTEGER NOT NULL, -- the passage: book (gen ...), chapter, verses
 	name TEXT NOT NULL, text TEXT NOT NULL,
+	tr TEXT, audio TEXT, dur INTEGER, -- a spoken comment: the translation it was made in, its recording (R2's key), seconds
 	device TEXT NOT NULL, -- the app's random id for this phone or browser (not an account: anyone can make a new one)
 	ip TEXT, ts INTEGER NOT NULL,
 	hidden INTEGER NOT NULL DEFAULT 0 -- 1: taken down (UPDATE comments SET hidden = 1 WHERE id = ...)
@@ -22,3 +24,21 @@ CREATE TABLE IF NOT EXISTS note_likes ( -- a commentary's paragraph, liked: "en-
 	PRIMARY KEY (note, device)
 );
 CREATE INDEX IF NOT EXISTS note_likes_chapter ON note_likes (b, c);
+CREATE TABLE IF NOT EXISTS recordings ( -- a verse read aloud, in a translation: one per device
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v1 INTEGER NOT NULL, v2 INTEGER NOT NULL,
+	name TEXT NOT NULL, audio TEXT NOT NULL, dur INTEGER NOT NULL, -- audio: R2's key; dur: seconds
+	device TEXT NOT NULL, ip TEXT, ts INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS recordings_chapter ON recordings (b, c);
+CREATE INDEX IF NOT EXISTS recordings_tr ON recordings (tr, b, c, v1);
+CREATE INDEX IF NOT EXISTS recordings_device ON recordings (device, ts);
+CREATE TABLE IF NOT EXISTS edits ( -- a correction to a verse, in a translation: one per device
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL,
+	text TEXT NOT NULL, name TEXT NOT NULL,
+	device TEXT NOT NULL, ip TEXT, ts INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS edits_chapter ON edits (b, c);
+CREATE INDEX IF NOT EXISTS edits_tr ON edits (tr, b, c, v);
+CREATE INDEX IF NOT EXISTS edits_device ON edits (device, ts);

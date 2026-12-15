@@ -7,7 +7,9 @@
 // to bring you more of. Every book has its own look (themes.js). Read with the PeakSlab engine
 // (/peakworker.js, the same .peak.m77 files as the rest of the site, cached offline by /sw.js). Comments
 // go to the comments server (utils/swipe-server/), or stay on this device when there isn't one; the
-// commentaries' notes are there too, each commentary a comment, its other paragraphs replies.
+// commentaries' notes are there too, each commentary a comment, its other paragraphs replies. A verse can be
+// recorded (read aloud, filed under a translation: Listen plays it) and corrected, and a comment can be
+// spoken: these go to the comments server too, the recordings as Opus at 16 kbps.
 
 // The shared comments server (utils/swipe-server/README.md). Empty: comments and likes stay on this device.
 const COMMENTS_SERVER = '';
@@ -58,7 +60,7 @@ const HEAVY_NOTES = ['english/bible/notes/en-mhc.peak.m77']; // 10 MB: off until
 // ---- What's saved ----
 const S = Object.assign({
 	trs: DEFAULT_TRS, notes: null, layout: 'stack', size: 18, order: 'chrono', name: '', server: '',
-	pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], liked: {}, device: '', helped: false,
+	pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], liked: {}, device: '', helped: false, edits: {},
 }, load(KEY, {}));
 S.device ||= (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
 const persist = () => save(KEY, S);
@@ -146,15 +148,21 @@ class Text {
 				if (!e) return;
 				const f = e.body.split('\t'), raw = f.pop(); // (its title, "Genesis 1:1", then its text)
 				if (!this.names[b] && f.length) this.names[b] = stripTags(f[0]).replace(/\s*\d+\s*:\s*[\d\-–]+\s*$/, '').trim();
-				out.set(vs[i][0], {para: /^\s*¶/.test(stripTags(raw)), html: verseHtml(raw)});
+				const text = plain(raw);
+				out.set(vs[i][0], {para: /^\s*¶/.test(stripTags(raw)), text, html: verseHtml(text)});
 			});
 			return out;
 		})());
 		return this.cache.get(k);
 	}
 }
-// A verse's text: the markup (word tags, Strong's) out, {implied words} in italics
-const verseHtml = raw => esc(stripTags(raw).replace(/¶/g, '').replace(/\s+/g, ' ').trim()).replace(/\{([^}]*)\}/g, '<i>$1</i>');
+// A verse's text: the markup (word tags, Strong's) out; shown, its {implied words} in italics
+const plain = raw => stripTags(raw).replace(/¶/g, '').replace(/\s+/g, ' ').trim();
+const verseHtml = text => esc(text).replace(/\{([^}]*)\}/g, '<i>$1</i>');
+const spoken = text => (text || '').replace(/[{}]/g, '');
+// A verse as you have it: your correction (Edit) in its place, if you made one
+const editKey = (path, b, c, v) => `${noteKey(path)} ${b} ${c}:${v}`;
+const verseIn = (t, ch, b, c, v) => { const e = S.edits[editKey(t.path, b, c, v)], x = ch.get(v); return e == null || !x ? x : {...x, text: e, html: verseHtml(e), edited: true} };
 
 // ---- A commentary: which verses it has notes on, a chapter's notes ----
 class Notes {
@@ -206,6 +214,10 @@ const activeTexts = () => S.trs.map(p => texts.get(p)).filter(Boolean);
 // The text whose verse numbering the cards follow: the first one chosen that has the book
 const primary = b => activeTexts().find(t => t.books.has(b));
 const has = b => !!primary(b);
+// The active translation: the one you listen in (Settings), your first unless you picked another. Recordings and
+// spoken comments are filed under it (under the first that has the book, if it hasn't)
+const activeTr = () => S.trs.includes(S.ttsTr) ? S.ttsTr : S.trs[0];
+const activeText = b => { const t = texts.get(activeTr()); return t?.books.has(b) ? t : primary(b) };
 // A book's name: always in your first translation's language (in the one after it, if the first hasn't that book)
 const bookName = b => { for (const t of activeTexts()) if (t.names[b]) return t.names[b]; return BOOK[b]?.en || b };
 async function notePaths() {
@@ -529,7 +541,8 @@ const local = {
 		const likes = {};
 		for (const l of d.likes.filter(l => l.b === b && l.c === c)) (likes[l.v1 + '-' + l.v2] ||= {v1: l.v1, v2: l.v2, n: 0, mine: true}).n++;
 		const notes = Object.fromEntries((d.nlikes || []).filter(id => id.includes(`:${b}.${c}.`)).map(id => [id, {n: 1, mine: true}]));
-		return {comments: d.comments.filter(x => x.b === b && x.c === c).map(x => ({...x, likes: d.clikes.includes(x.id) ? 1 : 0, mine: d.clikes.includes(x.id)})), likes: Object.values(likes), notes};
+		return {comments: d.comments.filter(x => x.b === b && x.c === c).map(x => ({...x, likes: d.clikes.includes(x.id) ? 1 : 0, mine: d.clikes.includes(x.id)})), likes: Object.values(likes), notes,
+			recordings: (d.recordings || []).filter(x => x.b === b && x.c === c).map(x => ({...x, mine: true})), edits: []};
 	},
 	like({b, c, v1, v2, comment, note}) {
 		const d = this.get();
@@ -539,8 +552,41 @@ const local = {
 		else { const i = d.likes.findIndex(l => l.b === b && l.c === c && l.v1 === v1 && l.v2 === v2); i < 0 ? d.likes.push({b, c, v1, v2}) : d.likes.splice(i, 1) }
 		this.put(d);
 	},
-	comment(x) { const d = this.get(); d.comments.push({...x, id: 'l' + Date.now(), ts: Date.now()}); this.put(d) },
+	// (a recording: into IndexedDB, its key "idb:…")
+	async comment(x) {
+		const id = 'l' + Date.now();
+		if (x.audio) { await blobs.put('idb:' + id, x.audio); x = {...x, audio: 'idb:' + id} }
+		const d = this.get(); d.comments.push({...x, id, ts: Date.now()}); this.put(d);
+	},
+	async recording(x) { // Yours again replaces yours
+		const id = 'l' + Date.now(), same = o => o.tr === x.tr && o.b === x.b && o.c === x.c && o.v1 === x.v1 && o.v2 === x.v2;
+		await blobs.put('idb:' + id, x.audio);
+		const d = this.get();
+		(d.recordings ||= []).filter(same).forEach(o => blobs.del(o.audio).catch(() => {}));
+		d.recordings = d.recordings.filter(o => !same(o)).concat({...x, audio: 'idb:' + id, id, ts: Date.now()});
+		this.put(d);
+	},
+	edit() { /* (yours are kept in S.edits) */ },
 };
+// Recordings kept on this device: IndexedDB (too big for localStorage)
+const blobs = (() => {
+	let db;
+	const store = async mode => (await (db ||= new Promise((res, rej) => {
+		const r = indexedDB.open('swipe-audio', 1);
+		r.onupgradeneeded = () => r.result.createObjectStore('a');
+		r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+	}))).transaction('a', mode).objectStore('a');
+	const req = q => new Promise((res, rej) => { q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error) });
+	return {put: async (k, v) => req((await store('readwrite')).put(v, k)), get: async k => req((await store('readonly')).get(k)), del: async k => req((await store('readwrite')).delete(k))};
+})();
+// A recording's address: the comments server's, or this device's
+const objectUrls = new Map();
+async function audioSrc(key) {
+	if (key.startsWith('blob:')) return key;
+	if (!key.startsWith('idb:')) return `${server()}/v1/audio/${key.split('/').map(encodeURIComponent).join('/')}`;
+	if (!objectUrls.has(key)) { const b = await blobs.get(key); if (!b) throw new Error('it isn’t on this device'); objectUrls.set(key, URL.createObjectURL(b)) }
+	return objectUrls.get(key);
+}
 const social = {
 	cache: new Map(),
 	shared: () => !!server(),
@@ -556,9 +602,12 @@ const social = {
 		})());
 		return this.cache.get(k);
 	},
+	// like, comment, recording, edit; with a recording (audio: a Blob), as a form
 	async post(path, body) {
-		if (!server()) { path === 'like' ? local.like(body) : local.comment(body); return true }
-		const r = await fetch(`${server()}/v1/${path}`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({...body, d: S.device})});
+		if (!server()) { await local[path](body); return true }
+		const x = {...body, d: S.device}, f = new FormData();
+		if (x.audio instanceof Blob) for (const k in x) f.append(k, x[k]);
+		const r = await fetch(`${server()}/v1/${path}`, {method: 'POST', ...(x.audio instanceof Blob ? {body: f} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(x)})});
 		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
 		return true;
 	},
@@ -575,9 +624,63 @@ const social = {
 		const over = x => x.v1 <= card.v2 && x.v2 >= card.v1;
 		const likes = d.likes.filter(over);
 		return {likes: likes.reduce((n, l) => n + l.n, 0), liked: likes.some(l => l.mine && l.v1 === card.v1 && l.v2 === card.v2),
-			comments: d.comments.filter(over).sort((x, y) => x.ts - y.ts), notes: d.notes || {}, offline: d.offline};
+			comments: d.comments.filter(over).sort((x, y) => x.ts - y.ts), notes: d.notes || {}, offline: d.offline,
+			recordings: (d.recordings || []).filter(over), edits: (d.edits || []).filter(e => e.v >= card.v1 && e.v <= card.v2 && !e.mine)};
 	},
 };
+// A passage's recordings in a translation: yours first, then the newest
+async function recordingsOf(card, path) {
+	const d = await social.chapter(card.b, card.c), tr = noteKey(path);
+	return (d.recordings || []).filter(r => r.tr === tr && r.v1 === card.v1 && r.v2 === card.v2).sort((x, y) => y.mine - x.mine || y.ts - x.ts);
+}
+
+// ---- Recording: the microphone, as Opus at 16 kbps, mono (about 2 KB a second; Safari: AAC) ----
+const MIC_TYPE = typeof MediaRecorder === 'undefined' ? null : ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(t => MediaRecorder.isTypeSupported(t)) ?? '';
+// Recording: {stop() and done: its {blob, dur}}; it stops by itself after max seconds
+async function record(onTick, max = 300) {
+	if (MIC_TYPE == null || !navigator.mediaDevices?.getUserMedia) throw new Error('this browser can’t record');
+	speech.stop(); player.stop();
+	const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+	const mr = new MediaRecorder(stream, {...(MIC_TYPE && {mimeType: MIC_TYPE}), audioBitsPerSecond: 16000}), parts = [], t0 = Date.now();
+	const tick = setInterval(() => { const s = (Date.now() - t0) / 1000; onTick?.(s); if (s >= max) stop() }, 250);
+	const stop = () => { if (mr.state !== 'inactive') mr.stop() };
+	mr.ondataavailable = e => { if (e.data.size) parts.push(e.data) };
+	const done = new Promise(res => mr.onstop = () => {
+		clearInterval(tick); stream.getTracks().forEach(t => t.stop());
+		res({blob: new Blob(parts, {type: (mr.mimeType || MIC_TYPE || 'audio/webm').split(';')[0]}), dur: (Date.now() - t0) / 1000});
+	});
+	mr.start(1000);
+	return {stop: () => { stop(); return done }, done};
+}
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+// One recording playing at a time; its button (a .aud) shows it
+const player = (() => {
+	const a = new Audio();
+	let btn = null;
+	const off = () => { btn?.classList.remove('on'); btn = null; a.pause() };
+	a.onended = off;
+	return {
+		async toggle(bt, key) {
+			const was = btn;
+			off();
+			if (was === bt) return;
+			speech.stop();
+			btn = bt; bt.classList.add('on');
+			try { a.src = await audioSrc(key); if (btn === bt) await a.play() } catch (e) { if (btn === bt) { off(); toast('Couldn’t play it: ' + e.message) } }
+		},
+		stop: off,
+	};
+})();
+const audBtn = (key, dur) => `<button class="aud" data-a="${esc(key)}"><span class="pl">${ICON.tri}</span><span class="ps">${ICON.pause}</span>${mmss(dur || 0)}</button>`;
+const bindAud = el => el.querySelectorAll('.aud').forEach(b => b.onclick = () => player.toggle(b, b.dataset.a));
+// Your name, asked once (on comments, recordings, corrections)
+function askName() {
+	if (S.name) return true;
+	const n = prompt('Your name, as others will see it:', '');
+	if (n == null) return false;
+	S.name = n.trim().slice(0, 40) || 'Anonymous'; persist();
+	return true;
+}
 
 // ---- On the screen ----
 const deck = $('#deck');
@@ -591,15 +694,19 @@ const ICON = {
 	share: '<svg viewBox="0 0 24 24"><path d="M21 4L10 14M21 4l-7 17-4-7-7-4z"/></svg>',
 	play: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
 	pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+	mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+	pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>',
+	tri: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg>',
+	stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
 };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // A verse's block: each translation's line
-function verseBlock(ts, chs, v, cols, para) {
+function verseBlock(ts, chs, b, c, v, cols, para) {
 	const multi = ts.length > 1;
 	const lines = ts.map((t, i) => {
-		const x = chs[i].get(v);
-		return `<span class="tr t${i}">${i || cols ? '' : `<span class="vn">${v}</span>`}${multi ? `<span class="tl">${esc(label(t.path))}</span>` : ''}${x ? x.html : '<span class="missing">—</span>'}</span>`;
+		const x = verseIn(t, chs[i], b, c, v);
+		return `<span class="tr t${i}${x?.edited ? ' edited' : ''}">${i || cols ? '' : `<span class="vn">${v}</span>`}${multi ? `<span class="tl">${esc(label(t.path))}</span>` : ''}${x ? x.html : '<span class="missing">—</span>'}</span>`;
 	});
 	const a = `data-v="${v}"${para ? ' data-para="1"' : ''}`;
 	return cols ? `<div class="verse" ${a} style="--n:${ts.length}"><div class="vn-row"><span class="vn">${v}</span></div>${lines.join('')}</div>` : `<p class="verse" ${a}>${lines.join('')}</p>`;
@@ -611,7 +718,7 @@ async function verseBlocks(b, c, from, to) {
 	const cols = ts.length > 1 && S.layout === 'cols' && innerWidth >= 560, pv = await primary(b).chapter(b, c);
 	let vs = versesOf(b, c).filter(v => v >= from && v <= to);
 	vs = to === Infinity ? vs.slice(0, 40) : vs.slice(-40);
-	return {cols, html: vs.map(v => verseBlock(ts, chs, v, cols, pv.get(v)?.para)).join('')};
+	return {cols, html: vs.map(v => verseBlock(ts, chs, b, c, v, cols, pv.get(v)?.para)).join('')};
 }
 async function passageEl(card) {
 	const {b, c} = card;
@@ -632,7 +739,9 @@ async function passageEl(card) {
 		</div>
 		<div class="rail">
 			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself)">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
+			<button class="rec" title="Record it (read it aloud)">${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span></button>
+			<button class="edt" title="Correct it">${ICON.pencil}<span>Edit</span></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
 		<div class="stamp yes">${card.review ? 'Later ♥' : 'Saved ♥'}</div><div class="stamp no">${card.review ? 'Forget' : 'Other book'}</div>`;
@@ -640,6 +749,8 @@ async function passageEl(card) {
 	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
 	el.querySelector('.shr').onclick = () => share(card);
+	el.querySelector('.rec').onclick = () => openRecord(card);
+	el.querySelector('.edt').onclick = () => openEdit(card);
 	el.querySelector('.tts').onclick = () => speech.toggle();
 	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
 	return el;
@@ -685,7 +796,10 @@ async function fillCounts(el, card) {
 	const [s, ns] = await Promise.all([social.of(card), notesFor(card)]);
 	if (!el.isConnected) return;
 	const mine = !!S.liked[likeKey(card)] || s.liked;
+	const nr = s.recordings.length, ne = s.edits.length;
 	el.querySelector('.cmt .n').textContent = s.comments.length + ns.length;
+	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
+	el.querySelector('.edt span').textContent = ne ? `${ne} edit${ne === 1 ? '' : 's'}` : 'Edit';
 	el.querySelector('.meta').innerHTML = `<b class="${mine ? 'saved' : ''}">♥ ${s.likes}</b> · ${s.comments.length} comment${s.comments.length === 1 ? '' : 's'} · ${ns.length} commentar${ns.length === 1 ? 'y' : 'ies'}${mine ? ' · <b class="saved">Saved</b>' : ''}`;
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
@@ -842,24 +956,32 @@ function burst() {
 // (km-ulb: Khmer). Long verses in sentences (some speech stops after a while otherwise). The screen
 // stays on while it reads.
 const speech = (() => {
-	const syn = window.speechSynthesis;
+	const syn = window.speechSynthesis, rec = new Audio();
 	let on = false, card = null, lock = null, voices = [];
 	const loadVoices = () => { voices = syn?.getVoices() || [] };
 	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
-	const tr = () => S.trs.includes(S.ttsTr) ? S.ttsTr : S.trs[0];
 	const lang = p => p.split('/').pop().split('-')[0];
 	const voice = l => voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith(l + '-') && v.localService) || voices.find(v => v.lang.toLowerCase().replace('_', '-').split('-')[0] === l);
 	function button() {
 		const b = deck.querySelector('.card:last-child .tts');
 		if (b) { b.classList.toggle('on', on); b.innerHTML = (on ? ICON.pause : ICON.play) + `<span>${on ? 'Pause' : 'Listen'}</span>` }
 	}
+	// Someone's recording of it (in this translation), if there is one; else the phone's speech
 	async function say(c) {
 		card = c;
-		syn.cancel();
+		syn?.cancel(); rec.pause();
 		if (!on || c?.kind !== 'passage') return;
-		const t = texts.get(tr()) || primary(c.b), ch = await t.chapter(c.b, c.c);
-		const text = versesOf(c.b, c.c).filter(v => v >= c.v1 && v <= c.v2).map(v => stripTags(ch.get(v)?.html || '')).join(' ').replace(/\s+/g, ' ').trim();
+		const t = activeText(c.b), ch = await t.chapter(c.b, c.c);
+		const r = (await recordingsOf(c, t.path).catch(() => []))[0];
 		if (card !== c || !on) return;
+		const next = () => { if (on && card === c && current === c) setTimeout(() => { if (on && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350) };
+		if (r) {
+			rec.onended = next;
+			try { rec.src = await audioSrc(r.audio); if (card === c && on) await rec.play() } catch (e) { toast('Couldn’t play the recording: ' + e.message); stop() }
+			return;
+		}
+		if (!syn) { toast('This browser can’t read aloud'); return stop() }
+		const text = spoken(versesOf(c.b, c.c).filter(v => v >= c.v1 && v <= c.v2).map(v => verseIn(t, ch, c.b, c.c, v)?.text || '').join(' '));
 		const l = lang(t.path), v = voice(l);
 		if (!v && voices.length) toast(`This phone has no voice for ${label(t.path)}: trying anyway`);
 		const parts = text.match(/[^.!?។៕;:]+[.!?។៕;:]*\s*/g) || [text || ' '];
@@ -867,17 +989,17 @@ const speech = (() => {
 			const u = new SpeechSynthesisUtterance(p);
 			u.lang = v?.lang || l; if (v) u.voice = v;
 			u.rate = S.ttsRate || 1;
-			if (i === parts.length - 1) u.onend = () => { if (on && card === c && current === c) setTimeout(() => { if (on && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350) };
+			if (i === parts.length - 1) u.onend = next;
 			u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') { toast("Couldn't read it aloud: " + e.error); stop() } };
 			syn.speak(u);
 		});
 	}
-	function stop() { on = false; syn?.cancel(); lock?.release?.().catch(() => {}); lock = null; button() }
+	function stop() { if (!on) return; on = false; syn?.cancel(); rec.pause(); lock?.release?.().catch(() => {}); lock = null; button() }
 	return {
 		get on() { return on },
 		async toggle() {
-			if (!syn) return toast("This browser can't read aloud");
 			if (on) return stop();
+			player.stop();
 			on = true; button();
 			try { lock = await navigator.wakeLock?.request('screen') } catch (e) { /* not here */ }
 			say(current);
@@ -913,9 +1035,19 @@ async function openComments(card) {
 	if (card?.kind !== 'passage') return;
 	learn(card, 'comments');
 	const name = `${esc(bookName(card.b))} ${refText(card.b, card.c, card.v1, card.v2)}`;
-	const foot = `<div class="compose"><textarea maxlength="1000" placeholder="Add a comment${S.name ? ` as ${esc(S.name)}` : ''}…" rows="1"></textarea><button>Post</button></div>`;
-	const s = sheet(`Comments · ${name}`, '<div class="empty">Loading…</div>', {foot});
-	const body = s.querySelector('.sheet-body'), ta = s.querySelector('textarea'), btn = s.querySelector('.compose button');
+	const hint = `Add a comment${S.name ? ` as ${esc(S.name)}` : ''}…`;
+	const foot = `<div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="1000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
+	let take = null, cancel = null;
+	const s = sheet(`Comments · ${name}`, '<div class="empty">Loading…</div>', {foot, onclose: () => cancel?.()});
+	const body = s.querySelector('.sheet-body'), ta = s.querySelector('textarea'), btn = s.querySelector('.post'), tk = s.querySelector('.take');
+	// A spoken comment: the take, to hear or drop, posted with the words (if any)
+	const setTake = t => {
+		take = t; ta.placeholder = t ? 'Add words too, or just post it' : hint;
+		tk.innerHTML = t ? `${audBtn(t.url, t.dur)}<button class="drop" title="Drop it">×</button>` : '';
+		bindAud(tk);
+		tk.querySelector('.drop')?.addEventListener('click', () => setTake(null));
+	};
+	cancel = recButton(s.querySelector('.mic'), t => { ta.placeholder = `Recording ${t}… tap ■ to stop` }, setTake);
 	const draw = async (fresh, reopen) => {
 		if (fresh) await social.chapter(card.b, card.c, true);
 		const [x, ns] = await Promise.all([social.of(card), notesFor(card)]);
@@ -923,7 +1055,7 @@ async function openComments(card) {
 			: x.offline ? "<div class=\"banner\">Can't reach the comments server right now.</div>" : '';
 		const people = x.comments.map(m => `
 			<div class="comment"><div class="av" style="background:hsl(${hue(m.name)} 55% 48%)">${esc((m.name || '?')[0].toUpperCase())}</div>
-			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}</small></div><div class="c-text plain">${esc(m.text)}</div></div>
+			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}${m.tr ? `<span class="tl-tag">${esc(m.tr.toUpperCase())}</span>` : ''}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}</div>
 			<button class="c-like${m.mine ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>`).join('');
 		const books = ns.map((n, i) => {
 			const ps = paragraphs(n.notes), av = `<div class="av book" style="background:hsl(${hue(n.name)} 45% 40%)">${esc(n.name.replace(/[^\p{L}]/gu, '')[0] || '?')}</div>`;
@@ -940,6 +1072,7 @@ async function openComments(card) {
 			b.textContent = r.hidden ? b.dataset.label : 'Hide replies';
 		});
 		body.querySelectorAll('.replies-btn').forEach(b => b.dataset.label = b.textContent);
+		bindAud(body);
 		body.querySelectorAll('.c-like[data-on]').forEach(bt => bt.classList.add('on'));
 		body.querySelectorAll('.c-like').forEach(bt => bt.onclick = async () => {
 			const keep = [...body.querySelectorAll('.replies:not([hidden])')].map(r => r.dataset.i), top = body.scrollTop;
@@ -960,16 +1093,12 @@ async function openComments(card) {
 	ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px' };
 	btn.onclick = async () => {
 		const text = ta.value.trim();
-		if (!text) return;
-		if (!S.name) {
-			const n = prompt('Your name, as others will see it:', '');
-			if (n == null) return;
-			S.name = n.trim().slice(0, 40) || 'Anonymous'; persist();
-		}
+		if ((!text && !take) || !askName()) return;
 		btn.disabled = true;
 		try {
-			await social.post('comment', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, name: S.name, text});
-			ta.value = ''; ta.style.height = '';
+			await social.post('comment', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, name: S.name, text,
+				...(take && {audio: take.blob, dur: Math.round(take.dur), tr: noteKey(activeText(card.b).path)})});
+			ta.value = ''; ta.style.height = ''; setTake(null);
 			await draw(true);
 			body.scrollTop = 0;
 			if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
@@ -977,10 +1106,112 @@ async function openComments(card) {
 		btn.disabled = false;
 	};
 }
+// A record button: tap to record, tap again to stop; then onTake(the take: {blob, dur, url}), or null if it
+// was too short. Returns how to stop it (the sheet closed).
+function recButton(bt, status, onTake) {
+	let r = null;
+	bt.onclick = async () => {
+		if (r) return r.stop();
+		try { r = await record(s => status(mmss(s))) } catch (e) { return toast('Can’t record: ' + e.message) }
+		bt.classList.add('on'); bt.innerHTML = ICON.stop; status('0:00');
+		const take = await r.done;
+		r = null; bt.classList.remove('on'); bt.innerHTML = ICON.mic;
+		if (take.dur < .6 || !take.blob.size) return onTake(null);
+		take.url = URL.createObjectURL(take.blob);
+		onTake(take);
+	};
+	return () => r?.stop();
+}
+
+// ---- Recording a verse: read aloud, filed under a translation (the active one, unless you pick another).
+// Listen plays it (yours, else the newest) in place of the phone's speech. Yours again replaces yours. ----
+async function openRecord(card) {
+	if (card?.kind !== 'passage') return;
+	speech.stop();
+	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b));
+	let tr = activeText(b).path, take = null;
+	const s = sheet(`Record · ${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {
+		foot: '<div class="recbar"><button class="mic-btn" title="Record">' + ICON.mic + '</button><span class="rec-t">Tap to record, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>',
+		onclose: () => cancel(),
+	});
+	const body = s.querySelector('.sheet-body'), st = s.querySelector('.rec-t'), tk = s.querySelector('.take'), save = s.querySelector('.post');
+	const draw = async fresh => {
+		if (fresh) await social.chapter(b, c, true);
+		const t = texts.get(tr), ch = await t.chapter(b, c), rs = await recordingsOf(card, tr).catch(() => []);
+		body.innerHTML = `${ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${x.path}">${esc(label(x.path))}</button>`).join('')}</div>` : ''}
+			<div class="read-me">${versesOf(b, c).filter(v => v >= card.v1 && v <= card.v2).map(v => verseIn(t, ch, b, c, v)?.html || '').join(' ')}</div>
+			<p class="legend">Filed under ${esc(label(tr))}. Listen plays it in place of the phone’s voice. ${social.shared() ? 'Everyone hears it.' : 'Only on this device until the app has a comments server.'}</p>
+			<div class="sec">Recordings · ${rs.length}</div>
+			${rs.map(r => `<div class="comment"><div class="av" style="background:hsl(${hue(r.name)} 55% 48%)">${esc((r.name || '?')[0].toUpperCase())}</div>
+				<div class="c-main"><div class="c-name">${esc(r.name || 'Anonymous')}<small>${r.mine ? 'you · ' : ''}${ago(r.ts)}</small></div>${audBtn(r.audio, r.dur)}</div></div>`).join('') || '<div class="empty">Nobody has recorded it yet.</div>'}`;
+		body.querySelectorAll('.trp').forEach(x => x.onclick = () => { tr = x.dataset.p; draw() });
+		bindAud(body);
+	};
+	const setTake = t => {
+		take = t; save.hidden = !t;
+		st.textContent = t ? '' : 'Tap to record, then read it aloud';
+		tk.innerHTML = t ? audBtn(t.url, t.dur) : '';
+		bindAud(tk);
+	};
+	const cancel = recButton(s.querySelector('.mic-btn'), t => { st.textContent = `Recording ${t}… tap ■ to stop`; tk.innerHTML = ''; save.hidden = true }, setTake);
+	save.onclick = async () => {
+		if (!take || !askName()) return;
+		save.disabled = true;
+		try {
+			await social.post('recording', {b, c, v1: card.v1, v2: card.v2, tr: noteKey(tr), name: S.name, dur: Math.round(take.dur), audio: take.blob});
+			setTake(null); st.textContent = 'Saved. Record again to replace yours.';
+			await draw(true);
+			if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
+		} catch (e) { toast('Couldn’t save it: ' + e.message) }
+		save.disabled = false;
+	};
+	draw();
+}
+
+// ---- Corrections: a verse as it should read, in each translation. Yours shows here in its place (marked ✎);
+// with a comments server it goes there too, with everyone's, for the translators (/v1/edits?tr=…) ----
+async function openEdit(card) {
+	if (card?.kind !== 'passage') return;
+	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b)), vs = versesOf(b, c).filter(v => v >= card.v1 && v <= card.v2);
+	const s = sheet(`Edit · ${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {foot: '<div class="compose"><span class="legend">{Braces}: words the translators added</span><button class="post">Save</button></div>'});
+	const body = s.querySelector('.sheet-body');
+	const [chs, d] = await Promise.all([Promise.all(ts.map(t => t.chapter(b, c))), social.chapter(b, c, true)]);
+	body.innerHTML = ts.map((t, i) => vs.map(v => {
+		const o = chs[i].get(v), mine = S.edits[editKey(t.path, b, c, v)], tr = noteKey(t.path);
+		const others = (d.edits || []).filter(e => e.tr === tr && e.v === v && !e.mine);
+		return `<div class="edit" data-p="${esc(t.path)}" data-v="${v}"><div class="sec">${esc(label(t.path))}${vs.length > 1 ? ` · ${v}` : ''}${mine != null ? ' · ✎ yours' : ''}</div>
+			<textarea rows="3" data-orig="${esc(o?.text || '')}">${esc(mine ?? o?.text ?? '')}</textarea>
+			${mine != null ? `<div class="orig">Was: ${o?.html || ''} <button class="undo">Put it back</button></div>` : ''}
+			${others.map(e => `<div class="comment"><div class="av" style="background:hsl(${hue(e.name)} 55% 48%)">${esc((e.name || '?')[0].toUpperCase())}</div>
+				<div class="c-main"><div class="c-name">${esc(e.name || 'Anonymous')}<small>${ago(e.ts)}</small></div><div class="c-text plain">${esc(e.text)}</div><button class="use" data-t="${esc(e.text)}">Use this</button></div></div>`).join('')}
+		</div>`;
+	}).join('')).join('');
+	body.querySelectorAll('.edit').forEach(x => {
+		const ta = x.querySelector('textarea');
+		x.querySelector('.undo')?.addEventListener('click', () => { ta.value = ta.dataset.orig });
+		x.querySelectorAll('.use').forEach(u => u.onclick = () => { ta.value = u.dataset.t });
+	});
+	s.querySelector('.post').onclick = async () => {
+		const changed = [...body.querySelectorAll('.edit')].map(x => {
+			const ta = x.querySelector('textarea'), k = editKey(x.dataset.p, b, c, +x.dataset.v), text = ta.value.replace(/\s+/g, ' ').trim();
+			const next = text && text !== ta.dataset.orig ? text : null;
+			return next === (S.edits[k] ?? null) ? null : {k, next, path: x.dataset.p, v: +x.dataset.v};
+		}).filter(Boolean);
+		if (!changed.length) return s.close();
+		if (!askName()) return;
+		for (const x of changed) x.next == null ? delete S.edits[x.k] : S.edits[x.k] = x.next;
+		persist(); s.close();
+		if (current === card) show(card, 'in-book');
+		try {
+			for (const x of changed) await social.post('edit', {b, c, v: x.v, tr: noteKey(x.path), text: x.next || '', name: S.name});
+			toast(social.shared() ? 'Saved, and sent for the translators' : 'Saved on this device');
+		} catch (e) { toast('Saved here; couldn’t send it: ' + e.message) }
+	};
+}
 async function share(card) {
 	learn(card, 'share');
-	const vs = await primary(card.b).chapter(card.b, card.c);
-	const text = `${bookName(card.b)} ${refText(card.b, card.c, card.v1, card.v2)}\n` + versesOf(card.b, card.c).filter(v => v >= card.v1 && v <= card.v2).map(v => stripTags(vs.get(v)?.html || '')).join(' ');
+	const t = primary(card.b), vs = await t.chapter(card.b, card.c);
+	const text = `${bookName(card.b)} ${refText(card.b, card.c, card.v1, card.v2)}\n` + spoken(versesOf(card.b, card.c).filter(v => v >= card.v1 && v <= card.v2).map(v => verseIn(t, vs, card.b, card.c, v)?.text || '').join(' '));
 	try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toast('Copied') } } catch (e) { /* cancelled */ }
 }
 // A book finished: "It's a match!"
@@ -1074,7 +1305,8 @@ function help() {
 	h.innerHTML = `<div><h2>The Bible, a verse at a time</h2><div class="g">
 		<b>↑</b><span>Swipe up: the next verse</span><b>↓</b><span>Swipe down: the verse before</span>
 		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span>
-		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span></div>
+		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span>
+		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span></div>
 		<p class="hint">Your journey is every book in about the order it happened. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist() };
 	document.body.append(h);
@@ -1083,7 +1315,7 @@ function sheet(title, html, opts = {}) {
 	const bg = document.createElement('div');
 	bg.className = 'sheet-bg';
 	bg.innerHTML = `<div class="sheet"><div class="grip"></div><div class="sheet-head"><h3>${title}</h3><button class="icon-btn x" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${opts.tabs || ''}<div class="sheet-body">${html}</div>${opts.foot || ''}</div>`;
-	const close = () => { bg.remove(); document.removeEventListener('keydown', key) };
+	const close = () => { bg.remove(); document.removeEventListener('keydown', key); player.stop(); opts.onclose?.() };
 	const key = e => { if (e.key === 'Escape') close() };
 	bg.onclick = e => { if (e.target === bg) close() };
 	bg.querySelector('.x').onclick = close;
