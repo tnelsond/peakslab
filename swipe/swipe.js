@@ -173,13 +173,15 @@ function parseVerse(raw) {
 	}
 	return {text, strongs};
 }
-// A verse's words (each a word the browser's dictionary finds, cut further at cut's places): [{s, w (a word's number), at}]
+// A verse's words (each a word the browser's dictionary finds, or the text marks; cut further at cut's places): [{s, w (a word's number), at}]
 const segmenters = {};
 function wordsOf(text, lang = 'en', cut = []) {
 	const seg = segmenters[lang] ||= (() => { try { return new Intl.Segmenter(lang, {granularity: 'word'}) } catch (e) { return new Intl.Segmenter('en', {granularity: 'word'}) } })();
-	const out = [];
+	const out = [], marked = text.includes('\u200b'); // (a text that marks its words, a zero width space between them: its words, not the dictionary's)
 	for (const x of seg.segment(text)) {
 		if (!x.isWordLike) { out.push({s: x.segment, at: x.index}); continue }
+		const last = out.at(-1);
+		if (marked && last?.word && last.at + last.s.length === x.index) { out.pop(); x.segment = last.s + x.segment; x.index = last.at }
 		const end = x.index + x.segment.length, at = [x.index, ...cut.filter(o => o > x.index && o < end), end];
 		for (let i = 0; i + 1 < at.length; i++) out.push({s: text.slice(at[i], at[i + 1]), at: at[i], word: true});
 	}
