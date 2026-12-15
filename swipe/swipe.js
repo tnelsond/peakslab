@@ -149,7 +149,7 @@ class Text {
 				const f = e.body.split('\t'), raw = f.pop(); // (its title, "Genesis 1:1", then its text)
 				if (!this.names[b] && f.length) this.names[b] = stripTags(f[0]).replace(/\s*\d+\s*:\s*[\d\-–]+\s*$/, '').trim();
 				const text = plain(raw);
-				out.set(vs[i][0], {para: /^\s*¶/.test(stripTags(raw)), text, html: verseHtml(text, langOf(this.path))});
+				out.set(vs[i][0], {para: /^\s*¶/.test(stripTags(raw)), text, raw, html: verseHtml(text, langOf(this.path))});
 			});
 			return out;
 		})());
@@ -273,14 +273,14 @@ const refText = (b, c, v1, v2) => `${c}:${v1}${v2 > v1 ? '–' + v2 : ''}`;
 const expand = s => (s || '').split(',').filter(Boolean).flatMap(r => { const [a, z = a] = r.split('-').map(Number); return Array.from({length: z - a + 1}, (_, i) => a + i) });
 const ranges = vs => { const o = []; for (const v of [...vs].sort((a, b) => a - b)) { const l = o.at(-1); if (l && v === l[1] + 1) l[1] = v; else o.push([v, v]) } return o.map(([a, z]) => a === z ? `${a}` : `${a}-${z}`).join(',') };
 // Read: the verses marked; counted (count), each time again too (S.again), and how many a day (S.days)
-function markRead(b, c, v1, v2, count = true) {
-	const book = S.read[b] ||= {};
+function markRead(b, c, v1, v2, count = true, st = S) {
+	const book = st.read[b] ||= {};
 	const set = new Set(expand(book[c]));
 	for (const v of versesOf(b, c)) if (v >= v1 && v <= v2) {
 		if (count) {
 			const k = `${b} ${c}:${v}`, d = today();
-			if (set.has(v)) S.again[k] = (S.again[k] || 0) + 1;
-			S.days[d] = (S.days[d] || 0) + 1;
+			if (set.has(v)) st.again[k] = (st.again[k] || 0) + 1;
+			st.days[d] = (st.days[d] || 0) + 1;
 		}
 		set.add(v);
 	}
@@ -288,12 +288,26 @@ function markRead(b, c, v1, v2, count = true) {
 	if (count) sendProgress.soon();
 }
 const today = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago); return d.toLocaleDateString('en-CA') }; // (YYYY-MM-DD, here)
+// ---- Two tracks, each its own place in every book, likes, swipes and progress: reading, and tagging (a
+// verse done there when you've linked its words to the Hebrew or Greek). The one in use is in S itself;
+// the other waits in S.tracks. ----
+const TRACK = ['pos', 'read', 'mode', 'detour', 'streak', 'bored', 'interest', 'taste', 'recent', 'readAt', 'patience', 'again', 'days', 'liked'];
+function useTrack(t) {
+	const was = S.track || 'read';
+	if (was === t) return;
+	S.tracks ||= {};
+	S.tracks[was] = Object.fromEntries(TRACK.map(k => [k, S[k]]));
+	Object.assign(S, {pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], readAt: null, patience: undefined, again: {}, days: {}, liked: {}}, S.tracks[t]);
+	delete S.tracks[t];
+	S.track = t;
+}
+const trackOf = t => (S.track || 'read') === t ? S : S.tracks?.[t] || {read: {}, again: {}, days: {}, liked: {}};
 // How many times you've read it (0: not yet)
 const timesRead = (b, c, v) => new Set(expand(S.read[b]?.[c])).has(v) ? 1 + (S.again[`${b} ${c}:${v}`] || 0) : 0;
-const readCount = b => Object.entries(S.read[b] || {}).reduce((n, [c, r]) => n + expand(r).filter(v => versesOf(b, +c).includes(v)).length, 0);
-const isDone = b => { const t = totalVerses(b); return t > 0 && readCount(b) >= t };
+const readCount = (b, st = S) => Object.entries(st.read?.[b] || {}).reduce((n, [c, r]) => n + expand(r).filter(v => versesOf(b, +c).includes(v)).length, 0);
+const isDone = (b, st = S) => { const t = totalVerses(b); return t > 0 && readCount(b, st) >= t };
 const pct = b => { const t = totalVerses(b); return t ? Math.floor(readCount(b) * 100 / t) : 0 };
-const bibleTotal = () => { let r = 0, t = 0; for (const b of order()) if (has(b)) { r += readCount(b); t += totalVerses(b) } return t ? r * 100 / t : 0 };
+const bibleTotal = (st = S) => { let r = 0, t = 0; for (const b of order()) if (has(b)) { r += readCount(b, st); t += totalVerses(b) } return t ? r * 100 / t : 0 };
 const firstUnread = b => { for (const c of chaptersOf(b)) { const read = new Set(expand(S.read[b]?.[c])); const v = versesOf(b, c).find(v => !read.has(v)); if (v) return [c, v] } return null };
 // Where you were in b: after the last passage you read there (else its first unread verse)
 const posOf = b => S.pos[b] || firstUnread(b) || [chaptersOf(b)[0] || 1, 1];
@@ -474,12 +488,13 @@ async function nextCard(card, how) {
 	}
 	if (S.view === 'edits') {
 		if (card.kind === 'edit' && how !== 'up') social.post('review', {edit: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
+		if (card.kind === 'tagrev' && how !== 'up' && !card.dirty) social.post('tagreview', {tag: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
 		return editCard((card.ri ?? -1) + 1);
 	}
 	if (S.view === 'record') return recordCard((card.ri ?? -1) + 1);
 	if (card.ad) {
 		if (how !== 'away') {
-			markRead(card.b, card.c, card.v1, card.v2);
+			if (S.track !== 'tag') markRead(card.b, card.c, card.v1, card.v2);
 			const nx = after(card.b, card.c, card.v2);
 			if (nx && nx[0] === card.c && nx[1] <= card.adEnd) return passageCard(card.b, card.reason, nx, {ad: true, adEnd: card.adEnd, adStart: card.adStart});
 		}
@@ -507,7 +522,7 @@ async function nextCard(card, how) {
 async function readOn(card) {
 	S.bored = 0;
 	const {b} = card, wasJourney = b === journeyBook();
-	markRead(b, card.c, card.v1, card.v2);
+	if (S.track !== 'tag') markRead(b, card.c, card.v1, card.v2);
 	const nx = after(b, card.c, card.v2);
 	if (nx) S.pos[b] = nx; else delete S.pos[b];
 	if (!nx) { // The book's end: all read, a celebration, then the book you're most into; else on in the plan
@@ -561,7 +576,7 @@ async function loadRecorded() {
 const recorded = (b, c, v) => { const x = `${b} ${c}:${v}`; if (rec.mine.has(x)) return; rec.any.add(x); rec.mine.add(x); rec.ch.set(`${b} ${c}`, (rec.ch.get(`${b} ${c}`) || 0) + 1) };
 // What progress counts: in Record, the verses you've recorded (of its translation's books); else what you've read
 const tally = () => S.view === 'record' && rec.tr ? {word: 'recorded', books: CANON.filter(b => texts.get(rec.tr)?.books.has(b)), count: b => chaptersOf(b).reduce((n, c) => n + (rec.ch.get(`${b} ${c}`) || 0), 0), chap: (b, c) => (rec.ch.get(`${b} ${c}`) || 0) / (versesOf(b, c).length || 1)}
-	: {word: 'read', books: order().filter(has), count: readCount, chap: chapRead};
+	: {word: S.track === 'tag' ? 'tagged' : 'read', books: order().filter(has), count: b => readCount(b), chap: chapRead};
 function recordCard(i) {
 	const x = rec.list[i];
 	if (!x) return {kind: 'empty', ri: i};
@@ -576,16 +591,20 @@ async function loadEdits() {
 	const r = await fetch(`${server()}/v1/review?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
 	const j = await r.json().catch(() => ({}));
 	if (!r.ok) throw new Error(j.error || r.status);
-	edList = j.filter(e => activeTexts().some(t => noteKey(t.path) === e.tr && t.books.has(e.b)));
+	const tr = await fetch(`${server()}/v1/tagreview?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
+	const tj = tr.ok ? await tr.json() : [];
+	edList = [...tj.map(x => ({...x, tag: true})), ...j].filter(e => activeTexts().some(t => noteKey(t.path) === e.tr && t.books.has(e.b)));
 }
 function editCard(i) {
 	const e = edList[i];
 	if (!e) return {kind: 'empty', ri: i};
+	if (e.tag) return {...e, kind: 'tagrev', ri: i, v1: e.v, v2: e.v, links: structuredClone(e.links), path: activeTexts().find(t => noteKey(t.path) === e.tr).path};
 	return {...e, kind: 'edit', review: true, ri: i, id: e.id, v1: e.v, v2: e.v, path: activeTexts().find(t => noteKey(t.path) === e.tr).path};
 }
 const LISTS = {review: i => reviewCard(i), record: recordCard, edits: editCard};
 const inList = () => !!LISTS[S.view];
 async function openList(m) {
+	useTrack('read');
 	S.view = m; tabs(); persist();
 	if (m === 'review') { reviewList = reviewQueue(); return show(reviewCard(0), 'in-book') }
 	speech.stop();
@@ -598,12 +617,13 @@ async function openList(m) {
 }
 function tabs() {
 	document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === (S.view || 'read')));
-	const n = dueCount();
+	const n = Object.values(trackOf('read').liked).filter(x => x.due <= Date.now()).length;
 	$('#modes .n').textContent = n || '';
 }
 async function setView(m) {
 	if ((S.view || 'read') === m && current) return;
 	if (LISTS[m]) return openList(m);
+	useTrack(m === 'tag' ? 'tag' : 'read');
 	S.view = m; tabs();
 	const r = S.readAt;
 	show(r && has(r.b) ? {...r, kind: 'passage'} : passageCard(journeyBook(), 'Your journey'), 'in-book');
@@ -955,6 +975,97 @@ function recordHere(el, card) {
 		t => { take = t; if (t) send(); else st.textContent = 'Too short: tap and read it again' });
 	save.onclick = send;
 }
+// ---- Tagging: a verse's words linked to the Hebrew (OT) or Greek (NT) they translate, from STEPBible's tagged
+// texts. Tap a Hebrew or Greek word, then the words above that translate it; again, and it's unlinked. Kept
+// when you move on (yours: everyone sees it; your change to a friend's: theirs to take, in their Review). ----
+const ORIG = {ot: 'biblical-hebrew/bible/text/hbo-tahot.peak.m77', nt: 'ancient-greek/bible/text/grc-tagnt.peak.m77'};
+const origOf = b => CANON.indexOf(b) >= CANON.indexOf('mat') ? ORIG.nt : ORIG.ot;
+// The original's words: [{w: word, tr: transliteration, g: gloss, s: Strong's}]
+async function origWords(b, c, v) {
+	const t = await openText(origOf(b)), x = t && (await t.chapter(b, c)).get(v);
+	if (!x) return [];
+	const d = document.createElement('div'); d.innerHTML = x.raw;
+	return d.textContent.split(' ¦ ').map(w => w.split('|')).filter(f => f.length >= 4).map(([w, tr, g, s]) => ({w: w.trim(), tr, g, s}));
+}
+// The chapter's taggings, everyone's: [{id, v, links, name, ts, mine}] (here only: yours, S.tagsHere)
+const tagCache = new Map();
+async function tagsOf(tr, b, c, fresh) {
+	const k = `${noteKey(tr)} ${b} ${c}`;
+	if (!social.shared()) return Object.entries(S.tagsHere || {}).filter(([x]) => x.startsWith(k + ':')).map(([x, links]) => ({v: +x.split(':')[1], links, mine: true}));
+	if (fresh || !tagCache.has(k)) tagCache.set(k, fetch(`${server()}/v1/tags?tr=${encodeURIComponent(noteKey(tr))}&b=${b}&c=${c}&d=${S.device}`, {headers: authed()}).then(r => r.ok ? r.json() : []).catch(() => []));
+	return tagCache.get(k);
+}
+// Your tagging kept: everyone's to see; or your change to another's, for them; the verse done (tagging's progress)
+async function saveTag(card) {
+	card.dirty = false;
+	const links = Object.fromEntries(Object.entries(card.links).filter(([, ws]) => ws.length)), tr = noteKey(card.path);
+	const k = `${tr} ${card.b} ${card.c}`;
+	try {
+		if (card.kind === 'tagrev') { // Reviewing: your change to a friend's (theirs to take), or yours instead of a change to yours
+			if (card.base) { await social.post('tag', {tr, b: card.b, c: card.c, v: card.v1, links, name: myName()}); await social.post('tagreview', {tag: card.id, ok: false}) }
+			else await social.post('tag', {tr, b: card.b, c: card.c, v: card.v1, links, base: card.id, name: myName()});
+			return toast(card.base ? 'Yours changed' : 'Sent to them to look at');
+		}
+		if (social.shared()) await social.post('tag', {tr, b: card.b, c: card.c, v: card.v1, links, name: myName()});
+		else { S.tagsHere ||= {}; Object.keys(links).length ? S.tagsHere[`${k}:${card.v1}`] = links : delete S.tagsHere[`${k}:${card.v1}`] }
+		tagCache.delete(k);
+		if (Object.keys(links).length) { markRead(card.b, card.c, card.v1, card.v1, true, trackOf('tag')); persist() }
+	} catch (e) { card.dirty = true; toast('Couldn’t keep your tagging: ' + e.message) }
+}
+const hueOfWord = i => (i * 137.5 + 20) % 360;
+async function tagEl(card) {
+	const R = card.kind === 'tagrev', path = card.path ||= activeTr(), {b, c, v1: v} = card, t = texts.get(path) || await openText(path), lang = langOf(path);
+	const [ch, ow, all] = await Promise.all([t.chapter(b, c), origWords(b, c, v), R ? [] : tagsOf(path, b, c)]);
+	const text = ch.get(v)?.text || '', mine = all.find(x => x.v === v && x.mine), others = all.filter(x => x.v === v && !x.mine).length;
+	if (!R) card.links ||= structuredClone(mine?.links || {});
+	const was = R && card.was; // (a change to yours: what yours is)
+	let sel = null, edit = !R;
+	const el = document.createElement('div');
+	el.className = 'card tagcard' + (R ? ' rev' : '');
+	const heb = origOf(b) === ORIG.ot, name = bookName(b);
+	el.innerHTML = `<div class="head">${R ? `<div class="prog"><span class="pb"><em>To review</em><small>${card.ri + 1} of ${edList.length}</small></span></div>` : '<div class="prog"></div>'}
+			<button class="refbtn">${avatar(b)}<span><b>${esc(name)} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(path))}</small></span></button></div>
+		<div class="card-body scroll">
+			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
+			<div class="tg-verse">${verseHtml(text, lang)}</div>
+			<div class="tg-orig" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
+		</div>
+		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="meta"></div></div>
+		${R ? '<div class="judge"><button class="no">✗ Reject</button><button class="skip">Change</button><button class="yes">✓ Approve</button></div>' : ''}
+		<div class="stamp yes">${R ? 'Approve' : 'Liked ♥'}</div><div class="stamp no">${R ? 'Reject' : 'Other book'}</div>`;
+	const words = [...el.querySelectorAll('.tg-verse [data-w]')], chips = [...el.querySelectorAll('.og')];
+	const paint = () => {
+		const owner = new Map();
+		for (const [i, ws] of Object.entries(card.links)) for (const w of ws) if (!owner.has(w)) owner.set(w, +i);
+		words.forEach(w => { const i = owner.get(+w.dataset.w); w.style.background = i == null ? '' : `hsl(${hueOfWord(i)} 70% 45% / .55)`; w.classList.toggle('sel', sel != null && card.links[sel]?.includes(+w.dataset.w)) });
+		chips.forEach(ch => {
+			const i = +ch.dataset.i, ws = card.links[i] || [], changed = was && JSON.stringify(was[i] || []) !== JSON.stringify(ws);
+			ch.classList.toggle('on', sel === i); ch.classList.toggle('linked', ws.length > 0); ch.classList.toggle('changed', !!changed);
+			ch.style.setProperty('--h', hueOfWord(i));
+			ch.querySelector('i').textContent = ws.map(w => words[w]?.textContent || '').join(' ');
+		});
+		const n = Object.values(card.links).filter(ws => ws.length).length;
+		el.querySelector('.meta').textContent = R ? `${n} of ${ow.length} words linked${was ? ' · changed ones marked' : ''}`
+			: `${n} of ${ow.length} ${heb ? 'Hebrew' : 'Greek'} words linked · you’ve tagged ${(n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`)(Object.keys(trackOf('tag').read).reduce((m, x) => m + readCount(x, trackOf('tag')), 0))}${others ? ` · ${others} other${others === 1 ? '' : 's'} tagged it` : ''}`;
+	};
+	chips.forEach(ch => ch.onclick = () => { if (!edit) return; sel = sel === +ch.dataset.i ? null : +ch.dataset.i; paint() });
+	words.forEach(w => w.addEventListener('click', () => {
+		if (!edit) return;
+		const x = +w.dataset.w;
+		if (sel == null) { const i = Object.entries(card.links).find(([, ws]) => ws.includes(x))?.[0]; if (i == null) return toast(`Tap a ${heb ? 'Hebrew' : 'Greek'} word first`); sel = +i; return paint() }
+		const ws = card.links[sel] ||= [];
+		ws.includes(x) ? ws.splice(ws.indexOf(x), 1) : ws.push(x);
+		ws.sort((p, q) => p - q); card.dirty = true; paint();
+	}));
+	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
+	if (R) {
+		el.querySelector('.judge .no').onclick = () => go('away');
+		el.querySelector('.judge .yes').onclick = () => go('save');
+		el.querySelector('.judge .skip').onclick = e => { edit = !edit; e.target.textContent = edit ? 'Done' : 'Change'; el.classList.toggle('editing', edit); if (!edit && card.dirty) go('save') };
+	} else drawProgress(el, card);
+	paint();
+	return el;
+}
 // Edits mode's card: a correction, before and after (what changed marked), who, and what others thought
 async function editEl(card) {
 	const {b, c, v} = card, t = texts.get(card.path), was = (await t.chapter(b, c)).get(v)?.text || '';
@@ -996,7 +1107,8 @@ function drawProgress(el, card) {
 	const {b} = card, R = card.rec, T = tally(), all = T.books.reduce((n, x) => n + T.count(x), 0) * 100 / Math.max(1, T.books.reduce((n, x) => n + totalVerses(x), 0));
 	const bk = totalVerses(b) ? T.count(b) * 100 / totalVerses(b) : 0;
 	const bar = (lbl, p, cls, dp) => `<span class="pb ${cls}" title="${esc(lbl)}: ${p.toFixed(3)}% read"><em>${esc(lbl)}</em><i><u style="width:${p}%"></u></i><small>${p.toFixed(dp)}%</small></span>`;
-	el.querySelector('.prog').innerHTML = bar(R ? `🎙 ${bookName(b)}` : bookName(b), bk, 'b', 1) + bar(R ? '🎙 Bible' : 'Bible', all, 'a', 3);
+	const mark = R ? '🎙 ' : S.view === 'tag' ? '🏷 ' : '';
+	el.querySelector('.prog').innerHTML = bar(mark + bookName(b), bk, 'b', 1) + bar(mark + 'Bible', all, 'a', 3);
 }
 
 // One verse a screen (likes, comments, commentaries and suggestions are about just it), as big as fits:
@@ -1087,14 +1199,15 @@ const views = (() => {
 // ---- Friends: how far you've read (the Bible, this week, today, days in a row, books finished, where), sent
 // to the comments server when you're signed in, for the people who follow you ----
 function progress() {
-	for (const k in S.days) if (k < today(60)) delete S.days[k];
+	const R = trackOf('read'), T = trackOf('tag'), seq = order().filter(has);
+	for (const st of [R, T]) for (const k in st.days || {}) if (k < today(60)) delete st.days[k];
 	let streak = 0;
-	for (let i = S.days[today()] ? 0 : 1; S.days[today(i)]; i++) streak++;
-	const seq = order().filter(has);
-	const verses = seq.reduce((n, b) => n + readCount(b), 0);
+	for (let i = R.days[today()] ? 0 : 1; R.days[today(i)]; i++) streak++;
+	const verses = seq.reduce((n, b) => n + readCount(b, R), 0), week = st => [0, 1, 2, 3, 4, 5, 6].reduce((n, i) => n + (st.days?.[today(i)] || 0), 0);
 	// reads: all time, every verse you've read (from before the app kept days too) and each time again
-	return {pct: +bibleTotal().toFixed(3), verses, reads: verses + Object.values(S.again).reduce((n, k) => n + k, 0), week: [0, 1, 2, 3, 4, 5, 6].reduce((n, i) => n + (S.days[today(i)] || 0), 0),
-		today: S.days[today()] || 0, streak, books: seq.filter(isDone).length, at: S.readAt ? `${S.readAt.b} ${S.readAt.c}:${S.readAt.v1}` : ''};
+	return {pct: +bibleTotal(R).toFixed(3), verses, reads: verses + Object.values(R.again).reduce((n, k) => n + k, 0), week: week(R),
+		today: R.days[today()] || 0, streak, books: seq.filter(b => isDone(b, R)).length, at: R.readAt ? `${R.readAt.b} ${R.readAt.c}:${R.readAt.v1}` : '',
+		tagPct: +bibleTotal(T).toFixed(3), tagWeek: week(T)};
 }
 const sendProgress = (() => {
 	let t = null;
@@ -1104,8 +1217,10 @@ const sendProgress = (() => {
 })();
 // You and your friends, ranked: this week's verses, days in a row, or how much of the Bible; add one by their code
 async function openFriends(add) {
-	const s = sheet('Friends', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
-	const RANK = {all: ['All time', p => p.reads ?? p.verses ?? 0, n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`], week: ['This week', p => p.week || 0, n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`], streak: ['Days in a row', p => p.streak || 0, n => `${n} day${n === 1 ? '' : 's'} 🔥`], pct: ['Bible', p => p.pct || 0, n => `${n.toFixed(1)}%`]};
+	const s = sheet('You and your friends', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
+	const vs = n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`;
+	const RANK = {all: ['Reading', x => x.progress?.reads ?? x.progress?.verses ?? 0, vs], week: ['This week', x => x.progress?.week || 0, vs], streak: ['Days in a row', x => x.progress?.streak || 0, n => `${n} day${n === 1 ? '' : 's'} 🔥`], pct: ['Bible', x => x.progress?.pct || 0, n => `${n.toFixed(1)}%`],
+		tag: ['Tagging', x => x.stats?.tags || 0, vs], rec: ['Recording', x => x.stats?.recordings || 0, vs], cmt: ['Comments', x => x.stats?.comments || 0, n => `${n.toLocaleString()} comment${n === 1 ? '' : 's'}`]};
 	const draw = async () => {
 		if (!server()) { body.innerHTML = '<div class="empty">Friends need the comments server (Settings).</div>'; return }
 		if (!S.auth) {
@@ -1119,18 +1234,22 @@ async function openFriends(add) {
 		try { const r = await fetch(`${server()}/v1/friends`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
 		catch (e) { body.innerHTML = `<div class="empty">Couldn’t load your friends: ${esc(e.message)}</div>`; return }
 		const by = RANK[S.friendsBy] ? S.friendsBy : 'all', [, val, fmt] = RANK[by];
-		const all = [...(j.me ? [{...j.me, me: true}] : []), ...j.friends].sort((x, y) => val(y.progress) - val(x.progress));
+		const all = [...(j.me ? [{...j.me, me: true}] : []), ...j.friends].sort((x, y) => val(y) - val(x));
+		// Your profile: each thing you do, and where you stand among your friends in it
+		const place = k => { const v = RANK[k][1]; return 1 + all.filter(x => !x.me && v(x) > v(j.me || {})).length };
+		const prof = j.me ? `<div class="profile">${[['all', '📖', 'read'], ['tag', '🏷', 'tagged'], ['rec', '🎙', 'recorded'], ['cmt', '💬', 'comments']].map(([k, ic, w]) =>
+			`<button class="stat" data-k="${k}"><span>${ic}</span><b>${RANK[k][1](j.me).toLocaleString()}</b><small>${w}</small>${j.friends.length ? `<em>#${place(k)} of ${all.length}</em>` : ''}</button>`).join('')}</div>` : '';
 		const where = p => { const b = (p.at || '').split(' ')[0]; return BOOK[b] ? ` · in ${esc(bookName(b))}` : '' };
-		body.innerHTML = `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
+		body.innerHTML = prof + `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
 			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
 				${x.picture ? `<img src="${esc(x.picture)}" referrerpolicy="no-referrer" alt="">` : `<span class="av" style="background:hsl(${hue(x.name)} 55% 48%)">${esc((x.name || '?')[0])}</span>`}
-				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} verses read · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row · ${p.books || 0} books${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
-				<span class="score">${fmt(val(p))}</span>${x.me ? '' : `<button class="unf" data-c="${esc(x.code)}" title="Remove">×</button>`}</div>` }).join('')}
+				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} read · ${(x.stats?.tags || 0).toLocaleString()} tagged · ${(x.stats?.recordings || 0).toLocaleString()} recorded · ${(x.stats?.comments || 0).toLocaleString()} comments · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
+				<span class="score">${fmt(val(x))}</span>${x.me ? '' : `<button class="unf" data-c="${esc(x.code)}" title="Remove">×</button>`}</div>` }).join('')}
 			${j.friends.length ? '' : '<p class="legend">No friends yet: send them an invite, or add theirs.</p>'}
 			<div class="sec">Add a friend</div>
 			<div class="row"><input id="fc" placeholder="Their friend code" maxlength="8" autocapitalize="characters"><button class="btn" id="add">Add</button></div>
 			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a></p>`;
-		body.querySelectorAll('.by').forEach(c => c.onclick = () => { S.friendsBy = c.dataset.k; persist(); draw() });
+		body.querySelectorAll('.by, .stat').forEach(c => c.onclick = () => { S.friendsBy = c.dataset.k; persist(); draw() });
 		body.querySelectorAll('.unf').forEach(u => u.onclick = async () => { if (!confirm('Remove this friend?')) return; try { await social.post('follow', {code: u.dataset.c, off: true}) } catch (e) { toast(e.message) } draw() });
 		body.querySelector('#add').onclick = async () => { const code = body.querySelector('#fc').value.trim(); if (!code) return; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { return toast(e.message) } draw() };
 		body.querySelector('#inv').onclick = async e => {
@@ -1143,26 +1262,29 @@ async function openFriends(add) {
 }
 
 async function show(card, enter = 'in-up') {
+	const prev = current;
+	prev?.stopRec?.(); // (a recording on the card before: stopped)
+	if (prev?.dirty) saveTag(prev); // (your tagging of the card before: kept)
 	current = card;
 	card.t0 = performance.now();
 	if (card.kind === 'passage' && !card.review) seen(card.b);
-	current?.stopRec?.(); // (a recording on the card before: stopped)
 	if (card.kind === 'passage' && !card.review && !card.ad && !inList()) { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
-	if (card.kind === 'passage' && !card.rec) views(card);
+	if (card.kind === 'passage' && !card.rec && S.view !== 'tag') views(card);
 	if (card.kind === 'passage' && !inList()) S.readAt = {b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
 	persist();
 	if (card.kind === 'empty') { speech.stop(); return showEmpty() }
 	backdrop.set(themeOf(card.b, card.c));
-	const el = card.kind === 'edit' ? await editEl(card) : await passageEl(card);
+	const tagging = card.kind === 'tagrev' || (card.kind === 'passage' && S.view === 'tag');
+	const el = card.kind === 'edit' ? await editEl(card) : tagging ? await tagEl(card) : await passageEl(card);
 	if (current !== card) return;
 	deck.querySelectorAll('.card').forEach(c => c.remove());
 	el.style.visibility = 'hidden';
 	deck.append(el);
-	if (card.kind === 'passage') { await document.fonts.ready; fit(el, card) } // (measured in its font)
+	if (card.kind === 'passage' && !tagging) { await document.fonts.ready; fit(el, card) } // (measured in its font)
 	el.style.visibility = '';
 	el.classList.add(enter);
 	$('#loading')?.remove();
-	if (!card.rec && card.kind === 'passage') speech.say(card); // (listening: this one, now)
+	if (!card.rec && !tagging && card.kind === 'passage') speech.say(card); // (listening: this one, now)
 }
 
 // The end of Saved (or nothing saved yet)
@@ -1175,7 +1297,7 @@ function showEmpty() {
 		const [h, p] = R ? [rec.list.length ? 'That’s all of them' : 'All recorded', rec.list.length ? `You went through all ${rec.list.length.toLocaleString()} verses still to record.` : `Every verse of ${label(activeTr())} has your voice. Thank you!`]
 			: !server() ? ['Edits need the comments server', 'People’s corrections are shared there (Settings → Comments server).']
 			: !S.auth ? ['Review people’s corrections', 'Sign in to see the corrections people suggest for your translations, before and after, and approve them or not.']
-			: [edList.length ? 'That’s all of them' : 'Nothing to review', `No more corrections to look at in ${esc(trs)}. Thank you!`];
+			: [edList.length ? 'That’s all of them' : 'Nothing to review', `No more corrections or taggings to look at in ${esc(trs)}. (Your friends’ taggings come here, and changes people make to yours.) Thank you!`];
 		el.innerHTML = `<div class="card-body"><h2>${h}</h2><div class="hint">${p}</div><div class="row" style="justify-content:center">
 			${!R && server() && !S.auth ? '<button class="pill in">Sign in with Google</button>' : `<button class="pill again">${R ? 'Start again' : 'Look again'}</button>`}<button class="pill read">Read</button></div></div>`;
 		el.querySelector('.in')?.addEventListener('click', async () => { if (await signIn()) openList(S.view) });
@@ -1245,7 +1367,7 @@ function showEmpty() {
 		if (axis === 'x' && (Math.abs(dx) > Math.min(110, innerWidth / 4) || (Math.abs(dx) / ms > .6 && Math.abs(dx) > 40))) return go(dx > 0 ? 'save' : 'away');
 		if (axis === 'y' && (Math.abs(dy) > 70 || (Math.abs(dy) / ms > .5 && Math.abs(dy) > 30))) return dy < 0 ? go('up') : goBack();
 		if (axis === 'x' || axis === 'y') { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = ''; stamps(0); setTimeout(() => el?.classList.remove('snap'), 260) }
-		if (tap && e?.type === 'pointerup' && current?.kind === 'passage') { // Double tap: save it, here
+		if (tap && e?.type === 'pointerup' && current?.kind === 'passage' && S.view !== 'tag') { // Double tap: save it, here (not while tagging: taps are words)
 			const now = performance.now();
 			if (now - lastTap < 320) { lastTap = 0; saveHere() } else lastTap = now;
 		}
@@ -1267,7 +1389,7 @@ async function go(how) {
 	busy = true;
 	const card = current, el = deck.querySelector('.card:last-child');
 	learn(card, how);
-	if (how === 'save' && card.kind === 'passage' && !card.review) { burst(); remember(card); setLike(card, true) }
+	if (how === 'save' && card.kind === 'passage' && !card.review) { burst(); remember(card); if (S.track !== 'tag') setLike(card, true) }
 	if (el) {
 		el.classList.remove('snap', 'in-up', 'in-down', 'in-book', 'in-save');
 		el.classList.add('go');
@@ -1701,7 +1823,7 @@ function help() {
 	h.id = 'help';
 	h.innerHTML = `<div><h2>The Bible, a verse at a time</h2><div class="g">
 		<b>↑</b><span>Swipe up: the next verse</span><b>↓</b><span>Swipe down: the verse before</span>
-		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span><b>🎙</b><span>Record (at the top): the verses nobody has read aloud yet, one after another; then the ones you haven’t</span><b>✎</b><span>Edits (at the top): people’s corrections, before and after: right approves, left rejects</span>
+		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span><b>🎙</b><span>Record (at the top): the verses nobody has read aloud yet, one after another; then the ones you haven’t</span><b>🏷</b><span>Tag (at the top): link each word to the Hebrew or Greek it translates: tap the Hebrew or Greek word, then its words above. Its own progress, likes and swipes</span><b>✎</b><span>Review (at the top): people’s corrections, your friends’ taggings and changes to yours: right approves, left rejects</span>
 		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span>
 		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span>
 		<b>🖍</b><span>Hold a word to highlight it (drag for more)</span><b>👥</b><span>Friends: see how far they’ve read</span></div>

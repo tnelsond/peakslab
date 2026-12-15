@@ -39,8 +39,8 @@ button { font: inherit; color: inherit; cursor: pointer }
 #top { position: fixed; left: 0; right: 0; top: 0; z-index: 5; display: flex; align-items: center; gap: 4px; padding: calc(env(safe-area-inset-top) + 8px) 10px 8px; background: linear-gradient(#0008, #0000) }
 #top .logo { display: flex; align-items: center; gap: 6px; font-weight: 700; text-shadow: 0 1px 4px #0008 }
 .set .lang .sub { font-size: 12px; color: var(--muted); margin: 10px 0 4px }
-#modes { margin: 0 auto; display: flex; gap: 14px }
-#modes button { border: 0; background: none; color: #fffa; font: 700 16px/1 system-ui, sans-serif; padding: 6px 2px; border-bottom: 2px solid transparent; text-shadow: 0 1px 4px #0008 }
+#modes { margin: 0 auto; display: flex; gap: 10px; min-width: 0; overflow-x: auto; scrollbar-width: none }
+#modes button { flex: none; border: 0; background: none; color: #fffa; font: 700 15px/1 system-ui, sans-serif; padding: 6px 1px; border-bottom: 2px solid transparent; text-shadow: 0 1px 4px #0008 }
 #modes button.on { color: #fff; border-bottom-color: #fff }
 #modes button:focus { outline: none }
 #modes .n:not(:empty) { display: inline-block; min-width: 18px; padding: 2px 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; margin-left: 2px; text-shadow: none }
@@ -49,8 +49,9 @@ button { font: inherit; color: inherit; cursor: pointer }
 .chbar i { position: absolute; left: 0; right: 0; top: 0; height: var(--f); border-radius: 2px; background: var(--theme-glow); transition: height .2s }
 .chbar b { position: absolute; left: -3px; top: calc(var(--f) - 5px); width: 10px; height: 10px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px var(--theme-glow); transition: top .2s }
 .chbar small { position: absolute; right: 9px; top: calc(var(--f) - 7px); font: 700 10px/1 system-ui, sans-serif; white-space: nowrap; opacity: .8; text-shadow: 0 1px 3px #000c }
-#top .logo img { height: 24px }
-.icon-btn { border: 0; background: none; padding: 7px; border-radius: 10px; display: grid; place-items: center; color: #fff }
+#top .logo img { height: 22px }
+@media (max-width: 400px) { #top .logo { display: none } }
+.icon-btn { flex: none; border: 0; background: none; padding: 5px; border-radius: 10px; display: grid; place-items: center; color: #fff }
 .icon-btn svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 3px #0009) }
 
 /* A passage: the whole screen */
@@ -245,6 +246,25 @@ button { font: inherit; color: inherit; cursor: pointer }
 .diff { line-height: 1.55 }
 .diff del { background: #ff4d6d66; text-decoration: line-through; text-decoration-color: #ffb3c1; border-radius: 3px }
 .diff ins { background: #3ddc8466; text-decoration: none; border-radius: 3px }
+.tagcard .card-body { top: calc(env(safe-area-inset-top) + 130px); bottom: calc(env(safe-area-inset-bottom) + 80px); right: 20px; gap: 14px }
+.tagcard.rev .card-body { top: calc(env(safe-area-inset-top) + 150px); bottom: calc(env(safe-area-inset-bottom) + 130px) }
+.tagcard.rev .caption { bottom: calc(env(safe-area-inset-bottom) + 80px) }
+.tg-verse { font-size: calc(var(--size) * 1.15); line-height: 1.7 }
+.tg-verse [data-w] { border-radius: 4px; padding: 1px 0; cursor: pointer }
+.tg-verse [data-w].sel { outline: 2px solid #fff; outline-offset: 1px }
+.tg-orig { display: flex; flex-wrap: wrap; gap: 8px; text-shadow: none }
+.profile { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px }
+.profile .stat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); color: var(--text); font: inherit }
+.profile .stat span { font-size: 18px } .profile .stat b { font-size: 18px } .profile .stat small { font-size: 11px; color: var(--muted) } .profile .stat em { font-style: normal; font-size: 11px; color: var(--accent); font-weight: 700 }
+.og { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 54px; padding: 6px 9px; border-radius: 12px; border: 2px solid #fff3; background: #0006; color: #fff; font: inherit; backdrop-filter: blur(6px) }
+.og b { font: 600 20px/1.2 "SBL Greek", "Ezra SIL", "Noto Serif", serif }
+.og small { font-size: 11px; opacity: .75; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.og i { font-style: normal; font-size: 12px; min-height: 1em; color: hsl(var(--h) 85% 75%) }
+.og.linked { border-color: hsl(var(--h) 70% 55%) }
+.og.on { background: hsl(var(--h) 70% 40%); border-color: #fff }
+.og.on i { color: #fff }
+.og.changed::after { content: '✎'; position: absolute; margin: -8px 0 0 44px; font-size: 12px }
+.tagcard.rev:not(.editing) .og { pointer-events: none }
 .judge { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 22px); display: flex; gap: 10px }
 .judge button { flex: 1; border: 0; border-radius: 999px; padding: 13px 0; font: 700 15px system-ui, sans-serif; background: #fff2; color: #fff; backdrop-filter: blur(6px) }
 .judge .yes { background: #2fb36d } .judge .no { background: #d6455d }
@@ -320,7 +340,7 @@ details.lang .chips { padding: 6px 0 4px }
 <canvas id="fx"></canvas>
 <header id="top">
 	<div class="logo"><img src="/peakslab.svg" alt="PeakSlab Swipe"></div>
-	<nav id="modes"><button data-m="read" class="on">Read</button><button data-m="review">Saved <span class="n"></span></button><button data-m="record">Record</button><button data-m="edits">Edits</button></nav>
+	<nav id="modes"><button data-m="read" class="on">Read</button><button data-m="review">Saved <span class="n"></span></button><button data-m="tag">Tag</button><button data-m="record">Record</button><button data-m="edits">Review</button></nav>
 	<button class="icon-btn" id="friendsBtn" title="Friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button>
 	<button class="icon-btn" id="shelfBtn" title="Books and progress"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
 	<button class="icon-btn" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>

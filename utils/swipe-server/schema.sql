@@ -68,3 +68,16 @@ CREATE TABLE IF NOT EXISTS follows ( -- friends: a row each way (who sees whom)
 	who TEXT NOT NULL, whom TEXT NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (who, whom)
 );
+CREATE TABLE IF NOT EXISTS tags ( -- a verse's words linked to the Hebrew or Greek, by someone; base: a change to another's tagging
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL,
+	links TEXT NOT NULL, name TEXT NOT NULL, device TEXT NOT NULL, ip TEXT, ts INTEGER NOT NULL,
+	base INTEGER, status TEXT -- (a change: 'pending', then 'taken' or 'not')
+);
+CREATE INDEX IF NOT EXISTS tags_chapter ON tags (tr, b, c);
+CREATE INDEX IF NOT EXISTS tags_device ON tags (device, ts);
+CREATE INDEX IF NOT EXISTS tags_base ON tags (base);
+CREATE TABLE IF NOT EXISTS tag_votes ( -- a friend's tagging approved (ok 1) or not (0)
+	tag INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
+	PRIMARY KEY (tag, device)
+);

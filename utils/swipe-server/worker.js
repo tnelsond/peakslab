@@ -20,7 +20,15 @@
 //   POST /v1/views   {views: [[b, c, v], ...], d}: verses looked at (the app sends each once a day a device); the chapter has them: views {v: n}
 //   POST /v1/progress {progress} (signed in): how far you've read, for your friends (the app's own numbers: pct, week, streak, ...)
 //   POST /v1/follow  {code, off} (signed in): a friend, by their friend code: friends both ways, or not any more
-//   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress}, friends: [{code, name, picture, progress, ts}]}
+//   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress, stats}, friends: [{code, name, picture, progress, stats, ts}]}
+//                                     (stats: {comments, recordings, tags}: how many each has made, here)
+//   GET  /v1/tags?tr=km-ulb&b=gen&c=1&d= -> [{id, v, links, name, ts, mine}]: a chapter's taggings (its words linked to the
+//                                     Hebrew or Greek: links {"0": [2, 3]}: the original's word 0 is the translation's words 2 and 3)
+//   POST /v1/tag     {tr, b, c, v, links, base} (signed in): your tagging of a verse (again: changed; no links: taken back);
+//                                     with base (another's tagging): your change to it, for them to approve
+//   GET  /v1/tagreview?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, links, name, ts, base, was}]: your friends' taggings you
+//                                     haven't judged, and changes to yours (base: yours; was: its links now)
+//   POST /v1/tagreview {tag, ok} (signed in): a friend's tagging approved or not; a change to yours taken (yours becomes it) or not
 //   GET  /v1/config -> {google: the Google client id, or null}
 //   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
 // Signed in (the token as "Authorization: Bearer …"), you are your Google account on every device: your name is
@@ -30,7 +38,7 @@
 
 // The pages allowed to use it (the app's address); '*' for any
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
-const LIMIT = {comments: 20, recordings: 120, edits: 200, per: 3600e3}; // At most these an hour from a device (and from an address)
+const LIMIT = {comments: 20, recordings: 120, edits: 200, tags: 600, per: 3600e3}; // At most these an hour from a device (and from an address)
 const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
 const FLAGS = 3; // Reported by this many people: hidden, until a moderator looks (README)
 const MAX_AUDIO = 1 << 20; // 1 MB: 5 minutes at 24 kbps
@@ -149,8 +157,10 @@ export default {
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/friends') { // You and the people you follow, how far each has read
 				if (!user) return bad(req, 'Sign in first', 401);
-				const row = x => ({code: x.code, name: x.name, picture: x.picture, progress: JSON.parse(x.data || '{}'), ts: x.ts});
-				const q = `SELECT u.name, u.picture, p.code, p.data, p.ts FROM users u JOIN progress p ON p.id = u.id`;
+				const row = x => ({code: x.code, name: x.name, picture: x.picture, progress: JSON.parse(x.data || '{}'), stats: {comments: x.nc, recordings: x.nr || 0, tags: x.nt}, ts: x.ts});
+				const q = `SELECT u.name, u.picture, p.code, p.data, p.ts, (SELECT COUNT(*) FROM comments WHERE device = u.id AND hidden = 0) AS nc,
+					(SELECT SUM(v2 - v1 + 1) FROM recordings WHERE device = u.id AND hidden = 0) AS nr, (SELECT COUNT(*) FROM tags WHERE device = u.id AND base IS NULL) AS nt
+					FROM users u JOIN progress p ON p.id = u.id`;
 				const [me, fs] = await db.batch([db.prepare(`${q} WHERE u.id = ?`).bind(user.id), db.prepare(`${q} JOIN follows f ON f.whom = u.id WHERE f.who = ? ORDER BY f.ts`).bind(user.id)]);
 				return json(req, {me: me.results[0] ? row(me.results[0]) : null, friends: fs.results.map(row)});
 			}
@@ -194,6 +204,23 @@ export default {
 				const r = await db.prepare(`SELECT id, tr, b, c, v, text, name, ts, ${VOTES} FROM edits e WHERE tr IN (${trs.map(() => '?').join(', ')}) AND hidden = 0 AND device != ?
 					AND NOT EXISTS (SELECT 1 FROM edit_votes x WHERE x.edit = e.id AND x.device = ?) ORDER BY ts LIMIT 200`).bind(...trs, user.id, user.id).all();
 				return json(req, r.results);
+			}
+			if (req.method === 'GET' && url.pathname === '/v1/tags') { // A chapter's taggings (everyone's)
+				const tr = url.searchParams.get('tr'), b = url.searchParams.get('b'), c = +url.searchParams.get('c');
+				if (!trOk(tr) || !BOOKS.has(b) || !int(c)) return bad(req, 'Which chapter?');
+				const who = user?.id || device(url.searchParams.get('d'));
+				const r = await db.prepare('SELECT id, v, links, name, ts, device = ? AS mine FROM tags WHERE tr = ? AND b = ? AND c = ? AND base IS NULL ORDER BY ts DESC').bind(who, tr, b, c).all();
+				return json(req, r.results.map(x => ({...x, id: String(x.id), links: JSON.parse(x.links), mine: !!x.mine})));
+			}
+			if (req.method === 'GET' && url.pathname === '/v1/tagreview') { // Friends' taggings to judge, and changes to yours
+				if (!user) return bad(req, 'Sign in first', 401);
+				const trs = (url.searchParams.get('tr') || '').split(',').filter(trOk).slice(0, 20);
+				if (!trs.length) return bad(req, 'Which translation?');
+				const inTr = `t.tr IN (${trs.map(() => '?').join(', ')})`;
+				const r = await db.prepare(`SELECT t.id, t.tr, t.b, t.c, t.v, t.links, t.name, t.ts, t.base, o.links AS was FROM tags t LEFT JOIN tags o ON o.id = t.base
+					WHERE ${inTr} AND t.device != ?1 AND ((t.base IS NULL AND t.device IN (SELECT whom FROM follows WHERE who = ?1) AND NOT EXISTS (SELECT 1 FROM tag_votes x WHERE x.tag = t.id AND x.device = ?1))
+						OR (t.status = 'pending' AND o.device = ?1)) ORDER BY t.base IS NULL, t.ts LIMIT 200`.replace(/\?1/g, `?${trs.length + 1}`)).bind(...trs, user.id).all();
+				return json(req, r.results.map(x => ({...x, id: String(x.id), links: JSON.parse(x.links), was: x.was ? JSON.parse(x.was) : null, base: x.base ? String(x.base) : null})));
 			}
 			if (req.method !== 'POST') return bad(req, 'Not found', 404);
 			const p = await fields(req).catch(() => ({})), d = user?.id || device(p.d), ip = req.headers.get('CF-Connecting-IP') || '';
@@ -252,6 +279,37 @@ export default {
 				if (await over(db, 'edits', d, ip, now, LIMIT.edits)) return bad(req, 'Too many corrections for now: try again later', 429);
 				await db.prepare('DELETE FROM edits WHERE tr = ? AND b = ? AND c = ? AND v = ? AND device = ?').bind(p.tr, p.b, p.c, p.v, d).run();
 				if (text) await db.prepare('INSERT INTO edits (tr, b, c, v, text, name, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(p.tr, p.b, p.c, p.v, text, name, d, ip, now).run();
+				return json(req, {ok: true});
+			}
+			if (url.pathname === '/v1/tag') { // Your tagging of a verse, or your change to another's
+				const links = p.links && typeof p.links === 'object' ? p.links : {}, js = JSON.stringify(links);
+				if (!BOOKS.has(p.b) || !int(p.c) || !int(p.v) || !trOk(p.tr)) return bad(req, 'Which verse?');
+				if (js.length > 4000 || Object.entries(links).some(([k, ws]) => !/^\d{1,3}$/.test(k) || !Array.isArray(ws) || ws.some(w => !Number.isInteger(w) || w < 0 || w > 999))) return bad(req, 'Which words?');
+				if (await over(db, 'tags', d, ip, now, LIMIT.tags)) return bad(req, 'Too many for now: try again later', 429);
+				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', none = !Object.keys(links).length;
+				if (p.base != null) { // A change to another's: theirs to take, or not (yours again replaces yours)
+					const o = await db.prepare('SELECT device, tr, b, c, v FROM tags WHERE id = ? AND base IS NULL').bind(+p.base).first();
+					if (!o) return bad(req, 'It’s gone', 404);
+					if (o.device === d) return bad(req, 'It’s yours: change it');
+					await db.prepare("DELETE FROM tags WHERE base = ? AND device = ? AND status = 'pending'").bind(+p.base, d).run();
+					if (!none) await db.prepare("INSERT INTO tags (tr, b, c, v, links, name, device, ip, ts, base, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')").bind(o.tr, o.b, o.c, o.v, js, name, d, ip, now, +p.base).run();
+					return json(req, {ok: true});
+				}
+				const mine = await db.prepare('SELECT id FROM tags WHERE tr = ? AND b = ? AND c = ? AND v = ? AND device = ? AND base IS NULL').bind(p.tr, p.b, p.c, p.v, d).first();
+				if (none) { if (mine) await db.batch([db.prepare('DELETE FROM tags WHERE id = ?1 OR base = ?1').bind(mine.id), db.prepare('DELETE FROM tag_votes WHERE tag = ?').bind(mine.id)]) }
+				else if (mine) await db.prepare('UPDATE tags SET links = ?, name = ?, ip = ?, ts = ? WHERE id = ?').bind(js, name, ip, now, mine.id).run();
+				else await db.prepare('INSERT INTO tags (tr, b, c, v, links, name, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(p.tr, p.b, p.c, p.v, js, name, d, ip, now).run();
+				return json(req, {ok: true});
+			}
+			if (url.pathname === '/v1/tagreview') { // A friend's tagging judged; a change to yours taken or not
+				const t = await db.prepare('SELECT t.id, t.device, t.links, t.base, t.status, o.device AS owner FROM tags t LEFT JOIN tags o ON o.id = t.base WHERE t.id = ?').bind(+p.tag).first();
+				if (!t) return bad(req, 'It’s gone', 404);
+				if (t.device === d) return bad(req, 'Not your own');
+				if (t.base != null) {
+					if (t.owner !== d || t.status !== 'pending') return bad(req, 'Not yours to take', 403);
+					await db.batch([db.prepare("UPDATE tags SET status = ? WHERE id = ?").bind(p.ok ? 'taken' : 'not', t.id),
+						...(p.ok ? [db.prepare('UPDATE tags SET links = ?, ts = ? WHERE id = ?').bind(t.links, now, t.base)] : [])]);
+				} else await db.prepare('INSERT OR REPLACE INTO tag_votes (tag, device, ok, ts) VALUES (?, ?, ?, ?)').bind(t.id, d, p.ok ? 1 : 0, now).run();
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/review') { // A correction approved, or not (again: changed)
