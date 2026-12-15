@@ -54,7 +54,7 @@ const NOTE_NAMES = {
 };
 // The Treasury of Scripture Knowledge: not shown, its cross references only pick passages (suggest)
 const TSK = 'english/bible/notes/en-tsk.peak.m77';
-const DEFAULT_TRS = ['khmer/bible/text/km-ulb.peak.m77', 'english/bible/text/en-ult.peak.m77'];
+const DEFAULT_TRS = ['english/bible/text/en-ult.peak.m77']; // (the ULT: literal, aligned word by word to the Hebrew and Greek)
 const HEAVY_NOTES = ['english/bible/notes/en-mhc.peak.m77']; // 10 MB: off until chosen
 
 // ---- What's saved ----
