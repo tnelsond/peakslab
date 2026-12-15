@@ -5,7 +5,7 @@ compatibility_date = "2026-12-01"
 # Sign in with Google: the OAuth client id (README.md). Empty: no signing in, anyone can post.
 # Its other half is a secret: npx wrangler secret put SESSION_KEY
 [vars]
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "791038777986-85s4teqpfq5qqablp4i0f9h4h110qm9v.apps.googleusercontent.com"
 
 [[d1_databases]]
 binding = "DB"
