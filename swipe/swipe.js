@@ -12,7 +12,7 @@
 // spoken: these go to the comments server too, the recordings as Opus at 16 kbps.
 
 // The shared comments server (utils/swipe-server/README.md). Empty: comments and likes stay on this device.
-const COMMENTS_SERVER = '';
+const COMMENTS_SERVER = 'https://peakslab-swipe.peakslab.workers.dev';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));

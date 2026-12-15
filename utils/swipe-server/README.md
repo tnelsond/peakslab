@@ -36,7 +36,7 @@ openssl rand -base64 32 | npx wrangler secret put SESSION_KEY
 npx wrangler deploy                          # prints the address, https://peakslab-swipe.<you>.workers.dev
 ```
 
-Then put that address in `COMMENTS_SERVER` at the top of `swipe/swipe.js` (and `make filelist`, so the
+Then put that address in `COMMENTS_SERVER` (now `https://peakslab-swipe.peakslab.workers.dev`) at the top of `swipe/swipe.js` (and `make filelist`, so the
 service worker updates it). A reader can also set one in Settings → Comments server.
 
 Sign in with Google: in the [Google Cloud console](https://console.cloud.google.com/apis/credentials), Create
