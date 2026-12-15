@@ -2,6 +2,11 @@ name = "peakslab-swipe"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
+# Sign in with Google: the OAuth client id (README.md). Empty: no signing in, anyone can post.
+# Its other half is a secret: npx wrangler secret put SESSION_KEY
+[vars]
+GOOGLE_CLIENT_ID = ""
+
 [[d1_databases]]
 binding = "DB"
 database_name = "peakslab-swipe"

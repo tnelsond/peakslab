@@ -60,7 +60,7 @@ const HEAVY_NOTES = ['english/bible/notes/en-mhc.peak.m77']; // 10 MB: off until
 // ---- What's saved ----
 const S = Object.assign({
 	trs: DEFAULT_TRS, notes: null, layout: 'stack', size: 18, order: 'chrono', name: '', server: '',
-	pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], liked: {}, device: '', helped: false, edits: {},
+	pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], liked: {}, device: '', helped: false, edits: {}, auth: null,
 }, load(KEY, {}));
 S.device ||= (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
 const persist = () => save(KEY, S);
@@ -595,7 +595,7 @@ const social = {
 		if (fresh || !this.cache.has(k)) this.cache.set(k, (async () => {
 			if (!server()) return local.chapter(b, c);
 			try {
-				const r = await fetch(`${server()}/v1/chapter?b=${b}&c=${c}&d=${encodeURIComponent(S.device)}`);
+				const r = await fetch(`${server()}/v1/chapter?b=${b}&c=${c}&d=${encodeURIComponent(S.device)}`, {headers: authed()});
 				if (!r.ok) throw new Error(r.status);
 				return await r.json();
 			} catch (e) { this.cache.delete(k); return {comments: [], likes: [], offline: true} }
@@ -607,10 +607,16 @@ const social = {
 		if (!server()) { await local[path](body); return true }
 		const x = {...body, d: S.device}, f = new FormData();
 		if (x.audio instanceof Blob) for (const k in x) f.append(k, x[k]);
-		const r = await fetch(`${server()}/v1/${path}`, {method: 'POST', ...(x.audio instanceof Blob ? {body: f} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(x)})});
+		const r = await fetch(`${server()}/v1/${path}`, {method: 'POST', ...(x.audio instanceof Blob ? {body: f, headers: authed()} : {headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify(x)})});
+		if (r.status === 401 && S.auth) signOut(); // (its token expired: signed in again next time)
 		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
 		return true;
 	},
+	// The server's settings: {google: its Google client id (signing in), or null}
+	config() {
+		return this._config ||= server() ? fetch(`${server()}/v1/config`).then(r => r.json()).catch(() => { this._config = null; return {} }) : Promise.resolve({});
+	},
+	reset() { this.cache.clear(); this._config = null; bookLikes = null },
 	// Likes by book: {b: n}
 	async books() {
 		if (!server()) { const n = {}; for (const l of local.get().likes) n[l.b] = (n[l.b] || 0) + 1; return n }
@@ -673,7 +679,42 @@ const player = (() => {
 })();
 const audBtn = (key, dur) => `<button class="aud" data-a="${esc(key)}"><span class="pl">${ICON.tri}</span><span class="ps">${ICON.pause}</span>${mmss(dur || 0)}</button>`;
 const bindAud = el => el.querySelectorAll('.aud').forEach(b => b.onclick = () => player.toggle(b, b.dataset.a));
-// Your name, asked once (on comments, recordings, corrections)
+// ---- Who you are: signed in with Google (when the comments server has it), else a name you type ----
+const authed = () => S.auth ? {Authorization: 'Bearer ' + S.auth.token} : {};
+const myName = () => S.auth?.name || S.name;
+// Before you post: signed in (if the server wants it), else your name asked once
+async function ready() {
+	if ((await social.config()).google) return !!S.auth || signIn();
+	return askName();
+}
+const loadScript = src => loadScript[src] ||= new Promise((res, rej) => {
+	const t = document.createElement('script');
+	t.src = src; t.onload = res; t.onerror = () => { delete loadScript[src]; rej(new Error('are you offline?')) };
+	document.head.append(t);
+});
+// Sign in with Google: true once you are, false if you close it
+function signIn() {
+	return new Promise(res => {
+		let done = false;
+		const s = sheet('Sign in', `<p class="legend">Sign in to comment, record and correct. Your Google name shows on what you post; your email stays private.</p><div class="gbtn"></div>`, {onclose: () => done || res(false)});
+		const box = s.querySelector('.gbtn');
+		(async () => {
+			const {google: client} = await social.config();
+			await loadScript('https://accounts.google.com/gsi/client');
+			google.accounts.id.initialize({client_id: client, callback: async ({credential}) => {
+				try {
+					const r = await fetch(`${server()}/v1/login`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({credential})}), j = await r.json();
+					if (!r.ok) throw new Error(j.error || r.status);
+					S.auth = {token: j.token, ...j.user}; persist(); social.reset();
+					done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
+				} catch (e) { toast('Couldn’t sign in: ' + e.message) }
+			}});
+			google.accounts.id.renderButton(box, {theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with'});
+		})().catch(e => { box.textContent = 'Couldn’t open Google sign-in: ' + e.message });
+	});
+}
+function signOut() { S.auth = null; persist(); social.reset(); window.google?.accounts.id.disableAutoSelect() }
+// Your name, asked once (on comments, recordings, corrections), when there's no signing in
 function askName() {
 	if (S.name) return true;
 	const n = prompt('Your name, as others will see it:', '');
@@ -1035,7 +1076,7 @@ async function openComments(card) {
 	if (card?.kind !== 'passage') return;
 	learn(card, 'comments');
 	const name = `${esc(bookName(card.b))} ${refText(card.b, card.c, card.v1, card.v2)}`;
-	const hint = `Add a comment${S.name ? ` as ${esc(S.name)}` : ''}…`;
+	const hint = `Add a comment${myName() ? ` as ${esc(myName())}` : ''}…`;
 	const foot = `<div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="1000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
 	let take = null, cancel = null;
 	const s = sheet(`Comments · ${name}`, '<div class="empty">Loading…</div>', {foot, onclose: () => cancel?.()});
@@ -1093,10 +1134,10 @@ async function openComments(card) {
 	ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px' };
 	btn.onclick = async () => {
 		const text = ta.value.trim();
-		if ((!text && !take) || !askName()) return;
+		if ((!text && !take) || !await ready()) return;
 		btn.disabled = true;
 		try {
-			await social.post('comment', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, name: S.name, text,
+			await social.post('comment', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, name: myName(), text,
 				...(take && {audio: take.blob, dur: Math.round(take.dur), tr: noteKey(activeText(card.b).path)})});
 			ta.value = ''; ta.style.height = ''; setTake(null);
 			await draw(true);
@@ -1155,10 +1196,10 @@ async function openRecord(card) {
 	};
 	const cancel = recButton(s.querySelector('.mic-btn'), t => { st.textContent = `Recording ${t}… tap ■ to stop`; tk.innerHTML = ''; save.hidden = true }, setTake);
 	save.onclick = async () => {
-		if (!take || !askName()) return;
+		if (!take || !await ready()) return;
 		save.disabled = true;
 		try {
-			await social.post('recording', {b, c, v1: card.v1, v2: card.v2, tr: noteKey(tr), name: S.name, dur: Math.round(take.dur), audio: take.blob});
+			await social.post('recording', {b, c, v1: card.v1, v2: card.v2, tr: noteKey(tr), name: myName(), dur: Math.round(take.dur), audio: take.blob});
 			setTake(null); st.textContent = 'Saved. Record again to replace yours.';
 			await draw(true);
 			if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
@@ -1198,12 +1239,12 @@ async function openEdit(card) {
 			return next === (S.edits[k] ?? null) ? null : {k, next, path: x.dataset.p, v: +x.dataset.v};
 		}).filter(Boolean);
 		if (!changed.length) return s.close();
-		if (!askName()) return;
+		if (!await ready()) return;
 		for (const x of changed) x.next == null ? delete S.edits[x.k] : S.edits[x.k] = x.next;
 		persist(); s.close();
 		if (current === card) show(card, 'in-book');
 		try {
-			for (const x of changed) await social.post('edit', {b, c, v: x.v, tr: noteKey(x.path), text: x.next || '', name: S.name});
+			for (const x of changed) await social.post('edit', {b, c, v: x.v, tr: noteKey(x.path), text: x.next || '', name: myName()});
 			toast(social.shared() ? 'Saved, and sent for the translators' : 'Saved on this device');
 		} catch (e) { toast('Saved here; couldn’t send it: ' + e.message) }
 	};
@@ -1398,8 +1439,9 @@ async function openSettings() {
 		<div class="chips"><button class="chip ord-c" data-v="chrono">Chronological</button><button class="chip ord-c" data-v="canon">Bible order</button></div>
 		<h4>Commentaries counted (downloaded once, then offline)</h4>
 		<div class="chips">${nps.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>
-		<h4>Your name (on comments)</h4>
-		<div class="row"><input type="text" id="nm" maxlength="40" value="${esc(S.name)}" placeholder="Anonymous"></div>
+		<h4>You</h4>
+		<div class="row" id="acct"></div>
+		<div class="row" id="nmRow"><input type="text" id="nm" maxlength="40" value="${esc(S.name)}" placeholder="Your name (on comments): Anonymous"></div>
 		<h4>Comments server</h4>
 		<div class="row"><input type="url" id="srv" value="${esc(S.server)}" placeholder="${esc(COMMENTS_SERVER || 'None: comments stay on this device')}"></div>
 		<p class="legend">${COMMENTS_SERVER ? 'Leave it empty for the app’s own server.' : 'Set up one with utils/swipe-server (a free Cloudflare Worker) and everyone using the app shares comments and likes.'}</p>
@@ -1438,12 +1480,22 @@ async function openSettings() {
 		trs = [...S.trs]; s.close(); apply(true);
 	};
 	drawChips();
+	// Signed in (with a picture, and a way out), or a button to, if the server has Google; else your name, typed
+	const drawAcct = async () => {
+		const g = (await social.config()).google, a = s.querySelector('#acct');
+		s.querySelector('#nmRow').hidden = !!(g || S.auth);
+		a.innerHTML = S.auth ? `${S.auth.picture ? `<img class="me" src="${esc(S.auth.picture)}" alt="" referrerpolicy="no-referrer">` : ''}<span>Signed in as <b>${esc(S.auth.name)}</b></span><button class="btn" id="out">Sign out</button>`
+			: g ? '<button class="btn" id="in">Sign in with Google</button><span class="legend">to comment, record and correct</span>' : '';
+		a.querySelector('#out')?.addEventListener('click', () => { signOut(); drawAcct() });
+		a.querySelector('#in')?.addEventListener('click', async () => { await signIn(); drawAcct() });
+	};
+	drawAcct();
 	const close = s.close, was = () => JSON.stringify([S.layout, S.size, S.order, S.notes, S.server]), before = was();
 	s.close = () => {
 		close();
 		S.name = s.querySelector('#nm').value.trim().slice(0, 40);
 		const srv = s.querySelector('#srv').value.trim();
-		if (srv !== S.server) { S.server = srv; social.cache.clear() }
+		if (srv !== S.server) { S.server = srv; if (S.auth) signOut(); social.reset() }
 		const trChanged = trs.length && trs.join() !== S.trs.join();
 		if (trs.length) S.trs = trs;
 		if (nts.join() !== (S.notes || []).join()) S.notes = nts;

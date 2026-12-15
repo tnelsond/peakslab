@@ -11,7 +11,12 @@
 //   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio}: a verse read aloud; one per device a verse a translation (again: replaced)
 //   POST /v1/edit    {b, c, v, tr, text, name, d}: a correction; one per device a verse a translation (again: replaced; empty: taken back)
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
-// d is the app's random id for the device: it keeps one like per device, and counts posts for the limit.
+//   GET  /v1/config -> {google: the Google client id, or null}
+//   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
+// Signed in (the token as "Authorization: Bearer …"), you are your Google account on every device: your name is
+// its name, and with GOOGLE_CLIENT_ID set, only those signed in can comment, record and correct.
+// d is the app's random id for the device. Who you are (the device column): "g:" and your Google id when signed in,
+// else the device: it keeps one like per person, one recording and correction a verse, and counts posts for the limit.
 
 // The pages allowed to use it (the app's address); '*' for any
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
@@ -22,7 +27,7 @@ const BOOKS = new Set('gen exo lev num deu jos jdg rut 1sa 2sa 1ki 2ki 1ch 2ch e
 const cors = req => {
 	const o = req.headers.get('Origin') || '';
 	const allow = ORIGINS.includes('*') ? '*' : ORIGINS.includes(o) ? o : ORIGINS[0];
-	return {'Access-Control-Allow-Origin': allow, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin'};
+	return {'Access-Control-Allow-Origin': allow, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '86400', 'Vary': 'Origin'};
 };
 const json = (req, data, status = 200) => new Response(JSON.stringify(data), {status, headers: {'Content-Type': 'application/json', ...cors(req)}});
 const bad = (req, error, status = 400) => json(req, {error}, status);
@@ -43,6 +48,45 @@ async function store(env, p, kind, now) {
 	await env.AUDIO.put(key, f.stream ? f.stream() : f, {httpMetadata: {contentType: f.type}});
 	return key;
 }
+// ---- Signing in with Google: the app sends Google's ID token once (/v1/login), checked against Google's keys;
+// back comes this server's own token (signed with the SESSION_KEY secret), good for 180 days ----
+const enc = s => new TextEncoder().encode(s);
+const b64u = {
+	to: buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
+	from: s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)),
+};
+const unjson = s => JSON.parse(new TextDecoder().decode(b64u.from(s)));
+let certs = null; // Google's keys, fetched again after 6 hours (or for a key it hasn't)
+async function googleKey(kid) {
+	for (const fresh of [false, true]) {
+		if (fresh || !certs || Date.now() - certs.at > 6 * 3600e3) certs = {at: Date.now(), keys: (await (await fetch('https://www.googleapis.com/oauth2/v3/certs')).json()).keys};
+		const k = certs.keys.find(k => k.kid === kid);
+		if (k) return crypto.subtle.importKey('jwk', k, {name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256'}, false, ['verify']);
+	}
+	return null;
+}
+// Google's ID token: its claims ({sub, name, email, picture}) if it's genuine, for this app, and not expired
+async function google(env, jwt) {
+	const [h, p, sig] = String(jwt).split('.'), head = unjson(h), claims = unjson(p), key = head.alg === 'RS256' && await googleKey(head.kid);
+	if (!key || !await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64u.from(sig), enc(h + '.' + p))) return null;
+	return claims.aud === env.GOOGLE_CLIENT_ID && ['accounts.google.com', 'https://accounts.google.com'].includes(claims.iss) && claims.exp * 1000 > Date.now() ? claims : null;
+}
+const hmac = env => crypto.subtle.importKey('raw', enc(env.SESSION_KEY), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign', 'verify']);
+async function issue(env, u) {
+	const p = b64u.to(enc(JSON.stringify({...u, exp: Date.now() + 180 * 864e5})));
+	return p + '.' + b64u.to(await crypto.subtle.sign('HMAC', await hmac(env), enc(p)));
+}
+// The signed-in person ({id, name}), or null
+async function signedIn(env, req) {
+	const [p, sig] = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/, '').split('.');
+	if (!p || !sig || !env.SESSION_KEY) return null;
+	try {
+		if (!await crypto.subtle.verify('HMAC', await hmac(env), b64u.from(sig), enc(p))) return null;
+		const u = unjson(p);
+		return u.exp > Date.now() ? u : null;
+	} catch (e) { return null }
+}
+
 // Too many from this device (or address) this past hour?
 const over = (db, table, d, ip, now, n) => db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE (device = ?1 OR (?2 != '' AND ip = ?2)) AND ts > ?3`).bind(d, ip, now - LIMIT.per).first().then(r => r.n >= n);
 // A POST's fields: JSON, or a multipart form (with a recording); its numbers numbers
@@ -57,8 +101,18 @@ export default {
 		if (req.method === 'OPTIONS') return new Response(null, {headers: cors(req)});
 		const url = new URL(req.url), db = env.DB;
 		try {
+			const user = await signedIn(env, req);
+			if (req.method === 'GET' && url.pathname === '/v1/config') return json(req, {google: env.GOOGLE_CLIENT_ID || null});
+			if (req.method === 'POST' && url.pathname === '/v1/login') {
+				const g = env.GOOGLE_CLIENT_ID && env.SESSION_KEY && await google(env, (await req.json().catch(() => ({}))).credential).catch(() => null);
+				if (!g) return bad(req, 'Couldn’t sign you in', 401);
+				const u = {id: 'g:' + g.sub, name: String(g.name || g.email || 'Anonymous').slice(0, 40), picture: g.picture || ''};
+				await db.prepare(`INSERT INTO users (id, name, email, picture, ts) VALUES (?1, ?2, ?3, ?4, ?5)
+					ON CONFLICT (id) DO UPDATE SET name = ?2, email = ?3, picture = ?4, seen = ?5`).bind(u.id, u.name, g.email || '', u.picture, Date.now()).run();
+				return json(req, {token: await issue(env, {id: u.id, name: u.name}), user: u});
+			}
 			if (req.method === 'GET' && url.pathname === '/v1/chapter') {
-				const b = url.searchParams.get('b'), c = +url.searchParams.get('c'), d = device(url.searchParams.get('d')) || '';
+				const b = url.searchParams.get('b'), c = +url.searchParams.get('c'), d = user?.id || device(url.searchParams.get('d')) || '';
 				if (!BOOKS.has(b) || !int(c)) return bad(req, 'Which chapter?');
 				const [cs, ls, ns, rs, es] = await db.batch([
 					db.prepare(`SELECT id, v1, v2, name, text, ts, tr, audio, dur,
@@ -104,8 +158,11 @@ export default {
 				return json(req, r.results);
 			}
 			if (req.method !== 'POST') return bad(req, 'Not found', 404);
-			const p = await fields(req).catch(() => ({})), d = device(p.d), ip = req.headers.get('CF-Connecting-IP') || '';
+			const p = await fields(req).catch(() => ({})), d = user?.id || device(p.d), ip = req.headers.get('CF-Connecting-IP') || '';
 			if (!d) return bad(req, 'Which device?');
+			if (url.pathname !== '/v1/like' && env.GOOGLE_CLIENT_ID && !user) return bad(req, 'Sign in first', 401);
+			if (user && await db.prepare('SELECT 1 FROM users WHERE id = ? AND banned = 1').bind(user.id).first()) return bad(req, 'You can’t post here', 403);
+			if (user) p.name = user.name;
 			const now = Date.now();
 			if (url.pathname === '/v1/comment') {
 				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', text = String(p.text || '').trim(), voiced = p.audio != null;

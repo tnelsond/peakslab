@@ -17,9 +17,12 @@ The recordings are Opus at 16 kbps, mono (Safari: AAC, as small as it makes it):
 verse, 600 MB for a whole Bible read once. R2's free plan keeps 10 GB, with nothing to pay for downloads. They're
 filed under their translation, book, chapter and verse: `km-ulb/gen/1/1/verse-1765800000000-a1b2c3d4.webm`.
 
-There are no accounts. Each copy of the app makes a random device id, which keeps one like per device and limits
-how many comments a device (or an address) can post in an hour. Someone determined can get around that: if spam
-shows up, hide a comment with `UPDATE comments SET hidden = 1 WHERE id = …`.
+People sign in with Google to comment, record and correct (liking needs no account). Signed in, you're your Google
+account on every device: your Google name is on what you post, and your likes, recordings and corrections are yours
+wherever you sign in. Google's ID token is checked once against Google's keys (`/v1/login`); the server then gives
+its own token, signed with `SESSION_KEY`, good for 180 days. Emails are kept (in `users`) only for moderation.
+Without `GOOGLE_CLIENT_ID` there's no signing in: anyone can post, under whatever name they type, each copy of the
+app known by a random device id. Either way a person (or an address) can only post so much in an hour.
 
 ## Set it up
 
@@ -29,11 +32,18 @@ npx wrangler login
 npx wrangler d1 create peakslab-swipe        # paste the database_id it prints into wrangler.toml
 npx wrangler d1 execute peakslab-swipe --remote --file schema.sql
 npx wrangler r2 bucket create peakslab-swipe-audio   # (R2 asks for a card once, in the dashboard, even on the free plan)
+openssl rand -base64 32 | npx wrangler secret put SESSION_KEY
 npx wrangler deploy                          # prints the address, https://peakslab-swipe.<you>.workers.dev
 ```
 
 Then put that address in `COMMENTS_SERVER` at the top of `swipe/swipe.js` (and `make filelist`, so the
 service worker updates it). A reader can also set one in Settings → Comments server.
+
+Sign in with Google: in the [Google Cloud console](https://console.cloud.google.com/apis/credentials), Create
+credentials → OAuth client ID → Web application, with Authorized JavaScript origins `https://peakslab.org`,
+`http://localhost` and `http://localhost:8000` (no redirect URIs). The consent screen needs only the app's name and
+your email; publish it (In production) so anyone can sign in. Put the client id in `GOOGLE_CLIENT_ID` in
+`wrangler.toml` and deploy again. (To test without it: `.dev.vars` with `SESSION_KEY=…`, and `npx wrangler dev`.)
 
 `ORIGINS` in `worker.js` lists the pages allowed to use it: `https://peakslab.org` and the local server.
 
@@ -42,6 +52,9 @@ service worker updates it). A reader can also set one in Settings → Comments s
 - `GET /v1/chapter?b=gen&c=1&d=DEVICE`: the chapter's comments `[{id, v1, v2, name, text, ts, likes, mine}]` and
   likes `[{v1, v2, n, mine}]` and the commentaries' paragraphs' likes `{id: {n, mine}}`
 - `GET /v1/books`: likes by book `{gen: 120, …}` (books liked more come up more)
+- `GET /v1/config`: `{google: the client id, or null}`
+- `POST /v1/login {credential}` (Google's ID token) → `{token, user: {id, name, picture}}`; then `Authorization: Bearer TOKEN`
+  on every request (`d`, the device, still goes along: it's who you are when not signed in)
 - `GET /v1/audio/KEY`: a recording
 - `GET /v1/recordings?tr=km-ulb`, `GET /v1/edits?tr=km-ulb`: all of a translation's (`[{b, c, v1, v2, name, audio, dur, ts}]`,
   `[{b, c, v, text, name, ts}]`), to take them out
@@ -67,4 +80,5 @@ npx wrangler d1 execute peakslab-swipe --remote --command "SELECT id, b, c, v1, 
 npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE comments SET hidden = 1 WHERE id = 123"
 npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE recordings SET hidden = 1 WHERE id = 45"
 npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE edits SET hidden = 1 WHERE id = 67"
+npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE users SET banned = 1 WHERE email = 'spammer@example.com'"
 ```

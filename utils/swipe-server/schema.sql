@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS comments (
 	b TEXT NOT NULL, c INTEGER NOT NULL, v1 INTEGER NOT NULL, v2 INTEGER NOT NULL, -- the passage: book (gen ...), chapter, verses
 	name TEXT NOT NULL, text TEXT NOT NULL,
 	tr TEXT, audio TEXT, dur INTEGER, -- a spoken comment: the translation it was made in, its recording (R2's key), seconds
-	device TEXT NOT NULL, -- the app's random id for this phone or browser (not an account: anyone can make a new one)
+	device TEXT NOT NULL, -- who: "g:" and their Google id, signed in; else the app's random id for this phone or browser
 	ip TEXT, ts INTEGER NOT NULL,
 	hidden INTEGER NOT NULL DEFAULT 0 -- 1: taken down (UPDATE comments SET hidden = 1 WHERE id = ...)
 );
@@ -42,3 +42,9 @@ CREATE TABLE IF NOT EXISTS edits ( -- a correction to a verse, in a translation:
 CREATE INDEX IF NOT EXISTS edits_chapter ON edits (b, c);
 CREATE INDEX IF NOT EXISTS edits_tr ON edits (tr, b, c, v);
 CREATE INDEX IF NOT EXISTS edits_device ON edits (device, ts);
+CREATE TABLE IF NOT EXISTS users ( -- signed in with Google (the email is kept for moderation, never sent out)
+	id TEXT PRIMARY KEY, -- "g:" and the Google id
+	name TEXT NOT NULL, email TEXT NOT NULL, picture TEXT NOT NULL,
+	ts INTEGER NOT NULL, seen INTEGER,
+	banned INTEGER NOT NULL DEFAULT 0 -- 1: can't post (UPDATE users SET banned = 1 WHERE email = ...)
+);
