@@ -940,7 +940,9 @@ function progress() {
 	let streak = 0;
 	for (let i = S.days[today()] ? 0 : 1; S.days[today(i)]; i++) streak++;
 	const seq = order().filter(has);
-	return {pct: +bibleTotal().toFixed(3), verses: seq.reduce((n, b) => n + readCount(b), 0), week: [0, 1, 2, 3, 4, 5, 6].reduce((n, i) => n + (S.days[today(i)] || 0), 0),
+	const verses = seq.reduce((n, b) => n + readCount(b), 0);
+	// reads: all time, every verse you've read (from before the app kept days too) and each time again
+	return {pct: +bibleTotal().toFixed(3), verses, reads: verses + Object.values(S.again).reduce((n, k) => n + k, 0), week: [0, 1, 2, 3, 4, 5, 6].reduce((n, i) => n + (S.days[today(i)] || 0), 0),
 		today: S.days[today()] || 0, streak, books: seq.filter(isDone).length, at: S.readAt ? `${S.readAt.b} ${S.readAt.c}:${S.readAt.v1}` : ''};
 }
 const sendProgress = (() => {
@@ -952,7 +954,7 @@ const sendProgress = (() => {
 // You and your friends, ranked: this week's verses, days in a row, or how much of the Bible; add one by their code
 async function openFriends(add) {
 	const s = sheet('Friends', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
-	const RANK = {week: ['This week', p => p.week || 0, n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`], streak: ['Days in a row', p => p.streak || 0, n => `${n} day${n === 1 ? '' : 's'} 🔥`], pct: ['Bible', p => p.pct || 0, n => `${n.toFixed(1)}%`]};
+	const RANK = {all: ['All time', p => p.reads ?? p.verses ?? 0, n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`], week: ['This week', p => p.week || 0, n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`], streak: ['Days in a row', p => p.streak || 0, n => `${n} day${n === 1 ? '' : 's'} 🔥`], pct: ['Bible', p => p.pct || 0, n => `${n.toFixed(1)}%`]};
 	const draw = async () => {
 		if (!server()) { body.innerHTML = '<div class="empty">Friends need the comments server (Settings).</div>'; return }
 		if (!S.auth) {
@@ -965,13 +967,13 @@ async function openFriends(add) {
 		let j;
 		try { const r = await fetch(`${server()}/v1/friends`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
 		catch (e) { body.innerHTML = `<div class="empty">Couldn’t load your friends: ${esc(e.message)}</div>`; return }
-		const by = RANK[S.friendsBy] ? S.friendsBy : 'week', [, val, fmt] = RANK[by];
+		const by = RANK[S.friendsBy] ? S.friendsBy : 'all', [, val, fmt] = RANK[by];
 		const all = [...(j.me ? [{...j.me, me: true}] : []), ...j.friends].sort((x, y) => val(y.progress) - val(x.progress));
 		const where = p => { const b = (p.at || '').split(' ')[0]; return BOOK[b] ? ` · in ${esc(bookName(b))}` : '' };
 		body.innerHTML = `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
 			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
 				${x.picture ? `<img src="${esc(x.picture)}" referrerpolicy="no-referrer" alt="">` : `<span class="av" style="background:hsl(${hue(x.name)} 55% 48%)">${esc((x.name || '?')[0])}</span>`}
-				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : ''}</b><small>${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row · ${p.books || 0} books${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
+				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} verses read · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row · ${p.books || 0} books${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
 				<span class="score">${fmt(val(p))}</span>${x.me ? '' : `<button class="unf" data-c="${esc(x.code)}" title="Remove">×</button>`}</div>` }).join('')}
 			${j.friends.length ? '' : '<p class="legend">No friends yet: send them an invite, or add theirs.</p>'}
 			<div class="sec">Add a friend</div>
