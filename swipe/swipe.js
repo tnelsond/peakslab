@@ -1254,7 +1254,7 @@ async function openFriends(add) {
 		body.querySelector('#add').onclick = async () => { const code = body.querySelector('#fc').value.trim(); if (!code) return; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { return toast(e.message) } draw() };
 		body.querySelector('#inv').onclick = async e => {
 			e.preventDefault();
-			const url = `${location.origin}/swipe/?friend=${j.me?.code}`, text = 'Read the Bible with me on PeakSlab Swipe';
+			const url = `${location.origin}${location.pathname}?friend=${j.me?.code}`, text = i18n.tr('Read the Bible with me on PeakSlab Swipe');
 			try { if (navigator.share) await navigator.share({text, url}); else { await navigator.clipboard.writeText(`${text}: ${url}`); toast('Invite copied') } } catch (e) { /* cancelled */ }
 		};
 	};
@@ -1331,7 +1331,7 @@ function showEmpty() {
 	deck.addEventListener('contextmenu', e => { if (e.target.closest('.card-body')) e.preventDefault() });
 	const stamps = o => { el?.querySelectorAll('.stamp').forEach(s => s.style.opacity = s.classList.contains('yes') ? Math.max(0, Math.min(1, o / 110)) : Math.max(0, Math.min(1, -o / 110))) };
 	deck.addEventListener('pointerdown', e => {
-		if (busy || e.button > 0 || e.target.closest('button, a')) return;
+		if (busy || e.button > 0 || e.target.closest('button:not(.og), a')) return; // (a Hebrew or Greek word: a tap picks it, a swipe swipes)
 		el = deck.querySelector('.card:last-child'); if (!el) return;
 		x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dx = dy = 0; axis = null; hold = null;
 		const w = e.target.closest('.tr [data-w]');
@@ -1913,6 +1913,8 @@ async function openSettings() {
 		<div class="chips" id="ttsTr"></div>
 		<div class="chips" style="margin-top:6px">${[.8, 1, 1.2, 1.4].map(r => `<button class="chip rate" data-r="${r}">${r}×</button>`).join('')}</div>
 		<p class="legend">The speech your phone has. Khmer needs a Khmer voice (on Android: Settings → Text-to-speech → Google → install Khmer).</p>
+		<h4>The app’s language</h4>
+		<div class="chips">${['en', ...Object.keys(UI).filter(k => k !== 'xx' && Object.keys(UI[k]).length)].map(l => { const d = Object.keys(ab).find(k => ab[k][0] === l); return `<button class="chip ui-l${(S.ui || 'en') === l ? ' on' : ''}" data-l="${l}">${d ? `${ab[d][3] || ''} ${d[0].toUpperCase()}${d.slice(1)}` : l}</button>` }).join('')}</div>
 		<h4>Text size</h4>
 		<div class="row"><button class="btn" id="szm">A−</button><span id="szv">${S.size}px</span><button class="btn" id="szp">A+</button></div>
 		<h4>Reading plan</h4>
@@ -1951,6 +1953,7 @@ async function openSettings() {
 	s.querySelectorAll('.rate').forEach(c => c.onclick = () => { S.ttsRate = +c.dataset.r; drawChips() });
 	s.querySelector('#szp').onclick = () => size(1);
 	s.querySelector('#prog').onclick = openProgress;
+	s.querySelectorAll('.ui-l').forEach(c => c.onclick = () => { S.ui = c.dataset.l; persist(); location.reload() });
 	s.querySelector('#savedList').onclick = () => { s.close(); openSaved() };
 	s.querySelector('#reset').onclick = () => {
 		if (!confirm('Start over? Your place in every book is forgotten (your comments stay).')) return;
@@ -1998,6 +2001,73 @@ async function apply(reload) {
 	show(c, 'in-book');
 }
 
+// ---- Your language: /swipe/khmer (or /swipe/km) is Swipe in Khmer: its interface, and a new reader's Bible ----
+const pathLang = decodeURIComponent(location.pathname).replace(/^\/swipe\/?/, '').split('/')[0].toLowerCase();
+const firstTime = localStorage.getItem(KEY) == null;
+async function langOfPath() {
+	if (!pathLang) return;
+	const f = await engine.files, ab = f.abbr || {}, dir = Object.keys(ab).find(d => d === pathLang || ab[d][0] === pathLang);
+	if (!dir) return;
+	S.ui = ab[dir][0];
+	const b = firstTime && f.dicts.map(d => d[0]).find(p => p.startsWith(dir + '/bible/text/'));
+	if (b) S.trs = [b];
+	persist();
+}
+// The interface in your language (S.ui): what the page draws in English, put in its words as it's drawn, from
+// UI[S.ui] (i18n.js). A text is looked up whole, else each part between " · "; "{n} verses" stands for any
+// number of verses ({n}, {m}: numbers; any other {name}: any words). The Bible, names and what people wrote
+// are left as they are. UI.xx collects what isn't there yet (i18n.missing()), to translate.
+const i18n = (() => {
+	let dict = null, pats = [];
+	const missing = new Set(), done = new WeakMap();
+	const SKIP = '.verse, .tr, .tg-verse, .og, .c-text, .c-name b, .read-me, .diff, .ed-who b, .refbtn b, .who b, .voice small, .lang-h, textarea, script, style, .saved-item b';
+	const part = t => {
+		if (!/[A-Za-z]/.test(t)) return t;
+		if (dict[t] != null) return dict[t];
+		for (const [re, names, out] of pats) { const m = re.exec(t); if (m) return names.reduce((o, n, i) => o.replace(`{${n}}`, m[i + 1]), out) }
+		missing.add(t);
+		return t;
+	};
+	const tr = s => {
+		if (!dict || !s) return s;
+		const [, a, t, z] = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
+		if (!t) return s;
+		return a + (dict[t] ?? (t.includes(' · ') ? t.split(' · ').map(x => part(x.trim())).join(' · ') : part(t))) + z;
+	};
+	const text = n => {
+		if (done.get(n) === n.data || n.parentElement?.closest(SKIP)) return;
+		const x = tr(n.data);
+		if (x !== n.data) n.data = x;
+		done.set(n, n.data);
+	};
+	const attrs = el => { for (const a of ['placeholder', 'title', 'aria-label']) { const v = el.getAttribute?.(a); if (v && !el.closest(SKIP)) { const x = tr(v); if (x !== v) el.setAttribute(a, x) } } };
+	const walk = root => {
+		if (root.nodeType === 3) return text(root);
+		if (root.nodeType !== 1) return;
+		attrs(root);
+		const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+		for (let n; n = w.nextNode();) n.nodeType === 3 ? text(n) : attrs(n);
+	};
+	return {
+		tr, missing: () => [...missing].sort(),
+		start(lang) {
+			if (!lang || lang === 'en' || !UI[lang] || (lang !== 'xx' && !Object.keys(UI[lang]).length)) return;
+			dict = UI[lang];
+			pats = Object.entries(dict).filter(([k]) => /\{\w+\}/.test(k)).map(([k, v]) => {
+				const names = [...k.matchAll(/\{(\w+)\}/g)].map(m => m[1]);
+				const re = new RegExp('^' + k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, (_, n) => /^[nmk]$/.test(n) ? '([\\d.,]+%?)' : '(.+?)') + '$');
+				return [re, names, v];
+			});
+			document.documentElement.lang = lang;
+			document.title = tr(document.title);
+			walk(document.body);
+			new MutationObserver(ms => { for (const m of ms) m.type === 'childList' ? m.addedNodes.forEach(walk) : m.type === 'characterData' ? text(m.target) : attrs(m.target) })
+				.observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['placeholder', 'title', 'aria-label']});
+			for (const f of ['confirm', 'prompt', 'alert']) { const o = window[f].bind(window); window[f] = (m, ...r) => o(tr(m), ...r) }
+		},
+	};
+})();
+
 // ---- Start ----
 $('#shelfBtn').onclick = openShelf;
 $('#setBtn').onclick = openSettings;
@@ -2044,6 +2114,8 @@ addEventListener('resize', () => {
 
 (async () => {
 	try {
+		await langOfPath();
+		i18n.start(S.ui);
 		await loadTexts();
 		migrate();
 		// Where you were: on a side trip, the journey card first (with the side trip to go back to)
