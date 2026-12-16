@@ -107,7 +107,14 @@ button { font: inherit; color: inherit; cursor: pointer }
 .rail button { border: 0; background: none; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 2px; font: 600 12px/1.1 system-ui, sans-serif; text-shadow: 0 1px 3px #000c; padding: 0 }
 .rail .lk.on svg { fill: var(--accent); stroke: var(--accent) }
 .card { -webkit-touch-callout: none }
-.card-body .hl { background: color-mix(in srgb, #ffd84d 50%, transparent) }
+.card-body [data-hl] { background: color-mix(in srgb, var(--hl) 50%, transparent) }
+[data-hl=y], .sw[data-c=y] { --hl: #ffd84d } [data-hl=g], .sw[data-c=g] { --hl: #6fe08a } [data-hl=b], .sw[data-c=b] { --hl: #6cc0ff } [data-hl=p], .sw[data-c=p] { --hl: #ff8fd0 } [data-hl=o], .sw[data-c=o] { --hl: #ffa64d }
+.hlbar { display: none; position: absolute; bottom: 100%; left: 0; margin-bottom: 10px; gap: 9px; align-items: center; padding: 7px 10px; border-radius: 22px; background: #000b; text-shadow: none }
+.hling .hlbar { display: flex }
+.hlbar .sw { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff6; background: var(--hl, #333); color: #fff; font-size: 14px; padding: 0 }
+.hlbar .sw.on { border-color: #fff; box-shadow: 0 0 0 2px #fff8 }
+.hlbar .done { border: 0; background: none; color: #fff; font: 700 13px system-ui, sans-serif; padding: 0 4px }
+.rail .hlb.on svg { stroke: #ffd84d }
 .lang-h { font: 800 15px/1.2 system-ui, sans-serif; padding: 16px 0 0; border-top: 1px solid var(--line); margin-top: 8px }
 .lang-h:first-child, .banner + .lang-h { border-top: 0; margin-top: 0 }
 .c-tr { font: 700 9.5px/1 system-ui, sans-serif; letter-spacing: .06em; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 2px 4px; margin-left: 6px; vertical-align: 1px }
@@ -121,6 +128,13 @@ button { font: inherit; color: inherit; cursor: pointer }
 .friend .who b { display: block; font-size: 14.5px }
 .friend .who small { color: var(--muted); font-size: 12px }
 .friend .score { font: 800 15px/1 system-ui, sans-serif; white-space: nowrap }
+.friend { cursor: pointer }
+.act { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer }
+.act .ic { font-size: 18px; text-align: center }
+.act .what { min-width: 0; display: flex; flex-direction: column; gap: 3px; align-items: flex-start }
+.act .what small { color: var(--muted); font-size: 12px }
+.act .what em { font-style: normal; font-size: 14px; overflow-wrap: anywhere }
+.act .go { color: var(--muted); font-size: 22px }
 .friend .unf { border: 0; background: none; color: var(--muted); font-size: 20px; padding: 0 6px }
 .rail .nb { font-size: 10px; font-weight: 600; opacity: .8; margin-top: -1px }
 .c-act { display: block; border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 600; padding: 3px 0 0 }

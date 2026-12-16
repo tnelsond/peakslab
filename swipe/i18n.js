@@ -38,7 +38,8 @@ km: {
 	'Swipe up: the next verse': 'អូសឡើង៖ ខបន្ទាប់', 'Swipe down: the verse before': 'អូសចុះ៖ ខមុន',
 	'Swipe right: save it (go through your saved verses in Saved, at the top)': 'អូសទៅស្តាំ៖ រក្សាទុក (មើលខដែលបានរក្សាទុកនៅ «បានរក្សាទុក» ខាងលើ)',
 	'Swipe left: another book': 'អូសទៅឆ្វេង៖ គម្ពីរផ្សេង',
-	'Hold a word to highlight it (drag for more)': 'ចុចជាប់លើពាក្យដើម្បីគូសពណ៌ (អូសសម្រាប់ច្រើនទៀត)',
+	'Highlight (on the right): pick a colour, then touch a word or drag over words. Or hold a word': 'គូសពណ៌ (នៅខាងស្តាំ)៖ ជ្រើសពណ៌ រួចប៉ះពាក្យ ឬអូសលើពាក្យ។ ឬចុចជាប់លើពាក្យ',
+	'Friends: see how far they’ve read; tap one for their comments, recordings and taggings': 'មិត្តភក្តិ៖ មើលថាពួកគេអានដល់ណា ចុចលើម្នាក់ដើម្បីមើលមតិ ការថត និងការភ្ជាប់របស់គេ',
 	'Record: read it aloud (Listen plays it)': 'ថត៖ អានឮៗ (ស្តាប់ នឹងចាក់វា)', 'Edit: correct it': 'កែ៖ កែតម្រូវវា',
 	'Listen: it reads aloud and goes on by itself': 'ស្តាប់៖ វាអានឮៗ ហើយបន្តដោយខ្លួនឯង',
 	'People’s comments and the commentaries': 'មតិរបស់អ្នកដទៃ និងសេចក្តីអធិប្បាយ',
@@ -167,6 +168,13 @@ km: {
 	'This browser can’t read aloud': 'កម្មវិធីរុករកនេះមិនអាចអានឮៗបានទេ', 'This phone has no voice for {x}: trying anyway': 'ទូរស័ព្ទនេះគ្មានសំឡេងសម្រាប់ {x}៖ កំពុងសាកល្បងទោះយ៉ាងណា',
 	'{x} isn’t in these translations': '{x} មិនមាននៅក្នុងការបកប្រែទាំងនេះទេ', 'The first one': 'ទីមួយ', 'The start of this break': 'ការចាប់ផ្តើមនៃការសម្រាកនេះ', 'The start of {x}': 'ការចាប់ផ្តើមនៃ {x}',
 	'Sign in first': 'សូមចូលគណនីជាមុនសិន',
+	// Highlighting
+	'Highlight': 'គូសពណ៌', 'Highlight words, in colours': 'គូសពណ៌លើពាក្យ', 'Eraser': 'ជ័រលុប', 'This colour': 'ពណ៌នេះ',
+	'Touch a word, or drag over words, to highlight them': 'ប៉ះពាក្យ ឬអូសលើពាក្យ ដើម្បីគូសពណ៌',
+	// What a friend has posted
+	'What they’ve posted': 'អ្វីដែលគេបានផ្សាយ', 'What you’ve posted': 'អ្វីដែលអ្នកបានផ្សាយ', 'All': 'ទាំងអស់',
+	'Comment': 'មតិ', 'Taggings': 'ការភ្ជាប់', 'Correction': 'ការកែ', 'Corrections': 'ការកែ',
+	'Couldn’t load it: {x}': 'មិនអាចផ្ទុកបាន៖ {x}', 'You haven’t posted anything yet.': 'អ្នកមិនទាន់បានផ្សាយអ្វីនៅឡើយទេ។', 'Nothing posted yet.': 'មិនទាន់មានអ្វីផ្សាយនៅឡើយទេ។',
 },
 xx: {}, // (collects the English not yet translated: i18n.missing())
 };

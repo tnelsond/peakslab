@@ -22,6 +22,8 @@
 //   POST /v1/follow  {code, off} (signed in): a friend, by their friend code: friends both ways, or not any more
 //   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress, stats}, friends: [{code, name, picture, progress, stats, ts}]}
 //                                     (stats: {comments, recordings, tags}: how many each has made, here)
+//   GET  /v1/activity?code=CODE (signed in; yours or a friend's) -> [{kind, id, tr, b, c, v1, v2, text, audio, dur, ts}]: what they've
+//                                     posted, the newest first (kind: comment, recording, tag or edit; at most 300)
 //   GET  /v1/tags?tr=km-ulb&b=gen&c=1&d= -> [{id, v, links, name, ts, mine}]: a chapter's taggings (its words linked to the
 //                                     Hebrew or Greek: links {"0": [2, 3]}: the original's word 0 is the translation's words 2 and 3)
 //                                     (and cut: [12]: where its words were cut further, in the verse's text: the pieces numbered)
@@ -164,6 +166,18 @@ export default {
 					FROM users u JOIN progress p ON p.id = u.id`;
 				const [me, fs] = await db.batch([db.prepare(`${q} WHERE u.id = ?`).bind(user.id), db.prepare(`${q} JOIN follows f ON f.whom = u.id WHERE f.who = ? ORDER BY f.ts`).bind(user.id)]);
 				return json(req, {me: me.results[0] ? row(me.results[0]) : null, friends: fs.results.map(row)});
+			}
+			if (req.method === 'GET' && url.pathname === '/v1/activity') { // A friend's comments, recordings, taggings and corrections (or yours)
+				if (!user) return bad(req, 'Sign in first', 401);
+				const who = await db.prepare('SELECT p.id FROM progress p WHERE p.code = ?1 AND (p.id = ?2 OR EXISTS (SELECT 1 FROM follows WHERE who = ?2 AND whom = p.id))').bind(url.searchParams.get('code') || '', user.id).first('id');
+				if (!who) return bad(req, 'Not your friend', 404);
+				const r = await db.prepare(`SELECT * FROM (
+					SELECT 'comment' AS kind, id, tr, b, c, v1, v2, text, audio, dur, ts FROM comments WHERE device = ?1 AND hidden = 0
+					UNION ALL SELECT 'recording', id, tr, b, c, v1, v2, NULL, audio, dur, ts FROM recordings WHERE device = ?1 AND hidden = 0
+					UNION ALL SELECT 'tag', id, tr, b, c, v, v, NULL, NULL, NULL, ts FROM tags WHERE device = ?1 AND base IS NULL
+					UNION ALL SELECT 'edit', id, tr, b, c, v, v, text, NULL, NULL, ts FROM edits WHERE device = ?1 AND hidden = 0
+				) ORDER BY ts DESC LIMIT 300`).bind(who).all();
+				return json(req, r.results.map(x => ({...x, id: String(x.id)})));
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/books') { // Likes by book: {gen: 120, ...} (what's liked more comes up more)
 				const r = await db.prepare('SELECT b, COUNT(*) AS n FROM passage_likes GROUP BY b').all();

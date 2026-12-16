@@ -60,8 +60,9 @@ const HEAVY_NOTES = ['english/bible/notes/en-mhc.peak.m77']; // 10 MB: off until
 // ---- What's saved ----
 const S = Object.assign({
 	trs: DEFAULT_TRS, notes: null, layout: 'stack', size: 18, order: 'chrono', name: '', server: '',
-	pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], liked: {}, device: '', helped: false, edits: {}, auth: null, again: {}, days: {}, hl: {},
+	pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], liked: {}, device: '', helped: false, edits: {}, auth: null, again: {}, days: {}, hl: {}, hlColor: 'y',
 }, load(KEY, {}));
+for (const k in S.hl) if (typeof S.hl[k] === 'string') S.hl[k] = {y: S.hl[k]}; // (highlights from before colours: yellow)
 S.device ||= (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
 const persist = () => save(KEY, S);
 const order = () => S.order === 'canon' ? CANON : CHRONO;
@@ -192,23 +193,26 @@ function wordsOf(text, lang = 'en', cut = []) {
 // A translation's language: its file's name's start ("km-ulb": km)
 const langOf = path => noteKey(path).split('-')[0];
 // Shown: each word its own (numbered, to hold and highlight; Khmer's split by the browser's dictionary), its
-// {implied words} in italics, the words in marks highlighted (and the spaces between two of them)
+// {implied words} in italics, the words in marks highlighted in their colours (marks: word → colour; and the
+// spaces between two words of one colour)
 // (a word in a Strong's number's span: tap it for its entry)
 function verseHtml(text, lang = 'en', marks, strongs, cut) {
 	const xs = wordsOf(text, lang, cut);
 	return xs.map((x, i) => {
 		const sn = x.w != null && strongs?.find(([a, z]) => x.at >= a && x.at < z)?.[2];
-		if (x.w != null) return `<span data-w="${x.w}"${sn ? ` data-s="${esc(sn)}"` : ''}${marks?.has(x.w) ? ' class="hl"' : ''}>${esc(x.s)}</span>`;
-		const h = esc(x.s).replace(/\{/g, '<i>').replace(/\}/g, '</i>');
-		return marks?.has(xs[i - 1]?.w) && marks.has(xs[i + 1]?.w) && /^\s+$/.test(x.s) ? `<span class="hl">${h}</span>` : h;
+		if (x.w != null) return `<span data-w="${x.w}"${sn ? ` data-s="${esc(sn)}"` : ''}${marks?.has(x.w) ? ` data-hl="${marks.get(x.w)}"` : ''}>${esc(x.s)}</span>`;
+		const h = esc(x.s).replace(/\{/g, '<i>').replace(/\}/g, '</i>'), c = marks?.get(xs[i - 1]?.w);
+		return c && c === marks.get(xs[i + 1]?.w) && /^\s+$/.test(x.s) ? `<span data-hl="${c}">${h}</span>` : h;
 	}).join('');
 }
 const spoken = text => (text || '').replace(/[{}]/g, '');
 // A verse as you have it: your correction (Edit) in its place, if you made one
 const editKey = (path, b, c, v) => `${noteKey(path)} ${b} ${c}:${v}`;
 const verseIn = (t, ch, b, c, v) => { const e = S.edits[editKey(t.path, b, c, v)], x = ch.get(v); return e == null || !x ? x : {...x, text: e, strongs: null, html: verseHtml(e, langOf(t.path)), edited: true} };
-// Highlights: the words you held, in a translation: S.hl["km-ulb gen 1:1"] = "2-4,9" (the words' numbers)
-const hlOf = (path, b, c, v) => new Set(expand(S.hl[editKey(path, b, c, v)]));
+// Highlights: the words you highlighted, in a translation, by colour: S.hl["km-ulb gen 1:1"] = {y: "2-4", g: "9"} (the words' numbers)
+const HL = ['y', 'g', 'b', 'p', 'o']; // (yellow, green, blue, pink, orange: index.html has them; x: the eraser)
+let hlMode = false; // (🖍 on: a touch on a word highlights it, no holding)
+const hlOf = (path, b, c, v) => new Map(Object.entries(S.hl[editKey(path, b, c, v)] || {}).flatMap(([c, r]) => expand(r).map(w => [w, c])));
 
 // ---- A commentary: which verses it has notes on, a chapter's notes ----
 class Notes {
@@ -921,6 +925,7 @@ const ICON = {
 	play: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
 	pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
 	mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+	marker: '<svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L11 18H6v-5zM6 18l-2 2h6M12 7l5 5"/></svg>',
 	pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>',
 	tri: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg>',
 	stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
@@ -960,6 +965,7 @@ async function passageEl(card) {
 		<div class="card-body ${cols ? 'cols' : ''}">${html}</div>
 		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
 		<div class="caption">
+			<div class="hlbar">${[...HL, 'x'].map(c => `<button class="sw" data-c="${c}" title="${c === 'x' ? 'Eraser' : 'This colour'}">${c === 'x' ? '⌫' : ''}</button>`).join('')}<button class="done">Done</button></div>
 			${card.reason ? `<span class="why${card.ad ? ' ad' : ''}">${esc(card.reason)}</span>` : ''}
 			<div class="meta"></div>
 			${card.rec ? `<button class="goal" title="Change your goal">🎯 ${S.recGoal === 'all' ? 'Every verse, myself' : 'What nobody has recorded'} ⇄</button><div class="voices"></div><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
@@ -969,6 +975,7 @@ async function passageEl(card) {
 			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself)">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
 			<button class="rec" title="Record it (read it aloud)"${card.rec ? ' hidden' : ''}>${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
+			<button class="hlb" title="Highlight words, in colours">${ICON.marker}<span>Highlight</span></button>
 			<button class="edt" title="Correct it">${ICON.pencil}<span>Edit</span></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
@@ -979,6 +986,15 @@ async function passageEl(card) {
 	el.querySelector('.shr').onclick = () => share(card);
 	el.querySelector('.rec').onclick = () => openRecord(card);
 	el.querySelector('.edt').onclick = () => openEdit(card);
+	// Highlighting (🖍): its colours (and the eraser); on, a touch on a word paints it and the words you drag over
+	const hlSet = () => {
+		el.classList.toggle('hling', hlMode); el.querySelector('.hlb').classList.toggle('on', hlMode);
+		el.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', x.dataset.c === S.hlColor));
+	};
+	el.querySelector('.hlb').onclick = () => { hlMode = !hlMode; hlSet(); if (hlMode) toast('Touch a word, or drag over words, to highlight them') };
+	el.querySelectorAll('.sw').forEach(x => x.onclick = () => { S.hlColor = x.dataset.c; persist(); hlSet() });
+	el.querySelector('.hlbar .done').onclick = () => { hlMode = false; hlSet() };
+	hlSet();
 	el.querySelector('.tts').onclick = () => speech.toggle();
 	el.querySelector('.lk').onclick = () => S.liked[likeKey(card)] ? unsave(card) : saveHere();
 	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
@@ -1312,7 +1328,7 @@ async function openFriends(add) {
 			`<button class="stat" data-k="${k}"><span>${ic}</span><b>${RANK[k][1](j.me).toLocaleString()}</b><small>${w}</small>${j.friends.length ? `<em>#${place(k)} of ${all.length}</em>` : ''}</button>`).join('')}</div>` : '';
 		const where = p => { const b = (p.at || '').split(' ')[0]; return BOOK[b] ? ` · in ${esc(bookName(b))}` : '' };
 		body.innerHTML = prof + `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
-			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
+			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}" data-c="${esc(x.code)}" data-n="${esc(x.name)}" title="What they’ve posted"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
 				${x.picture ? `<img src="${esc(x.picture)}" referrerpolicy="no-referrer" alt="">` : `<span class="av" style="background:hsl(${hue(x.name)} 55% 48%)">${esc((x.name || '?')[0])}</span>`}
 				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} read · ${(x.stats?.tags || 0).toLocaleString()} tagged · ${(x.stats?.recordings || 0).toLocaleString()} recorded · ${(x.stats?.comments || 0).toLocaleString()} comments · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
 				<span class="score">${fmt(val(x))}</span>${x.me ? '' : `<button class="unf" data-c="${esc(x.code)}" title="Remove">×</button>`}</div>` }).join('')}
@@ -1321,6 +1337,7 @@ async function openFriends(add) {
 			<div class="row"><input id="fc" placeholder="Their friend code" maxlength="8" autocapitalize="characters"><button class="btn" id="add">Add</button></div>
 			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a></p>`;
 		body.querySelectorAll('.by, .stat').forEach(c => c.onclick = () => { S.friendsBy = c.dataset.k; persist(); draw() });
+		body.querySelectorAll('.friend').forEach(f => f.onclick = e => { if (!e.target.closest('.unf')) openActivity(f.dataset.c, f.dataset.n, f.classList.contains('me')) });
 		body.querySelectorAll('.unf').forEach(u => u.onclick = async () => { if (!confirm('Remove this friend?')) return; try { await social.post('follow', {code: u.dataset.c, off: true}) } catch (e) { toast(e.message) } draw() });
 		body.querySelector('#add').onclick = async () => { const code = body.querySelector('#fc').value.trim(); if (!code) return; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { return toast(e.message) } draw() };
 		body.querySelector('#inv').onclick = async e => {
@@ -1330,6 +1347,35 @@ async function openFriends(add) {
 		};
 	};
 	draw();
+}
+// Someone's comments, recordings, taggings and corrections (a friend's, or yours), the newest first: each takes you to its verse
+const KINDS = {comment: ['💬', 'Comments', 'Comment'], recording: ['🎙', 'Recordings', 'Recording'], tag: ['🏷', 'Taggings', 'Tagging'], edit: ['✎', 'Corrections', 'Correction']};
+async function openActivity(code, name, me) {
+	const s = sheet(esc(me ? 'What you’ve posted' : name), '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
+	let xs;
+	try { const r = await fetch(`${server()}/v1/activity?code=${encodeURIComponent(code)}`, {headers: authed()}); xs = await r.json(); if (!r.ok) throw new Error(xs.error || r.status) }
+	catch (e) { body.innerHTML = `<div class="empty">Couldn’t load it: ${esc(e.message)}</div>`; return }
+	let only = null;
+	const draw = () => {
+		const shown = xs.filter(x => (!only || x.kind === only) && BOOK[x.b]);
+		body.innerHTML = `<div class="chips"><button class="chip kd${only ? '' : ' on'}" data-k="">All · ${xs.length}</button>${Object.entries(KINDS).map(([k, [, l]]) => { const n = xs.filter(x => x.kind === k).length; return n ? `<button class="chip kd${only === k ? ' on' : ''}" data-k="${k}">${l} · ${n}</button>` : '' }).join('')}</div>
+			${shown.map(x => `<div class="act" data-i="${xs.indexOf(x)}"><span class="ic">${KINDS[x.kind][0]}</span><span class="what"><b>${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</b><small>${x.tr ? `${esc(x.tr.toUpperCase())} · ` : ''}${ago(x.ts)}</small>${x.text ? `<em>${esc(x.text)}</em>` : ''}${x.audio ? audBtn(x.audio, x.dur) : ''}</span><b class="go">›</b></div>`).join('') || `<div class="empty">${me ? 'You haven’t posted anything yet.' : 'Nothing posted yet.'}</div>`}`;
+		body.querySelectorAll('.kd').forEach(c => c.onclick = () => { only = c.dataset.k || null; draw() });
+		body.querySelectorAll('.act').forEach(a => a.onclick = e => { if (!e.target.closest('.aud')) visit(xs[a.dataset.i], me ? 'You' : name) });
+		bindAud(body);
+	};
+	draw();
+}
+// To a friend's comment, recording, tagging or correction: its verse (tagging: in Tag), and its sheet open
+async function visit(x, who) {
+	document.querySelectorAll('.sheet-bg').forEach(s => s.close?.());
+	const m = x.kind === 'tag' ? 'tag' : 'read';
+	if ((S.view || 'read') !== m) { useTrack(m); S.view = m; tabs() }
+	S.mode = x.b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? x.b : null; S.streak = S.bored = 0;
+	const card = {kind: 'passage', b: x.b, c: x.c, v1: x.v1, v2: x.v2, reason: `${who} · ${KINDS[x.kind][2]}`};
+	await show(card, 'in-book');
+	const tr = activeTexts().find(t => noteKey(t.path) === x.tr)?.path;
+	({comment: openComments, recording: openRecord, edit: openEdit})[x.kind]?.(card, tr);
 }
 
 async function show(card, enter = 'in-up') {
@@ -1386,15 +1432,23 @@ function showEmpty() {
 // Swiping: up and down move the screen, right and left throw the card; far or fast enough, it goes
 (() => {
 	let x0 = null, y0, t0, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null, strongT = null;
-	// Held (450 ms) on a word: it, and the words you drag over, highlighted (or, if it was, not any more)
+	// Held (450 ms) on a word, or touched while highlighting (🖍): it, and the words you drag over, in your colour
+	// (or, if it was that colour already, or with the eraser, not highlighted any more)
 	const paint = () => {
 		const a = Math.min(hold.from, hold.to), z = Math.max(hold.from, hold.to);
-		hold.tr.querySelectorAll('[data-w]').forEach(w => { const i = +w.dataset.w; w.classList.toggle('hl', i >= a && i <= z ? hold.on : hold.had.has(i)) });
+		hold.tr.querySelectorAll('[data-w]').forEach(w => { const i = +w.dataset.w, c = i >= a && i <= z ? hold.c : hold.had.get(i); if (c) w.dataset.hl = c; else delete w.dataset.hl });
+	};
+	const startHold = (w, id) => {
+		const tr = w.closest('.tr'), i = +w.dataset.w, had = new Map([...tr.querySelectorAll('[data-w][data-hl]')].map(x => [+x.dataset.w, x.dataset.hl]));
+		hold = {tr, from: i, to: i, c: S.hlColor === 'x' || had.get(i) === S.hlColor ? null : S.hlColor, had}; axis = 'hold';
+		deck.setPointerCapture(id); navigator.vibrate?.(12); paint();
 	};
 	const keep = async ({tr}) => {
 		const card = current, k = editKey(tr.dataset.p, card.b, card.c, +tr.closest('.verse').dataset.v);
-		const set = new Set([...tr.querySelectorAll('[data-w].hl')].map(w => +w.dataset.w));
-		set.size ? S.hl[k] = ranges(set) : delete S.hl[k];
+		const by = {};
+		tr.querySelectorAll('[data-w][data-hl]').forEach(w => (by[w.dataset.hl] ||= []).push(+w.dataset.w));
+		for (const c in by) by[c] = ranges(by[c]);
+		Object.keys(by).length ? S.hl[k] = by : delete S.hl[k];
 		persist();
 		const body = deck.querySelector('.card:last-child .card-body'); // (drawn again: the spaces between highlighted words too)
 		if (body && current === card) body.innerHTML = (await verseBlocks(card.b, card.c, card.v1, card.v2, card.tr)).html;
@@ -1407,11 +1461,7 @@ function showEmpty() {
 		x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dx = dy = 0; axis = null; hold = null;
 		const w = e.target.closest('.tr [data-w]');
 		clearTimeout(holdT);
-		if (w && current?.kind === 'passage') holdT = setTimeout(() => {
-			const tr = w.closest('.tr'), i = +w.dataset.w, had = new Set([...tr.querySelectorAll('[data-w].hl')].map(x => +x.dataset.w));
-			hold = {tr, from: i, to: i, on: !had.has(i), had}; axis = 'hold';
-			deck.setPointerCapture(e.pointerId); navigator.vibrate?.(12); paint();
-		}, 450);
+		if (w && current?.kind === 'passage') { if (hlMode) startHold(w, e.pointerId); else holdT = setTimeout(() => startHold(w, e.pointerId), 450) }
 	});
 	deck.addEventListener('pointermove', e => {
 		if (x0 == null || busy) return;
@@ -1706,11 +1756,11 @@ function recButton(bt, status, onTake) {
 
 // ---- Recording a verse: read aloud, filed under a translation (the active one, unless you pick another).
 // Listen plays it (yours, else the newest) in place of the phone's speech. Yours again replaces yours. ----
-async function openRecord(card) {
+async function openRecord(card, want) {
 	if (card?.kind !== 'passage') return;
 	speech.stop();
 	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b));
-	let tr = activeText(b).path, take = null;
+	let tr = ts.find(t => t.path === want)?.path || activeText(b).path, take = null;
 	const s = sheet(`Record · ${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {
 		foot: '<div class="recbar"><button class="mic-btn" title="Record">' + ICON.mic + '</button><span class="rec-t">Tap to record, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>',
 		onclose: () => cancel(),
@@ -1752,10 +1802,10 @@ async function openRecord(card) {
 
 // ---- Corrections: a verse as it should read, in each translation. Yours shows here in its place (marked ✎);
 // with a comments server it goes there too, with everyone's, for the translators (/v1/edits?tr=…) ----
-async function openEdit(card) {
+async function openEdit(card, want) {
 	if (card?.kind !== 'passage') return;
 	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b)), vs = versesOf(b, c).filter(v => v >= card.v1 && v <= card.v2);
-	let tr = ts.find(t => t.path === card.tr)?.path || activeText(b).path;
+	let tr = ts.find(t => t.path === (want || card.tr))?.path || activeText(b).path;
 	const s = sheet(`Edit · ${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {foot: '<div class="compose"><span class="legend">{Braces}: words the translators added</span><button class="post">Save</button></div>'});
 	const body = s.querySelector('.sheet-body');
 	const d = await social.chapter(b, c, true);
@@ -1899,7 +1949,7 @@ function help() {
 		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span><b>🎙</b><span>Record (at the top): the verses nobody has read aloud yet, one after another; then the ones you haven’t</span><b>🏷</b><span>Tag (at the top): link each word to the Hebrew or Greek it translates: tap the Hebrew or Greek word, then its words above. Its own progress, likes and swipes</span><b>✎</b><span>Review (at the top): people’s corrections, your friends’ taggings and changes to yours: right approves, left rejects</span>
 		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span>
 		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span>
-		<b>🖍</b><span>Hold a word to highlight it (drag for more)</span><b>👥</b><span>Friends: see how far they’ve read</span></div>
+		<b>🖍</b><span>Highlight (on the right): pick a colour, then touch a word or drag over words. Or hold a word</span><b>👥</b><span>Friends: see how far they’ve read; tap one for their comments, recordings and taggings</span></div>
 		<p class="hint">Your journey is every book in about the order it happened. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist(); askNotes() };
 	document.body.append(h);
