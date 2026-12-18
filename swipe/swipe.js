@@ -194,7 +194,7 @@ function wordsOf(text, lang = 'en', cut = []) {
 }
 // A translation's language: its file's name's start ("km-ulb": km)
 const langOf = path => noteKey(path).split('-')[0];
-// Shown: each word its own (numbered, to hold and highlight; Khmer's split by the browser's dictionary), its
+// Shown: each word its own (numbered, to highlight; Khmer's split by the browser's dictionary), its
 // {implied words} in italics, the words in marks highlighted in their colours (marks: word → colour; and the
 // spaces between two words of one colour)
 // (a word in a Strong's number's span: tap it for its entry)
@@ -988,7 +988,7 @@ async function passageEl(card) {
 		</div>
 		<div class="rail">
 			<button class="lk" title="Like it: saved, as swiping right does">${ICON.heart}<span>Like</span></button>
-			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself). Hold it: whose voice">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
+			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself). Hold it: speed, repeat, a sleep timer, whose voice">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
 			<button class="rec" title="Record it (read it aloud)"${card.rec ? ' hidden' : ''}>${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
 			<button class="hlb" title="Highlight words, in colours">${ICON.marker}<span>Highlight</span></button>
@@ -1447,8 +1447,8 @@ function showEmpty() {
 
 // Swiping: up and down move the screen, right and left throw the card; far or fast enough, it goes
 (() => {
-	let x0 = null, y0, t0, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null, strongT = null;
-	// Held (450 ms) on a word, or touched while highlighting (🖍): it, and the words you drag over, in your colour
+	let x0 = null, y0, t0, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null, wordT = null, pend = null;
+	// Touched while highlighting (🖍; only then): it, and the words you drag over, in your colour
 	// (or, if it was that colour already, or with the eraser, not highlighted any more)
 	const paint = () => {
 		const a = Math.min(hold.from, hold.to), z = Math.max(hold.from, hold.to);
@@ -1477,10 +1477,13 @@ function showEmpty() {
 		x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dx = dy = 0; axis = null; hold = null;
 		const w = e.target.closest('.tr [data-w]');
 		clearTimeout(holdT);
-		if (w && current?.kind === 'passage') { if (hlMode) startHold(w, e.pointerId); else holdT = setTimeout(() => startHold(w, e.pointerId), 450) }
+		pend = null;
+		// (held on a word with a Strong's number: let go, its entry)
+		if (w && current?.kind === 'passage') { if (hlMode) startHold(w, e.pointerId); else if (w.dataset.s) holdT = setTimeout(() => { pend = {w}; deck.setPointerCapture(e.pointerId); navigator.vibrate?.(12) }, 450) }
 	});
 	deck.addEventListener('pointermove', e => {
 		if (x0 == null || busy) return;
+		if (pend) return;
 		if (hold) { const w = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-w]'); if (w && hold.tr.contains(w)) { hold.to = +w.dataset.w; paint() } return }
 		const ddx = e.clientX - x0, ddy = e.clientY - y0;
 		if (!axis && Math.hypot(ddx, ddy) > 10) {
@@ -1500,15 +1503,23 @@ function showEmpty() {
 		clearTimeout(holdT);
 		const ms = Math.max(1, performance.now() - t0), tap = !axis;
 		x0 = null;
+		if (pend) { // (held, let go: its Strong's entry)
+			const w = pend.w; pend = null;
+			if (e?.type === 'pointerup') openStrongs(w.dataset.s, w.textContent, langOf(w.closest('.tr').dataset.p));
+			return;
+		}
 		if (hold) { keep(hold); hold = null; return }
 		if (axis === 'x' && (Math.abs(dx) > Math.min(110, innerWidth / 4) || (Math.abs(dx) / ms > .6 && Math.abs(dx) > 40))) return go(dx > 0 ? 'save' : 'away');
 		if (axis === 'y' && (Math.abs(dy) > 70 || (Math.abs(dy) / ms > .5 && Math.abs(dy) > 30))) return dy < 0 ? go('up') : goBack();
 		if (axis === 'x' || axis === 'y') { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = ''; stamps(0); setTimeout(() => el?.classList.remove('snap'), 260) }
 		if (tap && e?.type === 'pointerup' && current?.kind === 'passage' && S.view !== 'tag') { // Double tap: save it, here (not while tagging: taps are words)
-			const now = performance.now(), w = e.target.closest('.tr [data-s]');
-			clearTimeout(strongT);
+			const now = performance.now(), w = e.target.closest('.tr [data-w]');
+			clearTimeout(wordT);
 			if (now - lastTap < 320) { lastTap = 0; saveHere() }
-			else { lastTap = now; if (w) strongT = setTimeout(() => openStrongs(w.dataset.s, w.textContent, langOf(w.closest('.tr').dataset.p)), 320) } // (one tap on a word with a Strong's number: its entry)
+			else { // (one tap on a word: the audio Bible from it, if it's playing; else only it)
+				lastTap = now;
+				if (w) { bibleAudio.unlock(); wordT = setTimeout(() => speech.word(w).catch(err => console.warn(err)), speech.on ? 0 : 320) }
+			}
 		}
 	};
 	deck.addEventListener('pointerup', end);
@@ -1699,8 +1710,10 @@ const bibleAudio = (() => {
 		ac.resume();
 	}
 	// Card's verses played, from text t's audio Bible (el: the card on the screen); then() at the end. False if there's
-	// no recording of them (or no timing, when it's only some of the chapter)
-	async function play(t, card, el, then) {
+	// no recording of them (or no timing, when it's only some of the chapter). from_: from a word on the card ({span, line}:
+	// a word tapped), only it ({..., only: true}), or from a frame ({frame}: where it was, at a new speed)
+	let now = () => -1; // (the frame being heard)
+	async function play(t, card, el, then, from_) {
 		stop();
 		const me = job, {b, c, v1, v2} = card, path = await slabOf(t, b);
 		if (!path) return false;
@@ -1718,6 +1731,14 @@ const bibleAudio = (() => {
 			from = Math.min(r.starts[a], Math.max(a ? r.ends[a - 1] || r.starts[a] : 0, r.starts[a] - 15));
 			to = wordEnd(r, z);
 		} else if (v1 > 1 || v2 < versesOf(b, c).at(-1)) return false;
+		if (from_?.span) {
+			if (!r) return false;
+			const v = +from_.line.closest('.verse').dataset.v, ws = wordSpans(from_.line, r.first[v] - r.first[v - 1]), k = ws ? ws.findIndex(x => x.includes(from_.span)) : -1;
+			if (k < 0) return false;
+			const i = r.first[v - 1] + k;
+			from = Math.max(i ? r.ends[i - 1] || 0 : 0, r.starts[i] - 5);
+			if (from_.only) to = wordEnd(r, i);
+		} else if (from_?.frame >= 0 && from_.frame >= from && (!to || from_.frame < to)) from = Math.round(from_.frame);
 		const e = await wasm(), [vp, vn] = await voiceOf(e, path, did);
 		if (me !== job) return true;
 		const key = `${path} ${b} ${c}`;
@@ -1734,7 +1755,8 @@ const bibleAudio = (() => {
 		e.tnefar_speed(h, rate);
 		unlock();
 		let at = 0, first = null, left = to ? Math.round((to - from) * 160 / rate) : Infinity;
-		if (r) follow(me, el, t, r, () => first == null ? -1 : from + Math.max(0, ac.currentTime - (ac.outputLatency || 0) - first) * 100 * rate);
+		now = () => me !== job || first == null ? -1 : from + Math.max(0, ac.currentTime - (ac.outputLatency || 0) - first) * 100 * rate;
+		if (r) follow(me, el, t, r, now);
 		for (let k; left > 0 && me === job && (k = e.tnefar_run(h, 16)) > 0;) {
 			const pcm = new Float32Array(e.memory.buffer, e.tnefar_pcm(h), Math.min(k, left)).slice();
 			left -= pcm.length;
@@ -1811,7 +1833,7 @@ const bibleAudio = (() => {
 		const d = (await engine.files).dicts.find(d => d[0] === path), m = /read by ([^(<,.;:]+)/i.exec(stripTags(d?.[2] || ''));
 		return {path, name: m ? m[1].trim() : 'Audio Bible'};
 	}
-	return {play, stop, unlock, of, encode, wav};
+	return {play, stop, unlock, of, encode, wav, frame: () => now()};
 })();
 
 // ---- Whose voice Listen plays: an order (Settings, or holding Listen), and a voice you picked, kept to where it reads ----
@@ -1834,17 +1856,30 @@ async function voicesOf(c, t) {
 	const pick = c.voice ? all.find(v => v.key === c.voice) : S.voice != null ? all.find(v => v.who === S.voice) : null;
 	return {all, order: pick ? [pick, ...order.filter(v => v !== pick)] : order};
 }
-// Holding Listen: the order, and this passage's voices (one tapped plays now, and is kept to on the cards after)
+// Holding Listen: its options (speed, repeat, stop after, a sleep timer), the order, and this passage's voices (one
+// tapped plays now, and is kept to on the cards after)
+const RATES = [.6, .8, 1, 1.2, 1.5, 2], SLEEP = [0, 5, 15, 30, 60];
 async function openListen(card) {
-	const s = sheet('Listen to', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
+	const s = sheet('Listening', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	const t = activeText(card.b);
+	const chip = (cls, v, on, l) => `<button class="chip ${cls}${on ? ' on' : ''}" data-v="${v}">${l}</button>`;
 	const draw = async () => {
-		const {all, order} = await voicesOf(card, t);
-		body.innerHTML = `<div class="set"><h4>Play first</h4>
+		const {all, order} = await voicesOf(card, t), left = speech.sleepAt ? Math.max(1, Math.round((speech.sleepAt - Date.now()) / 6e4)) : 0;
+		body.innerHTML = `<div class="set"><h4>Speed</h4>
+			<div class="chips">${RATES.map(r => chip('l-rate', r, r === (S.ttsRate || 1), r + '×')).join('')}</div>
+			<h4>When it’s read</h4>
+			<div class="chips">${chip('l-end', 'next', !S.loop && !S.listenStop, '⏭ On to the next')}${chip('l-end', 'loop', S.loop, '🔁 Repeat this')}${chip('l-end', 'stop', !S.loop && S.listenStop, '⏹ Stop')}</div>
+			<h4>Sleep timer${left ? ` · stops in ${left} min` : ''}</h4>
+			<div class="chips">${SLEEP.map(m => chip('l-sleep', m, m ? false : !left, m ? m + ' min' : 'Off')).join('')}</div>
+			<p class="legend">Tap a word to hear it; while it plays, to go on from there (the audio Bible).</p>
+			<h4>Play first</h4>
 			${Object.entries(LISTEN_BY).map(([k, [ic, l, d]]) => `<button class="lby${k === listenBy() ? ' on' : ''}" data-k="${k}"><span>${ic}</span><b>${l}</b><small>${d}</small></button>`).join('')}
 			<h4>This passage (${esc(label(t.path))})</h4>
 			${all.map(v => `<button class="lvoice${v === order[0] ? ' on' : ''}" data-k="${esc(v.key)}"><span>${v.kind === 'rec' ? '🎙' : v.kind === 'bible' ? '📖' : '📱'}</span><b>${esc(v.label)}</b>${v.kind === 'rec' && v.rec.dur ? `<small>${v.rec.dur}s</small>` : ''}</button>`).join('')}
 			${S.voice != null ? `<p class="legend">Keeping to ${esc(S.voice === 'bible' ? 'the audio Bible' : S.voice === 'phone' ? 'the phone’s voice' : S.voice || 'your recordings')} where there’s one · <a href="#" class="unpick">stop</a></p>` : '<p class="legend">Tap a voice to hear it; it’s kept to on the next cards, where it has them.</p>'}</div>`;
+		body.querySelectorAll('.l-rate').forEach(b => b.onclick = () => { S.ttsRate = +b.dataset.v; persist(); speech.rate(); draw() });
+		body.querySelectorAll('.l-end').forEach(b => b.onclick = () => { S.loop = b.dataset.v === 'loop'; S.listenStop = b.dataset.v === 'stop'; persist(); draw() });
+		body.querySelectorAll('.l-sleep').forEach(b => b.onclick = () => { const m = +b.dataset.v; speech.sleep(m); if (m) { toast(`Stops in ${m} minutes`); if (!speech.on) speech.toggle() } draw() });
 		body.querySelectorAll('.lby').forEach(b => b.onclick = () => { S.listenBy = b.dataset.k; S.voice = null; persist(); draw(); if (speech.on) speech.say(current) });
 		body.querySelectorAll('.lvoice').forEach(b => b.onclick = () => {
 			const v = all.find(v => v.key === b.dataset.k);
@@ -1863,7 +1898,7 @@ async function openListen(card) {
 // stays on while it reads.
 const speech = (() => {
 	const syn = window.speechSynthesis, rec = new Audio();
-	let on = false, card = null, lock = null, voices = [], who = ''; // (who: whose voice is playing, under Listen)
+	let on = false, card = null, lock = null, voices = [], who = '', kind = '', sleepT = null, sleepAt = 0; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
 	const loadVoices = () => { voices = syn?.getVoices() || [] };
 	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
 	const lang = p => p.split('/').pop().split('-')[0];
@@ -1874,29 +1909,28 @@ const speech = (() => {
 	}
 	// Its voices in the order you chose (voicesOf: recordings, the audio Bible, the phone's speech), the first that plays
 	async function say(c) {
-		card = c; who = '';
+		card = c; who = ''; kind = '';
 		syn?.cancel(); rec.pause(); bibleAudio.stop(); button();
 		if (!on || c?.kind !== 'passage') return;
 		const t = activeText(c.b), ch = await t.chapter(c.b, c.c);
 		const {order} = await voicesOf(c, t);
 		if (card !== c || !on) return;
-		const next = () => { if (on && card === c && current === c) setTimeout(() => { if (on && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350) };
-		const el = deck.querySelector('.card:last-child');
+		const next = nextOf(c), el = deck.querySelector('.card:last-child');
 		for (const v of order) {
 			if (card !== c || !on) return;
 			if (v.kind === 'rec') {
-				rec.onended = next; who = v.label; button();
-				try { rec.src = await audioSrc(v.rec.audio); if (card === c && on) await rec.play() } catch (e) { toast('Couldn’t play the recording: ' + e.message); stop() }
+				rec.onended = next; who = v.label; kind = 'rec'; button();
+				try { rec.src = await audioSrc(v.rec.audio); rec.playbackRate = rec.defaultPlaybackRate = S.ttsRate || 1; if (card === c && on) await rec.play() } catch (e) { toast('Couldn’t play the recording: ' + e.message); stop() }
 				return;
 			}
 			if (v.kind === 'bible') {
-				try { if (await bibleAudio.play(t, c, el, next)) { if (card === c) { who = v.label; button() } return } } catch (e) { console.warn(e); toast('Couldn’t play the audio Bible: ' + e.message) }
+				try { if (await bibleAudio.play(t, c, el, next)) { if (card === c) { who = v.label; kind = 'bible'; button() } return } } catch (e) { console.warn(e); toast('Couldn’t play the audio Bible: ' + e.message) }
 				continue;
 			}
 			break; // (the phone's)
 		}
 		if (card !== c || !on) return;
-		who = ''; button();
+		who = ''; kind = 'phone'; button();
 		if (!syn) { toast('This browser can’t read aloud'); return stop() }
 		const text = spoken(versesOf(c.b, c.c).filter(v => v >= c.v1 && v <= c.v2).map(v => verseIn(t, ch, c.b, c.c, v)?.text || '').join(' '));
 		const l = lang(t.path), v = voice(l);
@@ -1911,9 +1945,36 @@ const speech = (() => {
 			syn.speak(u);
 		});
 	}
-	function stop() { if (!on) return; on = false; syn?.cancel(); rec.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; button() }
+	// At the end of card c's: again (Repeat), stop (Stop after this), or on to the next card
+	const nextOf = c => () => {
+		if (!on || card !== c || current !== c) return;
+		if (S.loop) return setTimeout(() => { if (on && card === c && current === c) say(c) }, 600);
+		if (S.listenStop) return stop();
+		setTimeout(() => { if (on && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350);
+	};
+	function stop() { if (!on) return; on = false; syn?.cancel(); rec.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; clearTimeout(sleepT); sleepT = null; sleepAt = 0; button() }
 	return {
 		get on() { return on },
+		get sleepAt() { return sleepAt },
+		// Stop in min minutes (0: no timer)
+		sleep(min) { clearTimeout(sleepT); sleepT = null; sleepAt = 0; if (min) { sleepAt = Date.now() + min * 6e4; sleepT = setTimeout(() => { stop(); toast('Sleep timer: stopped') }, min * 6e4) } },
+		// The speed changed: what's playing goes on at it (the audio Bible from where it was; the phone's from the start)
+		rate() {
+			if (!on) return;
+			if (kind === 'rec') rec.playbackRate = S.ttsRate || 1;
+			else if (kind === 'bible') { const f = bibleAudio.frame(), c = card, t = activeText(c.b); bibleAudio.play(t, c, deck.querySelector('.card:last-child'), nextOf(c), {frame: f}).catch(e => console.warn(e)) }
+			else say(card);
+		},
+		// A word tapped (span, in its line): playing the audio Bible, from it on; paused, only it. False if there's no audio Bible for it
+		async word(span) {
+			const line = span.closest('.tr'), c = current;
+			if (!line || c?.kind !== 'passage') return false;
+			const t = activeText(c.b), el = deck.querySelector('.card:last-child');
+			if (line.dataset.p !== t.path) return false;
+			if (on) return kind === 'bible' && card === c && bibleAudio.play(t, c, el, nextOf(c), {span, line});
+			player.stop();
+			return bibleAudio.play(t, c, el, () => {}, {span, line, only: true});
+		},
 		async toggle() {
 			if (on) return stop();
 			player.stop();
@@ -2258,7 +2319,7 @@ function help() {
 		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span><b>🎙</b><span>Record (at the top): the verses nobody has read aloud yet, one after another; then the ones you haven’t</span><b>🏷</b><span>Tag (at the top): link each word to the Hebrew or Greek it translates: tap the Hebrew or Greek word, then its words above. Its own progress, likes and swipes</span><b>✎</b><span>Review (at the top): people’s corrections, your friends’ taggings and changes to yours: right approves, left rejects</span>
 		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span>
 		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span>
-		<b>🖍</b><span>Highlight (on the right): pick a colour, then touch a word or drag over words. Or hold a word</span><b>👥</b><span>Friends: see how far they’ve read; tap one for their comments, recordings and taggings</span></div>
+		<b>🖍</b><span>Highlight (on the right): pick a colour, then touch a word or drag over words. Hold a word for its Strong’s entry; tap one to hear it</span><b>👥</b><span>Friends: see how far they’ve read; tap one for their comments, recordings and taggings</span></div>
 		<p class="hint">Your journey is every book in about the order it happened. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist(); askNotes() };
 	document.body.append(h);
@@ -2266,7 +2327,7 @@ function help() {
 function sheet(title, html, opts = {}) {
 	const bg = document.createElement('div');
 	bg.className = 'sheet-bg';
-	bg.innerHTML = `<div class="sheet"><div class="grip"></div><div class="sheet-head"><h3>${title}</h3><button class="icon-btn x" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${opts.tabs || ''}<div class="sheet-body">${html}</div>${opts.foot || ''}</div>`;
+	bg.innerHTML = `<div class="sheet${opts.peek ? ' peek' : ''}"><div class="grip"></div><div class="sheet-head"><h3>${title}</h3><button class="icon-btn x" title="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${opts.tabs || ''}<div class="sheet-body">${html}</div>${opts.foot || ''}</div>`;
 	const close = () => { bg.remove(); document.removeEventListener('keydown', key); player.stop(); opts.onclose?.() };
 	const key = e => { if (e.key === 'Escape') close() };
 	bg.onclick = e => { if (e.target === bg) close() };
@@ -2275,6 +2336,7 @@ function sheet(title, html, opts = {}) {
 	document.body.append(bg);
 	bg.close = close;
 	dragDown(bg);
+	if (opts.peek) bg.querySelector('.sheet-head').addEventListener('click', e => { if (!e.target.closest('button')) bg.querySelector('.sheet').classList.remove('peek') });
 	return bg;
 }
 // A button with two actions: a tap, and holding it (half a second; or a right click)
@@ -2293,7 +2355,7 @@ function dragDown(bg) {
 	const move = (y, e) => {
 		if (y0 == null) return;
 		dy = y - y0;
-		if (!on) { if (dy > 8) on = true; else { if (dy < -4) y0 = null; return } }
+		if (!on) { if (dy > 8) on = true; else { if (dy < -4) { y0 = null; sh.classList.remove('peek') } return } } // (up: a half sheet, all of it)
 		if (e.cancelable) e.preventDefault();
 		sh.style.transition = 'none'; sh.style.transform = `translateY(${Math.max(0, dy)}px)`;
 	};
@@ -2323,7 +2385,7 @@ async function openStrongs(sn, word, lang) {
 	const f = await engine.files, lex = sn[0].toUpperCase() === 'H' ? 'biblical-hebrew/bible/dict/hbo-tbesh.peak.m77' : 'ancient-greek/bible/dict/grc-tbesg.peak.m77';
 	const own = l => f.dicts.find(d => d[0].endsWith(`/bible/dict/${l}-strongs.peak.m77`))?.[0];
 	const paths = [...new Set([own(lang), own(S.ui), own('en'), lex].filter(Boolean))];
-	const s = sheet(`<span class="lex-w">${esc(word)}</span> · ${esc(sn)}`, '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
+	const s = sheet(`<span class="lex-w">${esc(word)}</span> · ${esc(sn)}`, '<div class="empty">Loading…</div>', {peek: true}), body = s.querySelector('.sheet-body');
 	const es = await Promise.all(paths.map(p => lexEntry(p, sn).catch(() => null)));
 	body.innerHTML = es.map((e, i) => e && `<div class="lex"><div class="sec">${esc(label(paths[i]))}</div><div class="lex-body">${clean(e.body.replace(/\t/g, '<br>'))}</div></div>`).filter(Boolean).join('') || '<div class="empty">Nothing on it here</div>';
 	body.querySelectorAll('[data-xref]').forEach(x => x.replaceWith(x.textContent)); // (its references: just text here)
@@ -2371,8 +2433,8 @@ async function openSettings() {
 		<div class="chips" id="ttsTr"></div>
 		<div class="chips" style="margin-top:6px">${Object.entries(LISTEN_BY).map(([k, [ic, l, d]]) => `<button class="chip lby-c" data-v="${k}" title="${esc(d)}">${ic} ${l}</button>`).join('')}</div>
 		<p class="legend">Whose voice comes first. Hold Listen on a card to pick one person’s, or the audio Bible’s.</p>
-		<div class="chips" style="margin-top:6px">${[.8, 1, 1.2, 1.4].map(r => `<button class="chip rate" data-r="${r}">${r}×</button>`).join('')}</div>
-		<p class="legend">The speech your phone has. Khmer needs a Khmer voice (on Android: Settings → Text-to-speech → Google → install Khmer).</p>
+		<div class="chips" style="margin-top:6px">${RATES.map(r => `<button class="chip rate" data-r="${r}">${r}×</button>`).join('')}</div>
+		<p class="legend">The speed (hold Listen for more: repeat, a sleep timer). The phone’s speech: Khmer needs a Khmer voice (on Android: Settings → Text-to-speech → Google → install Khmer).</p>
 		<h4>The app’s language</h4>
 		<div class="chips">${['en', ...Object.keys(UI).filter(k => k !== 'xx' && Object.keys(UI[k]).length)].map(l => { const d = Object.keys(ab).find(k => ab[k][0] === l); return `<button class="chip ui-l${(S.ui || 'en') === l ? ' on' : ''}" data-l="${l}">${d ? `${ab[d][3] || ''} ${d[0].toUpperCase()}${d.slice(1)}` : l}</button>` }).join('')}</div>
 		<h4>Text size</h4>
@@ -2412,7 +2474,7 @@ async function openSettings() {
 	s.querySelectorAll('.ord-c').forEach(c => c.onclick = () => { S.order = c.dataset.v; drawChips() });
 	const size = d => { S.size = Math.max(13, Math.min(28, S.size + d)); s.querySelector('#szv').textContent = S.size + 'px'; document.documentElement.style.setProperty('--size', S.size + 'px') };
 	s.querySelector('#szm').onclick = () => size(-1);
-	s.querySelectorAll('.rate').forEach(c => c.onclick = () => { S.ttsRate = +c.dataset.r; drawChips() });
+	s.querySelectorAll('.rate').forEach(c => c.onclick = () => { S.ttsRate = +c.dataset.r; drawChips(); speech.rate() });
 	s.querySelector('#szp').onclick = () => size(1);
 	s.querySelector('#prog').onclick = openProgress;
 	s.querySelectorAll('.ui-l').forEach(c => c.onclick = () => { S.ui = c.dataset.l; persist(); location.reload() });

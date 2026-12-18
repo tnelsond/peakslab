@@ -38,7 +38,7 @@ km: {
 	'Swipe up: the next verse': 'អូសឡើង៖ ខបន្ទាប់', 'Swipe down: the verse before': 'អូសចុះ៖ ខមុន',
 	'Swipe right: save it (go through your saved verses in Saved, at the top)': 'អូសទៅស្តាំ៖ រក្សាទុក (មើលខដែលបានរក្សាទុកនៅ «បានរក្សាទុក» ខាងលើ)',
 	'Swipe left: another book': 'អូសទៅឆ្វេង៖ គម្ពីរផ្សេង',
-	'Highlight (on the right): pick a colour, then touch a word or drag over words. Or hold a word': 'គូសពណ៌ (នៅខាងស្តាំ)៖ ជ្រើសពណ៌ រួចប៉ះពាក្យ ឬអូសលើពាក្យ។ ឬចុចជាប់លើពាក្យ',
+	'Highlight (on the right): pick a colour, then touch a word or drag over words. Hold a word for its Strong’s entry; tap one to hear it': 'គូសពណ៌ (នៅខាងស្តាំ)៖ ជ្រើសពណ៌ រួចប៉ះពាក្យ ឬអូសលើពាក្យ។ ចុចជាប់លើពាក្យ ដើម្បីមើលពាក្យនោះក្នុងវចនានុក្រម Strong’s។ ប៉ះពាក្យ ដើម្បីស្តាប់',
 	'Friends: see how far they’ve read; tap one for their comments, recordings and taggings': 'មិត្តភក្តិ៖ មើលថាពួកគេអានដល់ណា ចុចលើម្នាក់ដើម្បីមើលមតិ ការថត និងការភ្ជាប់របស់គេ',
 	'Record: read it aloud (Listen plays it)': 'ថត៖ អានឮៗ (ស្តាប់ នឹងចាក់វា)', 'Edit: correct it': 'កែ៖ កែតម្រូវវា',
 	'Listen: it reads aloud and goes on by itself': 'ស្តាប់៖ វាអានឮៗ ហើយបន្តដោយខ្លួនឯង',
