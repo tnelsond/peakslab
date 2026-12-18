@@ -1787,8 +1787,8 @@ const bibleAudio = (() => {
 			// (from up to 120 ms before it, the aligner's starts are often late too, but at most 40 ms back into the word before)
 			const pe = i ? Math.min(r.ends[i - 1] || r.starts[i], r.starts[i]) : 0;
 			from = Math.max(0, r.starts[i] - 12, pe - 4); lo = i;
-			// (on its own: up to 120 ms past its end, the aligner's often early, but at most 40 ms into the next word)
-			if (from_.only) { const e = r.ends[i] || r.starts[i + 1] || r.starts[i] + 100, nx = r.starts[i + 1] ?? Infinity; to = Math.min(e + 12, Math.max(nx, e + 4) + 4) }
+			// (on its own: up to 120 ms past its end, the aligner's often early, but never into the next word)
+			if (from_.only) { const e = r.ends[i] || r.starts[i + 1] || r.starts[i] + 100, nx = r.starts[i + 1] ?? Infinity; to = nx > e ? Math.min(e + 12, nx) : e }
 		} else if (from_?.frame >= 0 && from_.frame >= from && (!to || from_.frame < to)) from = Math.round(from_.frame);
 		const e = await wasm(), h = await streamOf(e, ch, b, c);
 		if (me !== job) return true;
