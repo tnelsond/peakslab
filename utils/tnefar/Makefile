@@ -5,7 +5,7 @@
 # several times faster than its plain C (and than a hand-written wasm SIMD version).
 EMCC ?= emcc
 CC ?= gcc
-FCQ_SRC = fcq/codec.c fcq/rc.c fcq/rvq.c fcq/pf.c fcq/nnf.c
+FCQ_SRC = fcq/codec.c fcq/rc.c fcq/rvq.c fcq/pf.c fcq/nnf.c fcq/nd.c
 OPUS_SRC = opus/fargan.c opus/fargan_init.c opus/nnet.c opus/nnet_default.c opus/parse_lpcnet_weights.c
 SRC = tnefar.c $(FCQ_SRC) $(OPUS_SRC)
 DEPS = $(SRC) fargan.bin $(wildcard fcq/*.h opus/*.h)
@@ -24,9 +24,13 @@ all: ../../tnefar.wasm
 	du -b $@
 	cd ../.. && ./createmeta.sh tnefar.wasm && $(MAKE) filelist
 
-# A voice for a slab (its tnefar.voice): [u32 codebook bytes][codebook][postfilter]
+# A voice for a slab (its tnefar.voice): [u32 codebook bytes][codebook][postfilter]; or, for any speaker,
+# the general codebook + the neural decoder (x.fcq + x.ndn)
+MKVOICE = python3 -c "import struct,sys; c=open(sys.argv[1],'rb').read(); open(sys.argv[3],'wb').write(struct.pack('<I',len(c))+c+open(sys.argv[2],'rb').read())"
 %.voice: %.fcq %.nnf
-	python3 -c "import struct,sys; c=open(sys.argv[1],'rb').read(); open(sys.argv[3],'wb').write(struct.pack('<I',len(c))+c+open(sys.argv[2],'rb').read())" $^ $@
+	$(MKVOICE) $^ $@
+%.voice: %.fcq %.ndn
+	$(MKVOICE) $^ $@
 
 # The same decoder natively (opus' SSE kernels): ./tnefar_cli voice/x.voice in.tnefar out.wav
 native: tnefar_cli

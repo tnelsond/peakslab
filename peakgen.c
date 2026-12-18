@@ -679,7 +679,9 @@ uint8_t * peakslab_gen(char *src, size_t len, int isslab, int wantcompress){
 			printf("@@@%.25s\n", textflat3.data + idx2.items[i]);
 		}*/
 	}
-	longest += longtemp;
+	// (a slab's result is a file's name, its tab and extension, a 0 and the file: a little more than the
+	// longest name plus the largest file when they're one entry's, as in a slab of one file)
+	longest += longtemp + (isslab ? 16 : 0);
 
 	free(textflat2.data);
 	textflat2.data = NULL;

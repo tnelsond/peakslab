@@ -9,6 +9,7 @@
  *
  * Built in: only FARGAN's weights (int8 matrices, opus' weights_blob.bin). The speaker's voice comes
  * with their recordings (the slab's tnefar.voice): [u32 codebook bytes][codebook .fcq][postfilter .nnf],
+ * or a general voice: [u32 bytes][the general codebook][neural decoder .ndn] (any speaker, any language),
  * both int8, trained together (README.md). The caller passes it to tnefar_open.
  *
  * The codec's loaders read files (fopen); here those are the voice in memory (fmemopen), so the
@@ -30,7 +31,7 @@ static const unsigned char fargan_blob[] __attribute__((aligned(64))) = {
 
 /* Voices loaded (by where the caller keeps them: it passes the same one each time). A stream holds its
  * voice (users) so another voice loading can't free a filter it's still using (a paused chapter). */
-typedef struct { const uint8_t *v; int len, users; Codebook *cb; nnf_t *pf; } voice_t;
+typedef struct { const uint8_t *v; int len, users; Codebook *cb; nnf_t *pf; nd_t *nd; } voice_t;
 #define NVOICE 4
 static voice_t voices[NVOICE];
 static const uint8_t *part; static size_t part_len;   /* what tnefar_fopen opens */
@@ -52,13 +53,20 @@ static voice_t *load_voice(const uint8_t *v, int len) {
   voice_t *o = free_slot;
   if (o->cb) codebook_free(o->cb);
   if (o->pf) nnf_free(o->pf);
+  if (o->nd) nd_free(o->nd);
   memset(o, 0, sizeof *o);
   uint32_t n = v[0] | v[1] << 8 | v[2] << 16 | (uint32_t)v[3] << 24;
   if (n > (uint32_t)len - 4) return NULL;
   part = v + 4; part_len = n; o->cb = codebook_load("codebook");
-  part = v + 4 + n; part_len = len - 4 - n; o->pf = part_len ? nnf_load("postfilter") : NULL;   /* (none: no postfilter) */
+  part = v + 4 + n; part_len = len - 4 - n;   /* (none: no postfilter) */
+  if (part_len >= 4 && !memcmp(part, "NDN1", 4)) o->nd = nd_load("decoder"); else if (part_len) o->pf = nnf_load("postfilter");
   part_len = 0;
-  if (!o->cb) { if (o->pf) nnf_free(o->pf); o->pf = NULL; return NULL; }
+  if (!o->cb || (len - 4 - n > 0 && !o->pf && !o->nd)) {
+    if (o->cb) codebook_free(o->cb);
+    if (o->pf) nnf_free(o->pf);
+    if (o->nd) nd_free(o->nd);
+    memset(o, 0, sizeof *o); return NULL;
+  }
   o->v = v; o->len = len;
   return o;
 }
@@ -78,7 +86,7 @@ typedef struct tnefar {
   FARGANState fg;
   voice_t *voice;
   float *feat;                  /* N x NFEAT features: decoded, then postfiltered up to frame done */
-  float *raw; uint8_t *mask;    /* (with a postfilter) the decoded features and their anchors */
+  float *raw; uint8_t *mask;    /* (with a postfilter or neural decoder) the decoded features and their anchors */
   int N, stop, skip, done, small;
   double pos, rate;             /* where in the features the next frame is, and the step: 1, or a speed */
   float out[CHUNK_MAX * FRAME];
@@ -89,9 +97,11 @@ static void filter_to(tnefar_t *d, int upto) {
   if (upto > d->N) upto = d->N;
   while (d->done < upto) {
     int T = d->small ? 32 : 256;   /* (a small first block: the sound starts sooner) */
+    if (d->voice->nd) T = nd_block() - d->done % nd_block();   /* the neural decoder: a whole window at a time */
     if (T > d->N - d->done) T = d->N - d->done;
     d->small = 0;
-    nnf_apply_range(d->voice->pf, d->raw, d->mask, d->N, d->done, T, d->feat + (size_t)d->done * NFEAT);
+    if (d->voice->nd) nd_apply_range(d->voice->nd, d->raw, d->mask, d->N, d->done, T, d->feat + (size_t)d->done * NFEAT);
+    else nnf_apply_range(d->voice->pf, d->raw, d->mask, d->N, d->done, T, d->feat + (size_t)d->done * NFEAT);
     d->done += T;
   }
 }
@@ -120,7 +130,7 @@ __attribute__((used)) intptr_t tnefar_open(const uint8_t *buf, int len, const ui
   if (!d) { free(feat); free(mask); return -1; }
   d->voice = vo; vo->users++;
   d->N = N; d->pos = 1; d->rate = 1; d->skip = FRAME / 2; d->small = 1;
-  if (vo->pf && nnf_apply_range(vo->pf, feat, mask, N, 0, 0, feat) == 0) {   /* streaming filter */
+  if (vo->nd || (vo->pf && nnf_apply_range(vo->pf, feat, mask, N, 0, 0, feat) == 0)) {   /* streaming filter */
     d->raw = feat; d->mask = mask; d->feat = (float *)malloc(sizeof(float) * (size_t)N * NFEAT);
     filter_to(d, 1);
   } else {

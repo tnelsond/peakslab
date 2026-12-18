@@ -154,6 +154,13 @@ void nnf_apply(const nnf_t *n, float *feat, const uint8_t *coded, int N);
 /* streaming: frames t0..t0+T-1 of what nnf_apply would make, into out (T x NFEAT), from the unfiltered
  * in (N x NFEAT); only frames within the filter's reach are read. -1: not a single conv filter (use nnf_apply) */
 int nnf_apply_range(const nnf_t *n, const float *in, const uint8_t *coded, int N, int t0, int T, float *out);
+/* neural decoder (nd.c, NDN1 file from postfilter/export_nd.py): corrects the UNFILTERED decode, any speaker */
+typedef struct nd nd_t;
+nd_t *nd_load(const char *path);
+void nd_free(nd_t *n);
+void nd_apply(const nd_t *n, float *feat, const uint8_t *coded, int N);
+void nd_apply_range(const nd_t *n, const float *in, const uint8_t *coded, int N, int t0, int T, float *out);
+int nd_block(void);   /* frames per window: ranges that start and end on its multiples cost no recomputation */
 
 /* ---------------- trainer ---------------- */
 typedef struct {
