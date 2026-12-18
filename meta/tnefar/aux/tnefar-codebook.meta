@@ -1,0 +1,6 @@
+#d	The codebook of the tnefar recordings (one for any speaker, any language), needed to play them
+#p	0
+#l	aux
+#f	tnefar/aux/tnefar-codebook.slab
+#t	1797605172
+#b	30333

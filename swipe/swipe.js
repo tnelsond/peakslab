@@ -1609,11 +1609,10 @@ function burst() {
 // Souer, Genesis to Deuteronomy), in tnefar, the app's speech codec (/tnefar.wasm makes the sound: utils/tnefar), a chapter
 // a file with its read-along timing ("gen 1 en-bsb.times": tools' times.py), so a card's verses are played from their
 // first word to their last and each word is marked as it's said. A slab is named for its text and its first and last
-// books, so only the one with the chapter is downloaded. Its voice (tnefar.voice) is a codebook and the name of its
-// decoder, in the language's postfilters slab (english/aux/en-postfilters.slab) ----
+// books, so only the one with the chapter is downloaded. It's coded with the general codebook and played through its
+// neural decoder, every language's (tnefar/aux/tnefar-codebook.slab, tnefar-decoder.slab) ----
 const bibleAudio = (() => {
 	let x = null, ac = null, job = 0, srcs = [], held = null, marked = [];
-	const voices = new Map();
 	const wasm = () => x ??= (async () => {
 		const m = await WebAssembly.compileStreaming(fetch(`/tnefar.wasm?v=${await engine.ts('tnefar.wasm')}`)), imports = {};
 		for (const {module, name} of WebAssembly.Module.imports(m)) (imports[module] ??= {})[name] = /exit|abort|assert/.test(name) ? () => { throw new Error('tnefar.wasm: ' + name) } : () => 0;
@@ -1631,26 +1630,20 @@ const bibleAudio = (() => {
 		}
 		return null;
 	}
-	// A slab's voice in the wasm's memory ([where, length]): its codebook, then the decoder it names
-	function voiceOf(e, path, did) {
-		if (!voices.has(path)) voices.set(path, (async () => {
-			const v = (await engine.media(did, ['tnefar']))[0]?.[1];
-			if (!v) throw new Error('it has no voice');
-			const end = 4 + new DataView(v.buffer, v.byteOffset).getUint32(0, true), name = new TextDecoder().decode(v.subarray(end));
-			let pf = null;
-			if (name) {
-				const lang = path.split('/')[0], pp = (await engine.files).dicts.map(d => d[0]).find(p => p.startsWith(lang + '/aux/') && /-postfilters\.slab$/.test(p));
-				const pd = pp ? await engine.open(pp) : null;
-				pf = pd != null ? (await engine.media(pd, [name]))[0]?.[1] : null;
-				if (!pf) toast('Couldn’t get the audio’s decoder: it’ll sound rough');
-			}
-			const all = new Uint8Array(end + (pf?.length ?? 0));
-			all.set(v.subarray(0, end));
-			if (pf) all.set(pf, end);
-			return [toWasm(e, all), all.length];
-		})().catch(err => { voices.delete(path); throw err }));
-		return voices.get(path);
-	}
+	// The general voice in the wasm's memory ([where, length]): its codebook, then its neural decoder (every language's,
+	// any speaker's): the audio Bibles' and the recordings', for decoding them and (the codebook) encoding a take
+	let voice = null;
+	const part = async path => { const d = await engine.open(path); return d != null ? (await engine.media(d, ['general']))[0]?.[1] : null };
+	const voiceOf = e => voice ??= (async () => {
+		const [cb, nd] = await Promise.all([part('tnefar/aux/tnefar-codebook.slab'), part('tnefar/aux/tnefar-decoder.slab').catch(() => null)]);
+		if (!cb) throw new Error('no codebook');
+		if (!nd) toast('Couldn’t get the audio’s decoder: it’ll sound rough');
+		const all = new Uint8Array(4 + cb.length + (nd?.length ?? 0));
+		new DataView(all.buffer).setUint32(0, cb.length, true);
+		all.set(cb, 4);
+		if (nd) all.set(nd, 4 + cb.length);
+		return [toWasm(e, all), all.length];
+	})().catch(err => { voice = null; throw err });
 	// A chapter's timing (as app.js readTimes): for each verse its first word (first[v - 1]), each word's start and
 	// end (0: it runs on to the next) in 10 ms frames
 	function readTimes(bytes) {
@@ -1746,7 +1739,7 @@ const bibleAudio = (() => {
 	async function streamOf(e, ch, b, c) {
 		const key = `${ch.path} ${b} ${c}`;
 		if (held?.key !== key) {
-			const [vp, vn] = await voiceOf(e, ch.path, ch.did);
+			const [vp, vn] = await voiceOf(e);
 			if (held?.key === key) return held.h;
 			if (held) e.tnefar_close(held.h);
 			held = null;
@@ -1822,17 +1815,6 @@ const bibleAudio = (() => {
 		else then();
 		return true;
 	}
-	// The general voice (any speaker; english/aux/en-postfilters: its codebook and neural decoder): {enc: [where, length]
-	// of the codebook as a voice, for encoding; dec: of the whole voice, for decoding}
-	let gen = null;
-	const general = e => gen ??= (async () => {
-		const path = 'english/aux/en-postfilters.slab', did = await engine.open(path);
-		if (did == null) throw new Error('can’t get the general voice');
-		const [cb, nd] = await engine.media(did, ['en-general-codebook', 'en-general']);
-		if (!cb?.[1] || !nd?.[1]) throw new Error('the general voice is missing a part');
-		const v = (tail) => { const all = new Uint8Array(4 + cb[1].length + tail.length); new DataView(all.buffer).setUint32(0, cb[1].length, true); all.set(cb[1], 4); all.set(tail, 4 + cb[1].length); return [toWasm(e, all), all.length] };
-		return {enc: v(new TextEncoder().encode('en-general')), dec: v(nd[1])};
-	})().catch(err => { gen = null; throw err });
 	// A take (any audio the browser reads) as a .tnefar Blob at 1000 bps: 16 kHz, its speech brought to about -16 dBFS
 	// (its loudest tenth of 10 ms frames; peaks under -1 dBFS), then the wasm's encoder
 	async function encode(blob) {
@@ -1844,18 +1826,18 @@ const bibleAudio = (() => {
 		db.sort((a, b) => a - b);
 		const loud = db[Math.floor(db.length * .9)] ?? -16, g = Math.min(10 ** ((-16 - loud) / 20), .89 / peak, 30);
 		for (let i = 0; i < x.length; i++) x[i] *= g;
-		const e = await wasm(), {enc} = await general(e), h = e.tnefar_enc_open();
+		const e = await wasm(), [vp, vn] = await voiceOf(e), h = e.tnefar_enc_open();
 		if (h < 0) throw new Error('can’t start the encoder');
 		try {
 			for (let i = 0; i < x.length; i += 16000) { const c = x.subarray(i, i + 16000), p = e.malloc(c.length * 4); new Float32Array(e.memory.buffer, p, c.length).set(c); e.tnefar_enc_push(h, p, c.length); e.free(p); await wait(0) }
-			const n = e.tnefar_enc_finish(h, enc[0], enc[1], 1000);
+			const n = e.tnefar_enc_finish(h, vp, vn, 1000);
 			if (n < 0) throw new Error(`couldn’t encode it (${n})`);
 			return new Blob([new Uint8Array(e.memory.buffer, e.tnefar_enc_out(h), n).slice()], {type: TNEFAR_TYPE});
 		} finally { e.tnefar_enc_close(h) }
 	}
 	// A recording's tnefar, decoded in the general voice, as a 16 kHz WAV Blob
 	async function wav(bytes) {
-		const e = await wasm(), {dec} = await general(e), p = toWasm(e, bytes), h = e.tnefar_open(p, bytes.length, dec[0], dec[1]);
+		const e = await wasm(), [vp, vn] = await voiceOf(e), p = toWasm(e, bytes), h = e.tnefar_open(p, bytes.length, vp, vn);
 		e.free(p);
 		if (h < 0) throw new Error(`can’t decode it (${h})`);
 		const parts = [];

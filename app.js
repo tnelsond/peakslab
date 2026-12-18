@@ -532,8 +532,9 @@ if(!isDictPage){
 	// (and another language's for this one with priority <= 0: khmer/dict/chinese/x on /chinese; with 0,
 	// the best, in a folder that's on the page: the Greek and Hebrew lexicons, bible/dict, with a Bible's
 	// Strong's numbers, on a page with a Bible, bible/text)
+	// (and every page has priority 0's that are no language's: tnefar/aux, what its recordings are decoded with)
 	const dicts = allDicts.filter(x => x.primary || x.added || (x.priority <= 0 && (primaryCats.has(x.cat) || x.cat.split('/').includes(curLang))) ||
-		(x.priority === 0 && primaryTops.has(x.cat.split('/')[0])));
+		(x.priority === 0 && (primaryTops.has(x.cat.split('/')[0]) || !abbr[x.lang]?.[2])));
 	const dictIds = dicts.map((_, d) => d);
 	// The download prompt's levels (firstHTML): which dictionaries each has
 	// (9: none, never suggested). On by default: Recommended's, and if none
@@ -806,9 +807,10 @@ if(!isDictPage){
 		return new Blob([wav], {type: 'audio/wav'});
 	}
 
-	// tnefar speech (utils/tnefar: FARGAN, and the speaker's voice, a
-	// codebook and a postfilter: the dictionary's "tnefar" file, its
-	// tnefar.voice). Under 1 kbps. It's made a few frames at a time and each piece
+	// tnefar speech (utils/tnefar: FARGAN, and the general voice: one codebook
+	// for any speaker, tnefar/aux/tnefar-codebook.slab, and a neural decoder that
+	// corrects what it decodes, tnefar/aux/tnefar-decoder.slab, every language's).
+	// Under 1 kbps. It's made a few frames at a time and each piece
 	// played (Web Audio) as soon as it's made, so it starts before it's all
 	// decoded. Once it's all there it's kept, to play again straight away.
 	const TNEFAR = /tnefar/i;
@@ -816,25 +818,24 @@ if(!isDictPage){
 	let tnefarCtx, tnefarX, tnefarHeld, tnefarJob = 0, tnefarOn = null; // (tnefarOn: what's playing, {button, live, stop, frame})
 	const playingOn = b => tnefarOn?.button === b && tnefarOn.live(); // (button b's sound, still going)
 	const tnefarWasm = () => tnefarX ??= decoder('tnefar').then(x => (x._initialize?.(), x));
-	// A dictionary's voice, in the wasm's memory: [where, length]. With
-	// several speakers in a slab, a recording's details are its voice's number:
-	// "word<tab>2.tnefar" is in the voice tnefar2.voice. Its file is the codebook
-	// and the name of its postfilter, in the language's postfilters slab: with
-	// it, if that's on in the library (it's optional: without it, it's the
-	// codebook alone, a rougher sound)
+	// The voice, in the wasm's memory: [where, length]: [u32 the codebook's
+	// length][the codebook][the decoder], with the decoder if it's on in the
+	// library (it's optional: without it, it's the codebook alone, a rougher sound)
 	const tnefarVoices = {};
-	const postfilters = d => dicts.findIndex(x => x.lang === dicts[d].lang && bareName(x.name) === 'postfilters');
-	const tnefarVoice = (x, d, n) => { const p = postfilters(d), on = p >= 0 && libOn[p];
-		return tnefarVoices[`${d} ${n} ${on}`] ??= askDict(d, {type: 'media', words: [`tnefar${n}`]}).then(async r => {
-			const v = r.files[0]?.[1];
-			if (!v) throw new Error(`tnefar: ${dicts[d].name} has no voice (tnefar${n}.voice)`);
-			const end = 4 + new DataView(v.buffer, v.byteOffset).getUint32(0, true);
-			const pf = on ? (await askDict(p, {type: 'media', words: [new TextDecoder().decode(v.subarray(end))]}).catch(() => null))?.files[0]?.[1] : null;
-			const voice = new Uint8Array(end + (pf?.length ?? 0));
-			voice.set(v.subarray(0, end));
-			if (pf) voice.set(pf, end);
+	const tnefarPart = async (path, need) => {
+		const d = dicts.findIndex(x => x.path === path), f = d >= 0 && (need || libOn[d]) ? (await askDict(d, {type: 'media', words: ['general']}).catch(() => null))?.files[0]?.[1] : null;
+		if (!f && need) throw new Error(`tnefar: no codebook (${path})`);
+		return f;
+	};
+	const tnefarVoice = x => { const on = libOn[dicts.findIndex(y => y.path === 'tnefar/aux/tnefar-decoder.slab')];
+		return tnefarVoices[on] ??= (async () => {
+			const [cb, nd] = await Promise.all([tnefarPart('tnefar/aux/tnefar-codebook.slab', true), tnefarPart('tnefar/aux/tnefar-decoder.slab')]);
+			const voice = new Uint8Array(4 + cb.length + (nd?.length ?? 0));
+			new DataView(voice.buffer).setUint32(0, cb.length, true);
+			voice.set(cb, 4);
+			if (nd) voice.set(nd, 4 + cb.length);
 			return [toWasm(x, voice), voice.length];
-		});
+		})().catch(e => { delete tnefarVoices[on]; throw e; });
 	};
 	// Play recordings ([type, bytes]: tnefar's, and the others' (webm, ...),
 	// decoded; a compound's parts', one after another), all in the one Web
@@ -907,7 +908,7 @@ if(!isDictPage){
 		};
 		made = false;
 		const ahead = () => job === tnefarJob && at - ctx.currentTime;
-		try { for (const [type, bytes, voice] of recs) if (job === tnefarJob) await (TNEFAR.test(type) ? tnefarMake(bytes, d, voice, play, ahead, from, to, rate) : soundMake(type, bytes, ctx, play)); }
+		try { for (const [type, bytes] of recs) if (job === tnefarJob) await (TNEFAR.test(type) ? tnefarMake(bytes, play, ahead, from, to, rate) : soundMake(type, bytes, ctx, play)); }
 		finally { made = true; }
 	}
 	// Another recording's sound (webm, codec2, ...: the browser decodes it)
@@ -921,9 +922,9 @@ if(!isDictPage){
 	}
 	// A recording's sound to play(), a piece at a time (ahead(): how far
 	// it's ahead of what's playing, or false: stop)
-	async function tnefarMake(bytes, d, voice, play, ahead, from, to, rate){
+	async function tnefarMake(bytes, play, ahead, from, to, rate){
 		if (!to && !from && rate === 1 && tnefarDone.has(bytes)) return play(...tnefarDone.get(bytes));
-		const x = await tnefarWasm(), [v, vn] = await tnefarVoice(x, d, voice), held = tnefarHeld?.bytes === bytes;
+		const x = await tnefarWasm(), [v, vn] = await tnefarVoice(x), held = tnefarHeld?.bytes === bytes;
 		let h = tnefarHeld?.h;
 		if (!held) {
 			const p = toWasm(x, bytes);

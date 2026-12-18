@@ -7,7 +7,7 @@
 # out_dir/<name>.tnefar for each input. Audio is made 16 kHz mono and its features taken with
 # opus' fargan_demo; for words cut out of longer recordings, slice.py gives better starts (the
 # features of the whole recording, cut). Needs fcq and fargan_demo from the fcq tree (opus2/zclaude):
-# FCQ=... FARGAN_DEMO=... to say where. The voice is the one tnefar.wasm has built in (voice/).
+# FCQ=... FARGAN_DEMO=... to say where. The voice: ~/code/tnefar/general/gen.fcq (any speaker), at 900 bps.
 set -e
 FCQ=${FCQ:-fcq}; FARGAN_DEMO=${FARGAN_DEMO:-fargan_demo}
 [ $# -ge 4 ] || { sed -n 2,11p "$0"; exit 1; }

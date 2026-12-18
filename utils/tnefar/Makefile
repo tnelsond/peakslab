@@ -34,7 +34,7 @@ MKVOICE = python3 -c "import struct,sys; c=open(sys.argv[1],'rb').read(); open(s
 %.voice: %.fcq %.ndn
 	$(MKVOICE) $^ $@
 
-# The same decoder natively (opus' SSE kernels): ./tnefar_cli voice/x.voice in.tnefar out.wav
+# The same decoder natively (opus' SSE kernels): ./tnefar_cli x.voice in.tnefar out.wav (general.voice: gen.fcq + en-general.ndn)
 native: tnefar_cli
 tnefar_cli: tnefar_cli.c $(DEPS)
 	$(CC) -O2 -msse4.2 $(CFLAGS) tnefar_cli.c $(SRC) -o $@ -lm
