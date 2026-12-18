@@ -1,0 +1,6 @@
+#d	The neural decoder of the tnefar recordings (any speaker), needed to play them well
+#p	3
+#l	aux
+#f	english/aux/en-postfilters.slab
+#t	1797593352
+#b	777194

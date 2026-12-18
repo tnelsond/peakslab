@@ -107,8 +107,10 @@ const engine = (() => {
 		return dids.get(path);
 	}
 	return {
-		files, open,
+		files, open, ts,
 		heads: async did => (await ask({type: 'heads', did})).heads,
+		// A slab's files named each of words: [filetype, bytes, its details], or null
+		media: async (did, words) => (await ask({type: 'media', did, words})).files,
 		render: async (did, lines) => lines.length ? (await ask({type: 'renderlines', did, lines: lines.map(i => [i, 3])})).entries : [], // (3: the first index)
 	};
 })();
@@ -1568,6 +1570,182 @@ function burst() {
 	document.body.append(h); setTimeout(() => h.remove(), 850);
 }
 
+// ---- An audio Bible: someone reading every chapter (english/bible/audio/en-bsb-souer-gen-deu.slab: the BSB read by Bob
+// Souer, Genesis to Deuteronomy), in tnefar, the app's speech codec (/tnefar.wasm makes the sound: utils/tnefar), a chapter
+// a file with its read-along timing ("gen 1 en-bsb.times": tools' times.py), so a card's verses are played from their
+// first word to their last and each word is marked as it's said. A slab is named for its text and its first and last
+// books, so only the one with the chapter is downloaded. Its voice (tnefar.voice) is a codebook and the name of its
+// decoder, in the language's postfilters slab (english/aux/en-postfilters.slab) ----
+const bibleAudio = (() => {
+	let x = null, ac = null, job = 0, srcs = [], held = null, marked = [];
+	const voices = new Map();
+	const wasm = () => x ??= (async () => {
+		const m = await WebAssembly.compileStreaming(fetch(`/tnefar.wasm?v=${await engine.ts('tnefar.wasm')}`)), imports = {};
+		for (const {module, name} of WebAssembly.Module.imports(m)) (imports[module] ??= {})[name] = /exit|abort|assert/.test(name) ? () => { throw new Error('tnefar.wasm: ' + name) } : () => 0;
+		const e = (await WebAssembly.instantiate(m, imports)).exports;
+		e._initialize?.();
+		return e;
+	})().catch(err => { x = null; throw err });
+	const toWasm = (e, b) => { const p = e.malloc(b.length); if (!p) throw new Error('out of memory'); new Uint8Array(e.memory.buffer, p, b.length).set(b); return p };
+	// The slab with book b, read in text t (its language's, named for the text: en-bsb-souer-gen-deu for en-bsb)
+	async function slabOf(t, b) {
+		const lang = t.path.split('/')[0], name = noteKey(t.path), i = CANON.indexOf(b);
+		for (const [p] of (await engine.files).dicts) {
+			const m = /^([^/]+)\/bible\/audio\/(.+)-([0-9a-z]{3})-([0-9a-z]{3})\.slab$/.exec(p);
+			if (m && m[1] === lang && m[2].startsWith(name + '-') && CANON.indexOf(m[3]) <= i && i <= CANON.indexOf(m[4])) return p;
+		}
+		return null;
+	}
+	// A slab's voice in the wasm's memory ([where, length]): its codebook, then the decoder it names
+	function voiceOf(e, path, did) {
+		if (!voices.has(path)) voices.set(path, (async () => {
+			const v = (await engine.media(did, ['tnefar']))[0]?.[1];
+			if (!v) throw new Error('it has no voice');
+			const end = 4 + new DataView(v.buffer, v.byteOffset).getUint32(0, true), name = new TextDecoder().decode(v.subarray(end));
+			let pf = null;
+			if (name) {
+				const lang = path.split('/')[0], pp = (await engine.files).dicts.map(d => d[0]).find(p => p.startsWith(lang + '/aux/') && /-postfilters\.slab$/.test(p));
+				const pd = pp ? await engine.open(pp) : null;
+				pf = pd != null ? (await engine.media(pd, [name]))[0]?.[1] : null;
+				if (!pf) toast('Couldn’t get the audio’s decoder: it’ll sound rough');
+			}
+			const all = new Uint8Array(end + (pf?.length ?? 0));
+			all.set(v.subarray(0, end));
+			if (pf) all.set(pf, end);
+			return [toWasm(e, all), all.length];
+		})().catch(err => { voices.delete(path); throw err }));
+		return voices.get(path);
+	}
+	// A chapter's timing (as app.js readTimes): for each verse its first word (first[v - 1]), each word's start and
+	// end (0: it runs on to the next) in 10 ms frames
+	function readTimes(bytes) {
+		const first = [], starts = [], ends = [];
+		let at = 0, t = 0;
+		const num = () => { let n = 0, s = 0, c; do { c = bytes[at++]; n |= (c & 127) << s; s += 7 } while (c > 127); return n };
+		while (at < bytes.length) {
+			first.push(starts.length);
+			for (let n = num(); n--;) { starts.push(t += num() * 2); ends.push(bytes[at] ? 0 : (at++, t + num() * 2)) }
+		}
+		first.push(starts.length);
+		return {first, starts, ends};
+	}
+	const wordEnd = (r, i) => (r.ends[i] || r.starts[i + 1] || r.starts[i] + 100) + 3;
+	// A verse's line's words as the timing counts them (whitespace-separated, with a letter or digit): each one's spans
+	// (the card's words, which the browser split), or null if they don't come to n
+	function wordSpans(line, n) {
+		let text = '';
+		const pos = [], walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT, {acceptNode: t => t.parentElement.closest('.vn, .tl') ? 2 : 1});
+		for (let t; t = walk.nextNode();) { const s = t.parentElement.closest('[data-w]'); if (s && pos.at(-1)?.[1] !== s) pos.push([text.length, s]); text += t.data }
+		const toks = [...text.matchAll(/[^\s​]+/g)].filter(m => /[\p{L}\p{N}]/u.test(m[0]));
+		if (toks.length !== n) return null;
+		const out = toks.map(() => []);
+		for (const [at, s] of pos) { const k = toks.findIndex(m => at >= m.index && at < m.index + m[0].length); if (k >= 0) out[k].push(s) }
+		return out;
+	}
+	const unmark = () => { marked.forEach(s => s.classList.remove('said')); marked = [] };
+	// The word being heard, marked on the card (or its verse, if the card's words don't count up as the timing's)
+	function follow(me, el, t, r, frame) {
+		const lines = new Map();
+		let was = -2;
+		const go = () => {
+			if (me !== job) return;
+			const f = frame();
+			let a = 0, z = r.starts.length;
+			while (a < z) { const m = a + z >> 1; r.starts[m] <= f ? a = m + 1 : z = m }
+			const i = a && (!r.ends[a - 1] || f < r.ends[a - 1]) ? a - 1 : -1;
+			if (i !== was) {
+				was = i;
+				unmark();
+				if (i >= 0) {
+					let v = 1;
+					while (r.first[v] <= i) v++;
+					if (!lines.has(v)) { const line = el.querySelector(`.verse[data-v="${v}"] .tr[data-p="${CSS.escape(t.path)}"]`); lines.set(v, line && [line, wordSpans(line, r.first[v] - r.first[v - 1])]) }
+					const [line, ws] = lines.get(v) || [];
+					marked = ws ? ws[i - r.first[v - 1]] : line ? [line] : [];
+					marked.forEach(s => s.classList.add('said'));
+				}
+			}
+			requestAnimationFrame(go);
+		};
+		requestAnimationFrame(go);
+	}
+	function stop() {
+		++job;
+		srcs.forEach(s => { s.onended = null; try { s.stop() } catch (e) { /* not started */ } });
+		srcs = [];
+		unmark();
+	}
+	// Sound starts only in a tap on phones: the audio's started there (Listen), the sound comes after
+	function unlock() {
+		if (!ac) {
+			try { navigator.audioSession.type = 'playback' } catch (e) { /* (iOS: heard with the ringer off) */ }
+			const AC = window.AudioContext || window.webkitAudioContext;
+			try { ac = new AC({sampleRate: 16000, latencyHint: 'playback'}) } catch (e) { ac = new AC({latencyHint: 'playback'}) }
+		}
+		ac.resume();
+	}
+	// Card's verses played, from text t's audio Bible (el: the card on the screen); then() at the end. False if there's
+	// no recording of them (or no timing, when it's only some of the chapter)
+	async function play(t, card, el, then) {
+		stop();
+		const me = job, {b, c, v1, v2} = card, path = await slabOf(t, b);
+		if (!path) return false;
+		const did = await engine.open(path);
+		if (me !== job) return true;
+		if (did == null) return false;
+		const [rec, tm] = await engine.media(did, [`${b} ${c}`, `${b} ${c} ${noteKey(t.path)}`]);
+		if (me !== job) return true;
+		if (!rec?.[1] || !/tnefar/i.test(rec[0])) return false;
+		const r = tm?.[1] ? readTimes(tm[1]) : null, n = r ? r.first.length - 1 : 0;
+		let from = 0, to = 0;
+		if (r) { // (from just before its first word, not into the word before it, to just after its last)
+			const a = r.first[Math.min(v1, n + 1) - 1], z = r.first[Math.min(v2, n)] - 1;
+			if (a > z) return false;
+			from = Math.min(r.starts[a], Math.max(a ? r.ends[a - 1] || r.starts[a] : 0, r.starts[a] - 15));
+			to = wordEnd(r, z);
+		} else if (v1 > 1 || v2 < versesOf(b, c).at(-1)) return false;
+		const e = await wasm(), [vp, vn] = await voiceOf(e, path, did);
+		if (me !== job) return true;
+		const key = `${path} ${b} ${c}`;
+		if (held?.key !== key) { // (one chapter kept open: the next card's verses are likely in it)
+			if (held) e.tnefar_close(held.h);
+			held = null;
+			const p = toWasm(e, rec[1]), h = e.tnefar_open(p, rec[1].length, vp, vn);
+			e.free(p);
+			if (h < 0) throw new Error(`can't decode it (${h})`);
+			held = {key, h};
+		}
+		const h = held.h, rate = S.ttsRate || 1;
+		e.tnefar_seek(h, from);
+		e.tnefar_speed(h, rate);
+		unlock();
+		let at = 0, first = null, left = to ? Math.round((to - from) * 160 / rate) : Infinity;
+		if (r) follow(me, el, t, r, () => first == null ? -1 : from + Math.max(0, ac.currentTime - (ac.outputLatency || 0) - first) * 100 * rate);
+		for (let k; left > 0 && me === job && (k = e.tnefar_run(h, 16)) > 0;) {
+			const pcm = new Float32Array(e.memory.buffer, e.tnefar_pcm(h), Math.min(k, left)).slice();
+			left -= pcm.length;
+			if (!left) for (let i = 0, m = Math.min(480, pcm.length); i < m; i++) pcm[pcm.length - 1 - i] *= i / m; // (30 ms: no click)
+			const buf = ac.createBuffer(1, pcm.length, 16000), s = ac.createBufferSource();
+			buf.copyToChannel(pcm, 0);
+			s.buffer = buf;
+			s.connect(ac.destination);
+			const late = Math.max(at, ac.currentTime + .05); // (behind: from now, and the words with it)
+			first = first == null ? late : first + late - at;
+			s.start(late);
+			at = late + buf.duration;
+			srcs.push(s);
+			while (me === job && at - ac.currentTime > 5) await wait(300); // (made a few seconds ahead of what's heard)
+			await wait(0);
+		}
+		if (me !== job) return true;
+		const last = srcs.at(-1);
+		if (last) last.onended = () => { if (me === job) { stop(); then() } };
+		else then();
+		return true;
+	}
+	return {play, stop, unlock};
+})();
+
 // ---- Listening: the verse read aloud (the speech the phone has), then on to the next by itself ----
 // In the translation you choose (Settings: one of those you read); its language from its file's name
 // (km-ulb: Khmer). Long verses in sentences (some speech stops after a while otherwise). The screen
@@ -1583,10 +1761,11 @@ const speech = (() => {
 		const b = deck.querySelector('.card:last-child .tts');
 		if (b) { b.classList.toggle('on', on); b.innerHTML = (on ? ICON.pause : ICON.play) + `<span>${on ? 'Pause' : 'Listen'}</span>` }
 	}
-	// Someone's recording of it (in this translation), if there is one; else the phone's speech
+	// Someone's recording of it (in this translation), if there is one; else its audio Bible's (bibleAudio); else the
+	// phone's speech
 	async function say(c) {
 		card = c;
-		syn?.cancel(); rec.pause();
+		syn?.cancel(); rec.pause(); bibleAudio.stop();
 		if (!on || c?.kind !== 'passage') return;
 		const t = activeText(c.b), ch = await t.chapter(c.b, c.c);
 		const r = (await recordingsOf(c, t.path).catch(() => []))[0];
@@ -1597,6 +1776,9 @@ const speech = (() => {
 			try { rec.src = await audioSrc(r.audio); if (card === c && on) await rec.play() } catch (e) { toast('Couldn’t play the recording: ' + e.message); stop() }
 			return;
 		}
+		const el = deck.querySelector('.card:last-child');
+		try { if (await bibleAudio.play(t, c, el, next)) return } catch (e) { console.warn(e); toast('Couldn’t play the audio Bible: ' + e.message) }
+		if (card !== c || !on) return;
 		if (!syn) { toast('This browser can’t read aloud'); return stop() }
 		const text = spoken(versesOf(c.b, c.c).filter(v => v >= c.v1 && v <= c.v2).map(v => verseIn(t, ch, c.b, c.c, v)?.text || '').join(' '));
 		const l = lang(t.path), v = voice(l);
@@ -1611,12 +1793,13 @@ const speech = (() => {
 			syn.speak(u);
 		});
 	}
-	function stop() { if (!on) return; on = false; syn?.cancel(); rec.pause(); lock?.release?.().catch(() => {}); lock = null; button() }
+	function stop() { if (!on) return; on = false; syn?.cancel(); rec.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; button() }
 	return {
 		get on() { return on },
 		async toggle() {
 			if (on) return stop();
 			player.stop();
+			bibleAudio.unlock(); // (in the tap: phones play sound only from one)
 			on = true; button();
 			try { lock = await navigator.wakeLock?.request('screen') } catch (e) { /* not here */ }
 			say(current);

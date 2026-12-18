@@ -1461,8 +1461,9 @@ if(!isDictPage){
 		const v = vs.dataset.v % 1000, at = r.first[v - 1], n = r.first[v] - at, toks = [];
 		vs.querySelectorAll('mark').forEach(m => m.replaceWith(...m.childNodes)); // (a search's: inside a word)
 		vs.normalize();
-		const walk = document.createTreeWalker(vs, NodeFilter.SHOW_TEXT, {acceptNode: t => t.parentElement.closest('.vs-n, .vs-note') ? 2 : 1});
-		for (let t; t = walk.nextNode();) for (const m of t.data.matchAll(/[^\s\u200b]+/g)) if (/[\u1780-\u17d3]/.test(m[0])) toks.push([t, m.index, m[0].length]);
+		const walk = document.createTreeWalker(vs, NodeFilter.SHOW_TEXT, {acceptNode: t => t.parentElement.closest('.vs-n, .vs-note, p-fn') ? 2 : 1}); // (a footnote isn't read)
+		const word = /[\u1780-\u17ff]/.test(vs.textContent) ? /[\u1780-\u17d3]/ : /[\p{L}\p{N}]/u; // (Khmer's words; any other script's: with a letter or digit, as align.py counts them)
+		for (let t; t = walk.nextNode();) for (const m of t.data.matchAll(/[^\s\u200b]+/g)) if (word.test(m[0])) toks.push([t, m.index, m[0].length]);
 		if (toks.length !== n) return;
 		for (let j = n; j--;) { // (from the last: the text before it stays where it was)
 			const [t, a, len] = toks[j], rg = document.createRange(), s = document.createElement('span');
