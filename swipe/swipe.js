@@ -1679,7 +1679,8 @@ const bibleAudio = (() => {
 	}
 	const unmark = () => { marked.forEach(s => s.classList.remove('said')); marked = [] };
 	// The word being heard, marked on the card (or its verse, if the card's words don't count up as the timing's)
-	function follow(me, el, t, r, frame) {
+	// (lo: a word tapped: it's the one marked until the next begins, never the one before it)
+	function follow(me, el, t, r, frame, lo = -1) {
 		const lines = new Map();
 		let was = -2;
 		const go = () => {
@@ -1687,7 +1688,8 @@ const bibleAudio = (() => {
 			const f = frame();
 			let a = 0, z = r.starts.length;
 			while (a < z) { const m = a + z >> 1; r.starts[m] <= f ? a = m + 1 : z = m }
-			const i = a && (!r.ends[a - 1] || f < r.ends[a - 1]) ? a - 1 : -1;
+			let i = a && (!r.ends[a - 1] || f < r.ends[a - 1]) ? a - 1 : -1;
+			if (lo >= 0 && f < (r.starts[lo + 1] ?? Infinity)) i = lo;
 			if (i !== was) {
 				was = i;
 				unmark();
@@ -1770,7 +1772,7 @@ const bibleAudio = (() => {
 		if (me !== job) return true;
 		if (!ch) return false;
 		const r = ch.r, n = r ? r.first.length - 1 : 0;
-		let from = 0, to = 0;
+		let from = 0, to = 0, lo = -1;
 		if (r) { // (from just before its first word, not into the word before it, to just after its last)
 			const a = r.first[Math.min(v1, n + 1) - 1], z = r.first[Math.min(v2, n)] - 1;
 			if (a > z) return false;
@@ -1782,7 +1784,7 @@ const bibleAudio = (() => {
 			const v = +from_.line.closest('.verse').dataset.v, ws = wordSpans(from_.line, r.first[v] - r.first[v - 1]), k = ws ? ws.findIndex(x => x.includes(from_.span)) : -1;
 			if (k < 0) return false;
 			const i = r.first[v - 1] + k;
-			from = Math.max(i ? r.ends[i - 1] || 0 : 0, r.starts[i] - 5);
+			from = Math.max(i ? r.ends[i - 1] || 0 : 0, r.starts[i] - 5); lo = i;
 			if (from_.only) to = wordEnd(r, i);
 		} else if (from_?.frame >= 0 && from_.frame >= from && (!to || from_.frame < to)) from = Math.round(from_.frame);
 		const e = await wasm(), h = await streamOf(e, ch, b, c);
@@ -1793,7 +1795,7 @@ const bibleAudio = (() => {
 		unlock();
 		let at = 0, first = null, left = to ? Math.round((to - from) * 160 / rate) : Infinity;
 		now = () => me !== job || first == null ? -1 : from + Math.max(0, ac.currentTime - (ac.outputLatency || 0) - first) * 100 * rate;
-		if (r) follow(me, el, t, r, now);
+		if (r) follow(me, el, t, r, now, lo);
 		for (let k; left > 0 && me === job && (k = e.tnefar_run(h, 16)) > 0;) {
 			const pcm = new Float32Array(e.memory.buffer, e.tnefar_pcm(h), Math.min(k, left)).slice();
 			left -= pcm.length;
@@ -1812,7 +1814,8 @@ const bibleAudio = (() => {
 		}
 		if (me !== job) return true;
 		const last = srcs.at(-1);
-		if (last) last.onended = () => { if (me === job) { stop(); then() } };
+		// (a word on its own: it stays marked a moment after it's said)
+		if (last) last.onended = () => { if (me === job) { if (from_?.only) { const j = ++job; srcs = []; setTimeout(() => { if (j === job) unmark() }, 900) } else stop(); then() } };
 		else then();
 		return true;
 	}
