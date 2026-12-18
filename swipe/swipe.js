@@ -77,8 +77,18 @@ const engine = (() => {
 	let tag = 0, wasm = null;
 	worker.onmessage = async ({data: m}) => {
 		if (m.type === 'needwasm') {
-			wasm ??= fetch(`/peak.wasm?v=${await ts('peak.wasm')}`).then(r => r.arrayBuffer()).then(b => WebAssembly.compile(b));
-			worker.postMessage({type: 'wasm', wasm: await wasm});
+			// (a failed download or compile is tried again, twice: otherwise the worker waits for it forever)
+			for (let i = 0; ; i++) {
+				try {
+					wasm ??= fetch(`/peak.wasm?v=${await ts('peak.wasm')}`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer() }).then(b => WebAssembly.compile(b));
+					worker.postMessage({type: 'wasm', wasm: await wasm});
+					break;
+				} catch (err) {
+					console.warn('peak.wasm', err); wasm = null;
+					if (i === 2) { status(`Couldn't load the Bible's engine (${err.message}). Check your connection and reload.`); break }
+					await new Promise(r => setTimeout(r, 1000 * (i + 1)));
+				}
+			}
 		} else if (m.type === 'needbytes') {
 			const path = paths[m.did], e = await entry(path);
 			status(`Downloading ${label(path)}${e ? ` (${(e[7] / 1e6).toFixed(1)} MB, once)` : ''}…`);
@@ -2672,6 +2682,13 @@ addEventListener('resize', () => {
 	}, 300);
 });
 
+// (still opening after 25 s: what it's waiting on, and a way out)
+setTimeout(() => {
+	const m = $('#loadMsg');
+	if (!m) return;
+	m.insertAdjacentHTML('afterend', '<div style="margin-top:14px;font-size:14px">Taking a long time…<br><button class="pill" style="margin-top:10px">Reload</button></div>');
+	m.nextElementSibling.querySelector('button').onclick = () => location.reload();
+}, 25000);
 (async () => {
 	try {
 		await langOfPath();
