@@ -849,6 +849,15 @@ async function record(onTick, max = 300) {
 	return {stop: () => { stop(); return done }, done};
 }
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+// Phones let a media element sound only from a tap, and a recording is fetched and decoded first (the tap's over by
+// then): in the tap it plays a moment of silence, and is let play from then on
+const SILENT = (() => {
+	const b = new Uint8Array(44 + 320), v = new DataView(b.buffer), w = (o, s) => [...s].forEach((c, i) => b[o + i] = c.charCodeAt(0));
+	w(0, 'RIFF'); v.setUint32(4, 36 + 320, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+	v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, 320, true);
+	return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
+})();
+const bless = a => { if (a.blessed) return; a.blessed = true; a.src = SILENT; a.play().catch(() => {}) };
 // One recording playing at a time; its button (a .aud) shows it
 const player = (() => {
 	const a = new Audio();
@@ -860,7 +869,7 @@ const player = (() => {
 			const was = btn;
 			off();
 			if (was === bt) return;
-			speech.stop();
+			speech.stop(); bless(a);
 			btn = bt; bt.classList.add('on');
 			try { a.src = await audioSrc(key); if (btn === bt) await a.play() } catch (e) { if (btn === bt) { off(); toast('Couldn’t play it: ' + e.message) } }
 		},
@@ -1889,22 +1898,26 @@ async function voicesOf(c, t) {
 const RATES = [.6, .8, 1, 1.2, 1.5, 2], SLEEP = [0, 5, 15, 30, 60];
 async function openListen(card) {
 	const s = sheet('Listening', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
-	const t = activeText(card.b);
 	const chip = (cls, v, on, l) => `<button class="chip ${cls}${on ? ' on' : ''}" data-v="${v}">${l}</button>`;
 	const draw = async () => {
+		const t = activeText(card.b), ts = activeTexts().filter(x => x.books.has(card.b));
 		const {all, order} = await voicesOf(card, t), left = speech.sleepAt ? Math.max(1, Math.round((speech.sleepAt - Date.now()) / 6e4)) : 0;
-		body.innerHTML = `<div class="set"><h4>Speed</h4>
+		body.innerHTML = `<div class="set">${ts.length > 1 ? `<h4>Translation</h4>
+			<div class="chips">${ts.map(x => chip('l-tr', esc(x.path), x === t, esc(label(x.path)))).join('')}</div>` : ''}
+			<h4>Speed</h4>
 			<div class="chips">${RATES.map(r => chip('l-rate', r, r === (S.ttsRate || 1), r + '×')).join('')}</div>
 			<h4>When it’s read</h4>
 			<div class="chips">${chip('l-end', 'next', !S.loop && !S.listenStop, '⏭ On to the next')}${chip('l-end', 'loop', S.loop, '🔁 Repeat this')}${chip('l-end', 'stop', !S.loop && S.listenStop, '⏹ Stop')}</div>
 			<h4>Sleep timer${left ? ` · stops in ${left} min` : ''}</h4>
 			<div class="chips">${SLEEP.map(m => chip('l-sleep', m, m ? false : !left, m ? m + ' min' : 'Off')).join('')}</div>
 			<p class="legend">Tap a word to hear it; while it reads, to go on from there (not in a recording).</p>
+			<p class="legend">The phone’s voice: Khmer needs a Khmer voice (on Android: Settings → Text-to-speech → Google → install Khmer).</p>
 			<h4>Play first</h4>
 			${Object.entries(LISTEN_BY).map(([k, [ic, l, d]]) => `<button class="lby${k === listenBy() ? ' on' : ''}" data-k="${k}"><span>${ic}</span><b>${l}</b><small>${d}</small></button>`).join('')}
 			<h4>This passage (${esc(label(t.path))})</h4>
 			${all.map(v => `<button class="lvoice${v === order[0] ? ' on' : ''}" data-k="${esc(v.key)}"><span>${v.kind === 'rec' ? '🎙' : v.kind === 'bible' ? '📖' : '📱'}</span><b>${esc(v.label)}</b>${v.kind === 'rec' && v.rec.dur ? `<small>${v.rec.dur}s</small>` : ''}</button>`).join('')}
 			${S.voice != null ? `<p class="legend">Keeping to ${esc(S.voice === 'bible' ? 'the audio Bible' : S.voice === 'phone' ? 'the phone’s voice' : S.voice || 'your recordings')} where there’s one · <a href="#" class="unpick">stop</a></p>` : '<p class="legend">Tap a voice to hear it; it’s kept to on the next cards, where it has them.</p>'}</div>`;
+		body.querySelectorAll('.l-tr').forEach(b => b.onclick = () => { S.ttsTr = b.dataset.v; card.voice = null; persist(); draw(); if (speech.on) speech.say(card) });
 		body.querySelectorAll('.l-rate').forEach(b => b.onclick = () => { S.ttsRate = +b.dataset.v; persist(); speech.rate(); draw() });
 		body.querySelectorAll('.l-end').forEach(b => b.onclick = () => { S.loop = b.dataset.v === 'loop'; S.listenStop = b.dataset.v === 'stop'; persist(); draw() });
 		body.querySelectorAll('.l-sleep').forEach(b => b.onclick = () => { const m = +b.dataset.v; speech.sleep(m); if (m) { toast(`Stops in ${m} minutes`); if (!speech.on) speech.toggle() } draw() });
@@ -2024,7 +2037,7 @@ const speech = (() => {
 		async toggle() {
 			if (on) return stop();
 			player.stop();
-			bibleAudio.unlock(); // (in the tap: phones play sound only from one)
+			bibleAudio.unlock(); bless(rec); // (in the tap: phones play sound only from one)
 			on = true; button();
 			try { lock = await navigator.wakeLock?.request('screen') } catch (e) { /* not here */ }
 			say(current);
@@ -2468,59 +2481,46 @@ async function openSettings() {
 	const langs = [...new Set([...bibles, ...nps].map(d => dir(d[0])))];
 	let trs = [...S.trs], nts = [...await notePaths()];
 	const title = l => `${ab[l]?.[3] || ''} ${l[0].toUpperCase() + l.slice(1).replace(/-/g, ' ')}`;
+	const UI_NAME = {en: 'English', km: 'ខ្មែរ (Khmer)'}, uis = ['en', ...Object.keys(UI).filter(k => k !== 'xx' && Object.keys(UI[k]).length)];
 	const s = sheet('Settings', `<div class="set">
-		<h4>Translations (in parallel, in the order you pick them) and commentaries, by language</h4>
-		<div class="chips" id="picked"></div>
-		${langs.map(l => { const ns = nps.filter(d => dir(d[0]) === l); return `<details class="lang" ${[...trs, ...nts].some(p => dir(p) === l) ? 'open' : ''}><summary>${title(l)}</summary><div class="chips">${bibles.filter(d => dir(d[0]) === l).map(d => `<button class="chip tr-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(label(d[0]))}</button>`).join('')}</div>
-			${ns.length ? `<div class="sub">Commentaries (downloaded once, then offline)</div><div class="chips">${ns.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>` : ''}</details>` }).join('')}
-		<h4>Parallel layout</h4>
-		<div class="chips"><button class="chip lay" data-v="stack">Verse by verse</button><button class="chip lay" data-v="cols">Side by side</button></div>
-		<h4>Listen in</h4>
-		<div class="chips" id="ttsTr"></div>
-		<div class="chips" style="margin-top:6px">${Object.entries(LISTEN_BY).map(([k, [ic, l, d]]) => `<button class="chip lby-c" data-v="${k}" title="${esc(d)}">${ic} ${l}</button>`).join('')}</div>
-		<p class="legend">Whose voice comes first. Hold Listen on a card to pick one person’s, or the audio Bible’s.</p>
-		<div class="chips" style="margin-top:6px">${RATES.map(r => `<button class="chip rate" data-r="${r}">${r}×</button>`).join('')}</div>
-		<p class="legend">The speed (hold Listen for more: repeat, a sleep timer). The phone’s speech: Khmer needs a Khmer voice (on Android: Settings → Text-to-speech → Google → install Khmer).</p>
 		<h4>The app’s language</h4>
-		<div class="chips">${['en', ...Object.keys(UI).filter(k => k !== 'xx' && Object.keys(UI[k]).length)].map(l => { const d = Object.keys(ab).find(k => ab[k][0] === l); return `<button class="chip ui-l${(S.ui || 'en') === l ? ' on' : ''}" data-l="${l}">${d ? `${ab[d][3] || ''} ${d[0].toUpperCase()}${d.slice(1)}` : l}</button>` }).join('')}</div>
-		<h4>Text size</h4>
+		<div class="chips">${uis.map(l => { const d = Object.keys(ab).find(k => ab[k][0] === l); return `<button class="chip ui-l${(S.ui || 'en') === l ? ' on' : ''}" data-l="${l}" translate="no">${UI_NAME[l] || (d ? d[0].toUpperCase() + d.slice(1) : l)}</button>` }).join('')}</div>
+		<h4>Translations</h4>
+		<div class="chips" id="picked"></div>
+		<p class="legend">Shown together, in the order you tap them. Commentaries show in each verse’s comments.</p>
+		<details class="lang"><summary>Change translations and commentaries</summary>
+		${[...langs.filter(l => [...trs, ...nts].some(p => dir(p) === l)), ...langs.filter(l => ![...trs, ...nts].some(p => dir(p) === l))].map(l => { const ns = nps.filter(d => dir(d[0]) === l); return `<details class="lang" style="margin-left:12px"${[...trs, ...nts].some(p => dir(p) === l) ? ' open' : ''}><summary>${title(l)}</summary><div class="chips">${bibles.filter(d => dir(d[0]) === l).map(d => `<button class="chip tr-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(label(d[0]))}</button>`).join('')}</div>
+			${ns.length ? `<div class="sub">Commentaries (downloaded once, then offline)</div><div class="chips">${ns.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>` : ''}</details>` }).join('')}</details>
+		<h4>Reading</h4>
+		<div class="chips"><button class="chip lay" data-v="stack">Verse by verse</button><button class="chip lay" data-v="cols">Side by side</button></div>
+		<div class="chips" style="margin-top:6px"><button class="chip ord-c" data-v="chrono">Chronological</button><button class="chip ord-c" data-v="canon">Bible order</button></div>
 		<div class="row"><button class="btn" id="szm">A−</button><span id="szv">${S.size}px</span><button class="btn" id="szp">A+</button></div>
-		<h4>Reading plan</h4>
-		<div class="chips"><button class="chip ord-c" data-v="chrono">Chronological</button><button class="chip ord-c" data-v="canon">Bible order</button></div>
+		<p class="legend">Listening (its speed, translation, whose voice, a sleep timer): hold Listen on a card.</p>
 		<h4>You</h4>
 		<div class="row" id="acct"></div>
 		<div class="row" id="nmRow"><input type="text" id="nm" maxlength="40" value="${esc(S.name)}" placeholder="Your name (on comments): Anonymous"></div>
-		<h4>Comments server</h4>
-		<div class="row"><input type="url" id="srv" value="${esc(S.server)}" placeholder="${esc(COMMENTS_SERVER || 'None: comments stay on this device')}"></div>
-		<p class="legend">${COMMENTS_SERVER ? 'Leave it empty for the app’s own server.' : 'Set up one with utils/swipe-server (a free Cloudflare Worker) and everyone using the app shares comments and likes.'}</p>
-		<h4>Progress</h4>
-		<div class="row"><button class="btn" id="prog">See your progress: the Bible and every book</button></div>
-		<h4>Saved verses</h4>
-		<div class="row"><button class="btn" id="savedList">See all ${Object.keys(S.liked).length} saved verses</button></div>
-		<p class="legend">Go through them in Saved (at the top). Each is due a day after you save it, then 3 days, a week, 2 weeks, a month… Swipe right when one comes up to see it again later, left to forget it. ${Object.keys(S.liked).length} saved, ${Object.values(S.liked).filter(x => x.due <= Date.now()).length} due.</p>
-		<h4>Start over</h4>
-		<div class="row"><button class="btn warn" id="reset">Forget what I’ve read and where I was</button></div>
+		<div class="row"><button class="btn" id="prog">Progress</button><button class="btn" id="savedList">Saved verses <small translate="no">(${Object.keys(S.liked).length})</small></button></div>
+		<details class="lang"><summary>More</summary>
+			<div class="sub">Comments server</div>
+			<div class="row"><input type="url" id="srv" value="${esc(S.server)}" placeholder="${esc(COMMENTS_SERVER || 'None: comments stay on this device')}"></div>
+			<p class="legend">${COMMENTS_SERVER ? 'Leave it empty for the app’s own server.' : 'Set up one with utils/swipe-server (a free Cloudflare Worker) and everyone using the app shares comments and likes.'}</p>
+			<div class="sub">Start over</div>
+			<div class="row"><button class="btn warn" id="reset">Forget what I’ve read and where I was</button></div>
+		</details>
 	</div>`);
 	const drawChips = () => {
 		s.querySelectorAll('.tr-chip').forEach(c => { const i = trs.indexOf(c.dataset.p); c.classList.toggle('on', i >= 0); c.innerHTML = (i >= 0 ? `<span class="ord">${i + 1}</span>` : '') + esc(label(c.dataset.p)) });
 		s.querySelector('#picked').innerHTML = trs.map((p, i) => `<span class="chip on"><span class="ord">${i + 1}</span>${esc(label(p))}</span>`).join('') || '<span class="legend">Pick at least one</span>';
 		s.querySelectorAll('.nt-chip').forEach(c => c.classList.toggle('on', nts.includes(c.dataset.p)));
-		const tt = trs.includes(S.ttsTr) ? S.ttsTr : trs[0];
-		s.querySelector('#ttsTr').innerHTML = trs.map(p => `<button class="chip tts-tr${p === tt ? ' on' : ''}" data-p="${p}">${esc(label(p))}</button>`).join('');
-		s.querySelectorAll('.tts-tr').forEach(c => c.onclick = () => { S.ttsTr = c.dataset.p; drawChips() });
-		s.querySelectorAll('.rate').forEach(c => c.classList.toggle('on', +c.dataset.r === (S.ttsRate || 1)));
 		s.querySelectorAll('.lay').forEach(c => c.classList.toggle('on', c.dataset.v === S.layout));
 		s.querySelectorAll('.ord-c').forEach(c => c.classList.toggle('on', c.dataset.v === S.order));
-		s.querySelectorAll('.lby-c').forEach(c => c.classList.toggle('on', c.dataset.v === listenBy()));
 	};
-	s.querySelectorAll('.lby-c').forEach(c => c.onclick = () => { S.listenBy = c.dataset.v; S.voice = null; persist(); drawChips() });
 	s.querySelectorAll('.tr-chip').forEach(c => c.onclick = () => { const i = trs.indexOf(c.dataset.p); i >= 0 ? trs.splice(i, 1) : trs.push(c.dataset.p); drawChips() });
 	s.querySelectorAll('.nt-chip').forEach(c => c.onclick = () => { const i = nts.indexOf(c.dataset.p); i >= 0 ? nts.splice(i, 1) : nts.push(c.dataset.p); drawChips() });
 	s.querySelectorAll('.lay').forEach(c => c.onclick = () => { S.layout = c.dataset.v; drawChips() });
 	s.querySelectorAll('.ord-c').forEach(c => c.onclick = () => { S.order = c.dataset.v; drawChips() });
 	const size = d => { S.size = Math.max(13, Math.min(28, S.size + d)); s.querySelector('#szv').textContent = S.size + 'px'; document.documentElement.style.setProperty('--size', S.size + 'px') };
 	s.querySelector('#szm').onclick = () => size(-1);
-	s.querySelectorAll('.rate').forEach(c => c.onclick = () => { S.ttsRate = +c.dataset.r; drawChips(); speech.rate() });
 	s.querySelector('#szp').onclick = () => size(1);
 	s.querySelector('#prog').onclick = openProgress;
 	s.querySelectorAll('.ui-l').forEach(c => c.onclick = () => { S.ui = c.dataset.l; persist(); location.reload() });
@@ -2592,7 +2592,7 @@ async function langOfPath() {
 const i18n = (() => {
 	let dict = null, pats = [];
 	const missing = new Set(), done = new WeakMap();
-	const SKIP = '.verse, .tr, .tg-verse, .og, .lex-body, .lex-w, .tg-name, .cutter, .c-text, .c-name b, .read-me, .diff, .ed-who b, .refbtn b, .who b, .voice small, .lang-h, textarea, script, style, .saved-item b';
+	const SKIP = '[translate="no"], .verse, .tr, .tg-verse, .og, .lex-body, .lex-w, .tg-name, .cutter, .c-text, .c-name b, .read-me, .diff, .ed-who b, .refbtn b, .who b, .voice small, .lang-h, textarea, script, style, .saved-item b';
 	const match = t => {
 		if (!/[A-Za-z]/.test(t)) return t;
 		if (dict[t] != null) return dict[t];

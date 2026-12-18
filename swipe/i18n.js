@@ -175,6 +175,25 @@ km: {
 	'What they’ve posted': 'អ្វីដែលគេបានផ្សាយ', 'What you’ve posted': 'អ្វីដែលអ្នកបានផ្សាយ', 'All': 'ទាំងអស់',
 	'Comment': 'មតិ', 'Taggings': 'ការភ្ជាប់', 'Correction': 'ការកែ', 'Corrections': 'ការកែ',
 	'Couldn’t load it: {x}': 'មិនអាចផ្ទុកបាន៖ {x}', 'You haven’t posted anything yet.': 'អ្នកមិនទាន់បានផ្សាយអ្វីនៅឡើយទេ។', 'Nothing posted yet.': 'មិនទាន់មានអ្វីផ្សាយនៅឡើយទេ។',
+	// Settings (since streamlining)
+	'Translations': 'ការបកប្រែ', 'Change translations and commentaries': 'ប្តូរការបកប្រែ និងសេចក្តីអធិប្បាយ', 'Translation': 'ការបកប្រែ', 'More': 'ច្រើនទៀត',
+	'Shown together, in the order you tap them. Commentaries show in each verse’s comments.': 'បង្ហាញជាមួយគ្នា តាមលំដាប់ដែលអ្នកប៉ះ។ សេចក្តីអធិប្បាយបង្ហាញក្នុងមតិនៃខនីមួយៗ។',
+	'Listening (its speed, translation, whose voice, a sleep timer): hold Listen on a card.': 'ការស្តាប់ (ល្បឿន ការបកប្រែ សំឡេងរបស់អ្នកណា ម៉ោងឈប់)៖ ចុចជាប់លើ «ស្តាប់» នៅលើកាត។',
+	'None: comments stay on this device': 'គ្មាន៖ មតិនៅលើឧបករណ៍នេះ',
+	// Listening (holding Listen)
+	'Listening': 'ការស្តាប់', 'Speed': 'ល្បឿន', 'When it’s read': 'ពេលអានចប់',
+	'⏭ On to the next': '⏭ បន្តទៅខបន្ទាប់', '🔁 Repeat this': '🔁 អានខនេះម្តងទៀត', '⏹ Stop': '⏹ ឈប់',
+	'Sleep timer': 'ម៉ោងឈប់', 'stops in {n} min': 'ឈប់ក្នុងរយៈពេល {n} នាទី', 'Off': 'បិទ', '{n} min': '{n} នាទី',
+	'Stops in {n} minutes': 'ឈប់ក្នុងរយៈពេល {n} នាទី', 'Sleep timer: stopped': 'ម៉ោងឈប់៖ បានឈប់',
+	'Tap a word to hear it; while it reads, to go on from there (not in a recording).': 'ប៉ះពាក្យមួយ ដើម្បីស្តាប់វា។ ពេលកំពុងអាន ប៉ះដើម្បីបន្តពីទីនោះ (មិនមែនក្នុងការថតទេ)។',
+	'The phone’s voice: Khmer needs a Khmer voice (on Android: Settings → Text-to-speech → Google → install Khmer).': 'សំឡេងទូរស័ព្ទ៖ ភាសាខ្មែរត្រូវការសំឡេងខ្មែរ (នៅលើ Android៖ ការកំណត់ → អត្ថបទទៅជាសំឡេង → Google → ដំឡើងភាសាខ្មែរ)។',
+	'Play first': 'ចាក់មុនគេ', 'This passage ({x})': 'វគ្គនេះ ({x})',
+	'Friends first': 'មិត្តភក្តិមុន', 'Yours and your friends’ recordings, then the audio Bible, then everyone else’s': 'ការថតរបស់អ្នក និងមិត្តភក្តិ បន្ទាប់មកព្រះគម្ពីរជាសំឡេង បន្ទាប់មកអ្នកផ្សេងទៀត',
+	'Most complete': 'ពេញលេញបំផុត', 'The audio Bible (one reader all the way through), then recordings': 'ព្រះគម្ពីរជាសំឡេង (អ្នកអានម្នាក់ពីដើមដល់ចប់) បន្ទាប់មកការថត',
+	'Anyone’s recordings': 'ការថតរបស់អ្នកណាក៏បាន', 'Yours, your friends’, then the newest of anyone’s; then the audio Bible': 'របស់អ្នក របស់មិត្តភក្តិ បន្ទាប់មកថ្មីបំផុតរបស់អ្នកណាក៏បាន បន្ទាប់មកព្រះគម្ពីរជាសំឡេង',
+	'The phone’s voice': 'សំឡេងទូរស័ព្ទ', 'Always the speech your phone has': 'សំឡេងដែលទូរស័ព្ទរបស់អ្នកមានជានិច្ច',
+	'Tap a voice to hear it; it’s kept to on the next cards, where it has them.': 'ប៉ះសំឡេងមួយ ដើម្បីស្តាប់វា។ វានឹងត្រូវប្រើបន្តនៅកាតបន្ទាប់ ប្រសិនបើមាន។',
+	'Keeping to {x} where there’s one ·': 'ប្រើ {x} នៅកន្លែងដែលមាន ·', 'stop': 'ឈប់', 'the audio Bible': 'ព្រះគម្ពីរជាសំឡេង', 'the phone’s voice': 'សំឡេងទូរស័ព្ទ', 'your recordings': 'ការថតរបស់អ្នក',
 },
 xx: {}, // (collects the English not yet translated: i18n.missing())
 };
