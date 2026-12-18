@@ -1418,7 +1418,9 @@ async function show(card, enter = 'in-up') {
 	el.classList.add(enter);
 	$('#loading')?.remove();
 	if (!card.rec && !tagging && card.kind === 'passage') speech.say(card); // (listening: this one, now)
+	if (wordTapped && !speech.on && !tagging && card.kind === 'passage') setTimeout(() => { if (current === card && !speech.on) bibleAudio.warm(activeText(card.b), card).catch(() => {}) }, 700);
 }
+let wordTapped = false; // (you've tapped a word to hear it: the cards after are made ready for it)
 
 // The end of Saved (or nothing saved yet)
 function showEmpty() {
@@ -1447,7 +1449,7 @@ function showEmpty() {
 
 // Swiping: up and down move the screen, right and left throw the card; far or fast enough, it goes
 (() => {
-	let x0 = null, y0, t0, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null, wordT = null, pend = null;
+	let x0 = null, y0, t0, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null, pend = null;
 	// Touched while highlighting (🖍; only then): it, and the words you drag over, in your colour
 	// (or, if it was that colour already, or with the eraser, not highlighted any more)
 	const paint = () => {
@@ -1514,11 +1516,10 @@ function showEmpty() {
 		if (axis === 'x' || axis === 'y') { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = ''; stamps(0); setTimeout(() => el?.classList.remove('snap'), 260) }
 		if (tap && e?.type === 'pointerup' && current?.kind === 'passage' && S.view !== 'tag') { // Double tap: save it, here (not while tagging: taps are words)
 			const now = performance.now(), w = e.target.closest('.tr [data-w]');
-			clearTimeout(wordT);
 			if (now - lastTap < 320) { lastTap = 0; saveHere() }
 			else { // (one tap on a word: the audio Bible from it, if it's playing; else only it)
 				lastTap = now;
-				if (w) { bibleAudio.unlock(); wordT = setTimeout(() => speech.word(w).catch(err => console.warn(err)), speech.on ? 0 : 320) }
+				if (w) { bibleAudio.unlock(); wordTapped = true; speech.word(w).catch(err => console.warn(err)) }
 			}
 		}
 	};
@@ -1713,17 +1714,53 @@ const bibleAudio = (() => {
 	// no recording of them (or no timing, when it's only some of the chapter). from_: from a word on the card ({span, line}:
 	// a word tapped), only it ({..., only: true}), or from a frame ({frame}: where it was, at a new speed)
 	let now = () => -1; // (the frame being heard)
+	// Text t's chapter b c: {path, did, rec (its tnefar), r (its timing, or null)}, or null if it has none; the last few kept
+	const chs = new Map();
+	function chapterOf(t, b, c) {
+		const k = `${t.path} ${b} ${c}`;
+		if (!chs.has(k)) {
+			chs.set(k, (async () => {
+				const path = await slabOf(t, b);
+				const did = path && await engine.open(path);
+				if (did == null) return null;
+				const [rec, tm] = await engine.media(did, [`${b} ${c}`, `${b} ${c} ${noteKey(t.path)}`]);
+				if (!rec?.[1] || !/tnefar/i.test(rec[0])) return null;
+				return {path, did, rec: rec[1], r: tm?.[1] ? readTimes(tm[1]) : null};
+			})().catch(err => { chs.delete(k); throw err }));
+			for (const x of chs.keys()) { if (chs.size <= 4) break; chs.delete(x) }
+		}
+		return chs.get(k);
+	}
+	// The open stream of a chapter (one kept: the next card's verses are likely in it)
+	async function streamOf(e, ch, b, c) {
+		const key = `${ch.path} ${b} ${c}`;
+		if (held?.key !== key) {
+			const [vp, vn] = await voiceOf(e, ch.path, ch.did);
+			if (held?.key === key) return held.h;
+			if (held) e.tnefar_close(held.h);
+			held = null;
+			const p = toWasm(e, ch.rec), h = e.tnefar_open(p, ch.rec.length, vp, vn);
+			e.free(p);
+			if (h < 0) throw new Error(`can't decode it (${h})`);
+			held = {key, h};
+		}
+		return held.h;
+	}
+	// Ready to play card's verses at once (a word tapped there): its chapter open, the neural decoder's window for its
+	// first verse done; while nothing's playing
+	async function warm(t, card) {
+		if (srcs.length || card.kind !== 'passage') return;
+		const ch = await chapterOf(t, card.b, card.c).catch(() => null);
+		if (!ch?.r || srcs.length) return;
+		const e = await wasm(), h = await streamOf(e, ch, card.b, card.c);
+		if (!srcs.length) e.tnefar_seek(h, ch.r.starts[ch.r.first[Math.min(card.v1, ch.r.first.length - 1) - 1]] || 0);
+	}
 	async function play(t, card, el, then, from_) {
 		stop();
-		const me = job, {b, c, v1, v2} = card, path = await slabOf(t, b);
-		if (!path) return false;
-		const did = await engine.open(path);
+		const me = job, {b, c, v1, v2} = card, ch = await chapterOf(t, b, c);
 		if (me !== job) return true;
-		if (did == null) return false;
-		const [rec, tm] = await engine.media(did, [`${b} ${c}`, `${b} ${c} ${noteKey(t.path)}`]);
-		if (me !== job) return true;
-		if (!rec?.[1] || !/tnefar/i.test(rec[0])) return false;
-		const r = tm?.[1] ? readTimes(tm[1]) : null, n = r ? r.first.length - 1 : 0;
+		if (!ch) return false;
+		const r = ch.r, n = r ? r.first.length - 1 : 0;
 		let from = 0, to = 0;
 		if (r) { // (from just before its first word, not into the word before it, to just after its last)
 			const a = r.first[Math.min(v1, n + 1) - 1], z = r.first[Math.min(v2, n)] - 1;
@@ -1739,18 +1776,9 @@ const bibleAudio = (() => {
 			from = Math.max(i ? r.ends[i - 1] || 0 : 0, r.starts[i] - 5);
 			if (from_.only) to = wordEnd(r, i);
 		} else if (from_?.frame >= 0 && from_.frame >= from && (!to || from_.frame < to)) from = Math.round(from_.frame);
-		const e = await wasm(), [vp, vn] = await voiceOf(e, path, did);
+		const e = await wasm(), h = await streamOf(e, ch, b, c);
 		if (me !== job) return true;
-		const key = `${path} ${b} ${c}`;
-		if (held?.key !== key) { // (one chapter kept open: the next card's verses are likely in it)
-			if (held) e.tnefar_close(held.h);
-			held = null;
-			const p = toWasm(e, rec[1]), h = e.tnefar_open(p, rec[1].length, vp, vn);
-			e.free(p);
-			if (h < 0) throw new Error(`can't decode it (${h})`);
-			held = {key, h};
-		}
-		const h = held.h, rate = S.ttsRate || 1;
+		const rate = S.ttsRate || 1;
 		e.tnefar_seek(h, from);
 		e.tnefar_speed(h, rate);
 		unlock();
@@ -1833,7 +1861,7 @@ const bibleAudio = (() => {
 		const d = (await engine.files).dicts.find(d => d[0] === path), m = /read by ([^(<,.;:]+)/i.exec(stripTags(d?.[2] || ''));
 		return {path, name: m ? m[1].trim() : 'Audio Bible'};
 	}
-	return {play, stop, unlock, of, encode, wav, frame: () => now()};
+	return {play, stop, unlock, of, encode, wav, warm, frame: () => now()};
 })();
 
 // ---- Whose voice Listen plays: an order (Settings, or holding Listen), and a voice you picked, kept to where it reads ----

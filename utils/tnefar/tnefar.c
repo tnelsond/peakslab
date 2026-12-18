@@ -87,6 +87,7 @@ typedef struct tnefar {
   voice_t *voice;
   float *feat;                  /* N x NFEAT features: decoded, then postfiltered up to frame done */
   float *raw; uint8_t *mask;    /* (with a postfilter or neural decoder) the decoded features and their anchors */
+  uint8_t *have;                /* (a neural decoder) which of its windows are in feat: kept, so a seek back into one costs nothing */
   int N, stop, skip, done, small;
   double pos, rate;             /* where in the features the next frame is, and the step: 1, or a speed */
   float out[CHUNK_MAX * FRAME];
@@ -95,6 +96,15 @@ typedef struct tnefar {
 /* postfilter frames up to (not including) upto: a block at a time, just ahead of FARGAN */
 static void filter_to(tnefar_t *d, int upto) {
   if (upto > d->N) upto = d->N;
+  if (d->voice->nd && d->have) {   /* the neural decoder: the windows from done to upto, each once (a seek moves done) */
+    int B = nd_block();
+    while (d->done < upto) {
+      int w = d->done / B, s = w * B, T = d->N - s < B ? d->N - s : B;
+      if (!d->have[w]) { nd_apply_range(d->voice->nd, d->raw, d->mask, d->N, s, T, d->feat + (size_t)s * NFEAT); d->have[w] = 1; }
+      d->done = s + T;
+    }
+    return;
+  }
   while (d->done < upto) {
     int T = d->small ? 32 : 256;   /* (a small first block: the sound starts sooner) */
     if (d->voice->nd) T = nd_block() - d->done % nd_block();   /* the neural decoder: a whole window at a time */
@@ -132,6 +142,7 @@ __attribute__((used)) intptr_t tnefar_open(const uint8_t *buf, int len, const ui
   d->N = N; d->pos = 1; d->rate = 1; d->skip = FRAME / 2; d->small = 1;
   if (vo->nd || (vo->pf && nnf_apply_range(vo->pf, feat, mask, N, 0, 0, feat) == 0)) {   /* streaming filter */
     d->raw = feat; d->mask = mask; d->feat = (float *)malloc(sizeof(float) * (size_t)N * NFEAT);
+    if (vo->nd) d->have = (uint8_t *)calloc((size_t)N / nd_block() + 1, 1);
     filter_to(d, 1);
   } else {
     if (vo->pf) nnf_apply(vo->pf, feat, mask, N);   /* (an old-style filter: all of it now) */
@@ -191,7 +202,7 @@ __attribute__((used)) float *tnefar_pcm(tnefar_t *d) { return d->out; }
 __attribute__((used)) void tnefar_close(tnefar_t *d) {
   if (!d) return;
   d->voice->users--;
-  free(d->feat); free(d->raw); free(d->mask); free(d);
+  free(d->feat); free(d->raw); free(d->mask); free(d->have); free(d);
 }
 
 /* ---- Encoding: 16 kHz mono audio in, a .tnefar file out, in a voice (its codebook). As opus' fargan_demo -features
