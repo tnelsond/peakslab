@@ -829,7 +829,7 @@ async function recordingsOf(card, path) {
 }
 
 // ---- Recording: the microphone, as Opus at 16 kbps, mono (2 KB a second; where there's no Opus, AAC at 32 kbps): the
-// master, kept on the server; what's played is its tnefar (bibleAudio.encode: 700 bps, about 90 bytes a second).
+// master, kept on the server; what's played is its tnefar (bibleAudio.encode: 1000 bps, about 125 bytes a second).
 // No echo cancellation: nothing plays while you record, and it can make a voice sound watery ----
 const MIC_TYPE = typeof MediaRecorder === 'undefined' ? null : ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(t => MediaRecorder.isTypeSupported(t)) ?? '';
 // Recording: {stop() and done: its {blob, dur}}; it stops by itself after max seconds
@@ -1818,7 +1818,7 @@ const bibleAudio = (() => {
 		const v = (tail) => { const all = new Uint8Array(4 + cb[1].length + tail.length); new DataView(all.buffer).setUint32(0, cb[1].length, true); all.set(cb[1], 4); all.set(tail, 4 + cb[1].length); return [toWasm(e, all), all.length] };
 		return {enc: v(new TextEncoder().encode('en-general')), dec: v(nd[1])};
 	})().catch(err => { gen = null; throw err });
-	// A take (any audio the browser reads) as a .tnefar Blob at 700 bps: 16 kHz, its speech brought to about -16 dBFS
+	// A take (any audio the browser reads) as a .tnefar Blob at 1000 bps: 16 kHz, its speech brought to about -16 dBFS
 	// (its loudest tenth of 10 ms frames; peaks under -1 dBFS), then the wasm's encoder
 	async function encode(blob) {
 		const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
@@ -1833,7 +1833,7 @@ const bibleAudio = (() => {
 		if (h < 0) throw new Error('can’t start the encoder');
 		try {
 			for (let i = 0; i < x.length; i += 16000) { const c = x.subarray(i, i + 16000), p = e.malloc(c.length * 4); new Float32Array(e.memory.buffer, p, c.length).set(c); e.tnefar_enc_push(h, p, c.length); e.free(p); await wait(0) }
-			const n = e.tnefar_enc_finish(h, enc[0], enc[1], 700);
+			const n = e.tnefar_enc_finish(h, enc[0], enc[1], 1000);
 			if (n < 0) throw new Error(`couldn’t encode it (${n})`);
 			return new Blob([new Uint8Array(e.memory.buffer, e.tnefar_enc_out(h), n).slice()], {type: TNEFAR_TYPE});
 		} finally { e.tnefar_enc_close(h) }
@@ -1899,7 +1899,7 @@ async function openListen(card) {
 			<div class="chips">${chip('l-end', 'next', !S.loop && !S.listenStop, '⏭ On to the next')}${chip('l-end', 'loop', S.loop, '🔁 Repeat this')}${chip('l-end', 'stop', !S.loop && S.listenStop, '⏹ Stop')}</div>
 			<h4>Sleep timer${left ? ` · stops in ${left} min` : ''}</h4>
 			<div class="chips">${SLEEP.map(m => chip('l-sleep', m, m ? false : !left, m ? m + ' min' : 'Off')).join('')}</div>
-			<p class="legend">Tap a word to hear it; while it plays, to go on from there (the audio Bible).</p>
+			<p class="legend">Tap a word to hear it; while it reads, to go on from there (not in a recording).</p>
 			<h4>Play first</h4>
 			${Object.entries(LISTEN_BY).map(([k, [ic, l, d]]) => `<button class="lby${k === listenBy() ? ' on' : ''}" data-k="${k}"><span>${ic}</span><b>${l}</b><small>${d}</small></button>`).join('')}
 			<h4>This passage (${esc(label(t.path))})</h4>
@@ -1926,7 +1926,7 @@ async function openListen(card) {
 // stays on while it reads.
 const speech = (() => {
 	const syn = window.speechSynthesis, rec = new Audio();
-	let on = false, card = null, lock = null, voices = [], who = '', kind = '', sleepT = null, sleepAt = 0; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
+	let on = false, card = null, lock = null, voices = [], who = '', kind = '', sleepT = null, sleepAt = 0, toldNoVoice = false; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
 	const loadVoices = () => { voices = syn?.getVoices() || [] };
 	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
 	const lang = p => p.split('/').pop().split('-')[0];
@@ -1936,7 +1936,8 @@ const speech = (() => {
 		if (b) { b.classList.toggle('on', on); b.innerHTML = (on ? ICON.pause : ICON.play) + `<span>${on ? 'Pause' : 'Listen'}</span>` + (on && who ? `<small class="nb">${esc(who)}</small>` : '') }
 	}
 	// Its voices in the order you chose (voicesOf: recordings, the audio Bible, the phone's speech), the first that plays
-	async function say(c) {
+	// (fromWord: a word on the card tapped while the phone's voice read it: from it on, in the phone's voice)
+	async function say(c, fromWord) {
 		card = c; who = ''; kind = '';
 		syn?.cancel(); rec.pause(); bibleAudio.stop(); button();
 		if (!on || c?.kind !== 'passage') return;
@@ -1944,7 +1945,7 @@ const speech = (() => {
 		const {order} = await voicesOf(c, t);
 		if (card !== c || !on) return;
 		const next = nextOf(c), el = deck.querySelector('.card:last-child');
-		for (const v of order) {
+		for (const v of fromWord ? [] : order) {
 			if (card !== c || !on) return;
 			if (v.kind === 'rec') {
 				rec.onended = next; who = v.label; kind = 'rec'; button();
@@ -1960,7 +1961,12 @@ const speech = (() => {
 		if (card !== c || !on) return;
 		who = ''; kind = 'phone'; button();
 		if (!syn) { toast('This browser can’t read aloud'); return stop() }
-		const text = spoken(versesOf(c.b, c.c).filter(v => v >= c.v1 && v <= c.v2).map(v => verseIn(t, ch, c.b, c.c, v)?.text || '').join(' '));
+		let text = spoken(versesOf(c.b, c.c).filter(v => v >= c.v1 && v <= c.v2).map(v => verseIn(t, ch, c.b, c.c, v)?.text || '').join(' '));
+		if (fromWord) { // (its verse from the word, then the verses after it)
+			const line = fromWord.closest('.tr'), vw = +line.closest('.verse').dataset.v, rg = document.createRange();
+			rg.setStartBefore(fromWord); rg.setEndAfter(line.lastChild);
+			text = spoken(rg.toString() + ' ' + versesOf(c.b, c.c).filter(v => v > vw && v <= c.v2).map(v => verseIn(t, ch, c.b, c.c, v)?.text || '').join(' '));
+		}
 		const l = lang(t.path), v = voice(l);
 		if (!v && voices.length) toast(`This phone has no voice for ${label(t.path)}: trying anyway`);
 		const parts = text.match(/[^.!?។៕;:]+[.!?។៕;:]*\s*/g) || [text || ' '];
@@ -1993,15 +1999,27 @@ const speech = (() => {
 			else if (kind === 'bible') { const f = bibleAudio.frame(), c = card, t = activeText(c.b); bibleAudio.play(t, c, deck.querySelector('.card:last-child'), nextOf(c), {frame: f}).catch(e => console.warn(e)) }
 			else say(card);
 		},
-		// A word tapped (span, in its line): playing the audio Bible, from it on; paused, only it. False if there's no audio Bible for it
+		// A word tapped (span, in its line). Listening: from it on (the audio Bible, or the phone's voice; a recording has
+		// no timing to go by). Paused: only it, from the audio Bible, else in the phone's voice
 		async word(span) {
 			const line = span.closest('.tr'), c = current;
 			if (!line || c?.kind !== 'passage') return false;
-			const t = activeText(c.b), el = deck.querySelector('.card:last-child');
-			if (line.dataset.p !== t.path) return false;
-			if (on) return kind === 'bible' && card === c && bibleAudio.play(t, c, el, nextOf(c), {span, line});
-			player.stop();
-			return bibleAudio.play(t, c, el, () => {}, {span, line, only: true});
+			const t = activeText(c.b), el = deck.querySelector('.card:last-child'), ours = line.dataset.p === t.path;
+			if (on) {
+				if (card !== c || !ours) return false;
+				if (kind === 'bible') return bibleAudio.play(t, c, el, nextOf(c), {span, line});
+				if (kind === 'phone') { say(c, span); return true }
+				return false;
+			}
+			player.stop(); rec.pause();
+			if (ours && await bibleAudio.play(t, c, el, () => {}, {span, line, only: true})) return true;
+			if (!syn) return false;
+			const l = lang(line.dataset.p), v = voice(l), u = new SpeechSynthesisUtterance(spoken(span.textContent));
+			u.lang = v?.lang || l; if (v) u.voice = v;
+			u.rate = S.ttsRate || 1;
+			syn.cancel(); syn.speak(u);
+			if (!v && voices.length && !toldNoVoice) { toldNoVoice = true; toast(`This phone has no voice for ${label(line.dataset.p)}: trying anyway`) }
+			return true;
 		},
 		async toggle() {
 			if (on) return stop();
