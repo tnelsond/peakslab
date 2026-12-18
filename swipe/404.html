@@ -176,10 +176,12 @@ button { font: inherit; color: inherit; cursor: pointer }
 .hint { font-size: 14px; opacity: .85 }
 
 /* First time: what the swipes do */
-#help { position: fixed; inset: 0; z-index: 20; background: #000b; backdrop-filter: blur(4px); display: grid; place-items: center; text-align: center; padding: 24px }
+#help { position: fixed; inset: 0; z-index: 20; background: #000b; backdrop-filter: blur(4px); display: flex; text-align: center; padding: 24px; padding-bottom: max(24px, env(safe-area-inset-bottom)); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y }
+#help > div { margin: auto; max-width: 560px }
+@media (max-height: 760px) { #help { padding: 16px } #help h2 { margin: 0 } #help .g { gap: 8px 12px; font-size: 15px; margin: 12px auto 14px } #help .g b { font-size: 22px } #help .hint { font-size: 14px; margin: 0 0 14px } }
 #help .g { display: grid; grid-template-columns: auto auto; gap: 14px 18px; text-align: left; margin: 18px auto 24px; font-size: 17px }
 #help .g b { font-size: 26px; text-align: center; width: 1.4em }
-#help button { border: 2px solid #fff; background: none; border-radius: 999px; padding: 10px 26px; font-weight: 700 }
+#help button { border: 2px solid #fff; background: #1a1622; border-radius: 999px; padding: 10px 26px; font-weight: 700; position: sticky; bottom: 0; box-shadow: 0 0 0 8px #000b } /* (always in reach on a small phone: the help is taller than the screen) */
 
 /* Sheets (comments, settings ...) */
 .sheet-bg { position: fixed; inset: 0; background: #0007; z-index: 10; display: flex; align-items: flex-end; justify-content: center; animation: fade .2s; touch-action: auto }
