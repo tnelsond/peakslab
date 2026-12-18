@@ -11,7 +11,7 @@
     ["swipe/swipe.js", 1797593662],
     ["swipe/i18n.js", 1797439257],
     ["swipe/themes.js", 1797245468],
-    ["tnefar.wasm", 1797593662],
+    ["tnefar.wasm", 1797605889],
     ["workbench/404.html", 1795520549],
     ["workbench/data/review.json", 1795525506],
     ["workbench/wb.js", 1796347540]
@@ -68,7 +68,7 @@
     ["chitonga/dict/toi-other.peak.m77", 1796347523, "Other ChiTonga words (not nouns or verbs) with example sentences (ChiTonga = English), from “Other words in Chitonga” (Part 3, Mabala amwi mu Chitonga)", 3710, 1, "bi", 0, 51026],
     ["chitonga/dict/toi-verbs.peak.m77", 1796347523, "ChiTonga verbs with example sentences (ChiTonga = English) and their forms (passive, perfect, causative, prepositional, completive, intensive, repetitive, mutual), from “Verbs in Chitonga” (Part 1, Maciti mu Chitonga)", 2461, 1, "bi", 0, 820695],
     ["chitonga/thesaurus/toi-synsets.peak.m77", 1796347523, "Chitonga words by sense, the same senses in every language's, so with another language's on, a dictionary between them: from Open English WordNet 2025 (<a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>), English Wiktionary's translation tables (<a href=\"https://creativecommons.org/licenses/by-sa/4.0/\">CC BY-SA 4.0</a>, from <a href=\"https://kaikki.org/dictionary/English/\">kaikki.org</a>), the French, German, Russian, Spanish, Portuguese, Italian, Dutch, Polish, Czech, Greek, Turkish, Kurdish, Chinese (Mandarin), Japanese, Korean, Vietnamese, Indonesian, Malay, Thai and English Wiktionaries' translation tables and entries (<a href=\"https://creativecommons.org/licenses/by-sa/4.0/\">CC BY-SA 4.0</a>, from <a href=\"https://kaikki.org/dictionary/rawdata.html\">kaikki.org</a>), the Bible translation words (<a href=\"https://bibleineverylanguage.org/\">bibleineverylanguage</a>'s translationWords, <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\">CC BY-SA 4.0</a>) and Wikidata's lexemes and labels (<a href=\"https://creativecommons.org/publicdomain/zero/1.0/\">CC0</a>). Its headwords: Open English WordNet's word and definition, else Wiktionary's English word and sense", 163, -2, "toi,aligned", 0, 4703],
-    ["english/aux/en-postfilters.slab", 1797593352, "The neural decoder of the tnefar recordings (any speaker), needed to play them well", 777194, 3, "aux", 0, 777283],
+    ["english/aux/en-postfilters.slab", 1797606339, "The general voice of the tnefar recordings (any speaker): its codebook and the neural decoder that plays them well", 777204, 3, "aux", 0, 807617],
     ["english/bible/audio/en-bsb-souer-gen-deu.slab", 1797593352, "Audio Bible, Genesis to Deuteronomy: the Berean Standard Bible read by Bob Souer (public domain, <a href=\"https://openbible.com/audio/souer/\">openbible.com</a>), with read-along timing for the BSB text, tnefar codec: 700 bps", 55553, 3, "aux", 0, 4390302],
     ["english/bible/audio/en-bsb-souer-hos-mal.slab", 1797593353, "Audio Bible, Hosea to Malachi: the Berean Standard Bible read by Bob Souer (public domain, <a href=\"https://openbible.com/audio/souer/\">openbible.com</a>), with read-along timing for the BSB text, tnefar codec: 700 bps", 30356, 3, "aux", 0, 948715],
     ["english/bible/audio/en-bsb-souer-isa-dan.slab", 1797593353, "Audio Bible, Isaiah to Daniel: the Berean Standard Bible read by Bob Souer (public domain, <a href=\"https://openbible.com/audio/souer/\">openbible.com</a>), with read-along timing for the BSB text, tnefar codec: 700 bps", 51841, 3, "aux", 0, 3999085],

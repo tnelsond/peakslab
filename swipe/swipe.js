@@ -724,20 +724,22 @@ const local = {
 	async comment(x) {
 		const id = 'l' + Date.now();
 		if (x.audio) { await blobs.put('idb:' + id, x.audio); x = {...x, audio: 'idb:' + id} }
+		if (x.master) { await blobs.put('idb:' + id + 'm', x.master); x = {...x, master: 'idb:' + id + 'm'} }
 		const d = this.get(); d.comments.push({...x, id, ts: Date.now()}); this.put(d);
 	},
 	async recording(x) { // Yours again replaces yours
 		const id = 'l' + Date.now(), same = o => o.tr === x.tr && o.b === x.b && o.c === x.c && o.v1 === x.v1 && o.v2 === x.v2;
 		await blobs.put('idb:' + id, x.audio);
+		if (x.master) await blobs.put('idb:' + id + 'm', x.master);
 		const d = this.get();
-		(d.recordings ||= []).filter(same).forEach(o => blobs.del(o.audio).catch(() => {}));
-		d.recordings = d.recordings.filter(o => !same(o)).concat({...x, audio: 'idb:' + id, id, ts: Date.now()});
+		(d.recordings ||= []).filter(same).forEach(o => [o.audio, o.master].forEach(k => k && blobs.del(k).catch(() => {})));
+		d.recordings = d.recordings.filter(o => !same(o)).concat({...x, audio: 'idb:' + id, ...(x.master && {master: 'idb:' + id + 'm'}), id, ts: Date.now()});
 		this.put(d);
 	},
 	edit() { /* (yours are kept in S.edits) */ },
 	async delete({comment, recording}) {
 		const d = this.get(), k = comment ? 'comments' : 'recordings', id = comment || recording, x = (d[k] || []).find(x => x.id === id);
-		if (x?.audio) await blobs.del(x.audio).catch(() => {});
+		for (const k of [x?.audio, x?.master]) if (k) await blobs.del(k).catch(() => {});
 		d[k] = (d[k] || []).filter(x => x.id !== id); this.put(d);
 	},
 	flag() { /* (here everything's yours) */ },
@@ -753,12 +755,23 @@ const blobs = (() => {
 	const req = q => new Promise((res, rej) => { q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error) });
 	return {put: async (k, v) => req((await store('readwrite')).put(v, k)), get: async k => req((await store('readonly')).get(k)), del: async k => req((await store('readwrite')).delete(k))};
 })();
-// A recording's address: the comments server's, or this device's
+// A recording's address to play: the comments server's or this device's; a tnefar (what's posted now) decoded to a
+// WAV here first, only it fetched (its Opus master stays on the server). The last few decoded are kept
+const TNEFAR_TYPE = 'application/x-tnefar';
 const objectUrls = new Map();
+const audioUrl = key => `${server()}/v1/audio/${key.split('/').map(encodeURIComponent).join('/')}`;
 async function audioSrc(key) {
 	if (key.startsWith('blob:')) return key;
-	if (!key.startsWith('idb:')) return `${server()}/v1/audio/${key.split('/').map(encodeURIComponent).join('/')}`;
-	if (!objectUrls.has(key)) { const b = await blobs.get(key); if (!b) throw new Error('it isn’t on this device'); objectUrls.set(key, URL.createObjectURL(b)) }
+	const here = key.startsWith('idb:'), tn = /\.tnefar$/.test(key);
+	if (!here && !tn) return audioUrl(key); // (an older recording: Opus, played as it is)
+	if (!objectUrls.has(key)) {
+		objectUrls.set(key, (async () => {
+			const b = here ? await blobs.get(key) : await fetch(audioUrl(key)).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() });
+			if (!b) throw new Error('it isn’t on this device');
+			return URL.createObjectURL(tn || b.type === TNEFAR_TYPE ? await bibleAudio.wav(new Uint8Array(await b.arrayBuffer())) : b);
+		})().catch(err => { objectUrls.delete(key); throw err }));
+		for (const [k, u] of objectUrls) { if (objectUrls.size <= 24) break; objectUrls.delete(k); u.then(URL.revokeObjectURL, () => {}) } // (a WAV is 32 KB a second)
+	}
 	return objectUrls.get(key);
 }
 const social = {
@@ -809,13 +822,14 @@ const social = {
 			recordings: (d.recordings || []).filter(over), edits: (d.edits || []).filter(e => e.v >= card.v1 && e.v <= card.v2 && !e.mine)};
 	},
 };
-// A passage's recordings in a translation: yours first, then the newest
+// A passage's recordings in a translation: yours first, then your friends', then the newest
 async function recordingsOf(card, path) {
 	const d = await social.chapter(card.b, card.c), tr = noteKey(path);
-	return (d.recordings || []).filter(r => r.tr === tr && r.v1 === card.v1 && r.v2 === card.v2).sort((x, y) => y.mine - x.mine || y.ts - x.ts);
+	return (d.recordings || []).filter(r => r.tr === tr && r.v1 === card.v1 && r.v2 === card.v2).sort((x, y) => y.mine - x.mine || !!y.friend - !!x.friend || y.ts - x.ts);
 }
 
-// ---- Recording: the microphone, as Opus at 24 kbps, mono (about 3 KB a second; Safari: AAC).
+// ---- Recording: the microphone, as Opus at 16 kbps, mono (2 KB a second; where there's no Opus, AAC at 32 kbps): the
+// master, kept on the server; what's played is its tnefar (bibleAudio.encode: 700 bps, about 90 bytes a second).
 // No echo cancellation: nothing plays while you record, and it can make a voice sound watery ----
 const MIC_TYPE = typeof MediaRecorder === 'undefined' ? null : ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(t => MediaRecorder.isTypeSupported(t)) ?? '';
 // Recording: {stop() and done: its {blob, dur}}; it stops by itself after max seconds
@@ -823,7 +837,7 @@ async function record(onTick, max = 300) {
 	if (MIC_TYPE == null || !navigator.mediaDevices?.getUserMedia) throw new Error('this browser can’t record');
 	speech.stop(); player.stop();
 	const stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true}});
-	const mr = new MediaRecorder(stream, {...(MIC_TYPE && {mimeType: MIC_TYPE}), audioBitsPerSecond: 24000}), parts = [], t0 = Date.now();
+	const mr = new MediaRecorder(stream, {...(MIC_TYPE && {mimeType: MIC_TYPE}), audioBitsPerSecond: /opus/.test(MIC_TYPE) ? 16000 : 32000}), parts = [], t0 = Date.now();
 	const tick = setInterval(() => { const s = (Date.now() - t0) / 1000; onTick?.(s); if (s >= max) stop() }, 250);
 	const stop = () => { if (mr.state !== 'inactive') mr.stop() };
 	mr.ondataavailable = e => { if (e.data.size) parts.push(e.data) };
@@ -974,7 +988,7 @@ async function passageEl(card) {
 		</div>
 		<div class="rail">
 			<button class="lk" title="Like it: saved, as swiping right does">${ICON.heart}<span>Like</span></button>
-			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself)">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
+			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself). Hold it: whose voice">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
 			<button class="rec" title="Record it (read it aloud)"${card.rec ? ' hidden' : ''}>${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
 			<button class="hlb" title="Highlight words, in colours">${ICON.marker}<span>Highlight</span></button>
@@ -997,7 +1011,7 @@ async function passageEl(card) {
 	el.querySelectorAll('.sw').forEach(x => x.onclick = () => { S.hlColor = x.dataset.c; persist(); hlSet() });
 	el.querySelector('.hlbar .done').onclick = () => { hlMode = false; hlSet() };
 	hlSet();
-	el.querySelector('.tts').onclick = () => speech.toggle();
+	holdable(el.querySelector('.tts'), () => speech.toggle(), () => openListen(card));
 	el.querySelector('.lk').onclick = () => S.liked[likeKey(card)] ? unsave(card) : saveHere();
 	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
 	if (card.rec) recordHere(el, card);
@@ -1012,7 +1026,7 @@ function recordHere(el, card) {
 		if (!take) return;
 		save.hidden = true; st.textContent = 'Saving…';
 		try {
-			await social.post('recording', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: noteKey(card.tr), name: myName(), dur: Math.round(take.dur), audio: take.blob});
+			await social.post('recording', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: noteKey(card.tr), name: myName(), dur: Math.round(take.dur), ...await takeFiles(take)});
 			recorded(card.b, card.c, card.v1);
 			social.chapter(card.b, card.c, true);
 			if (current === card) go('up');
@@ -1743,8 +1757,105 @@ const bibleAudio = (() => {
 		else then();
 		return true;
 	}
-	return {play, stop, unlock};
+	// The general voice (any speaker; english/aux/en-postfilters: its codebook and neural decoder): {enc: [where, length]
+	// of the codebook as a voice, for encoding; dec: of the whole voice, for decoding}
+	let gen = null;
+	const general = e => gen ??= (async () => {
+		const path = 'english/aux/en-postfilters.slab', did = await engine.open(path);
+		if (did == null) throw new Error('can’t get the general voice');
+		const [cb, nd] = await engine.media(did, ['en-general-codebook', 'en-general']);
+		if (!cb?.[1] || !nd?.[1]) throw new Error('the general voice is missing a part');
+		const v = (tail) => { const all = new Uint8Array(4 + cb[1].length + tail.length); new DataView(all.buffer).setUint32(0, cb[1].length, true); all.set(cb[1], 4); all.set(tail, 4 + cb[1].length); return [toWasm(e, all), all.length] };
+		return {enc: v(new TextEncoder().encode('en-general')), dec: v(nd[1])};
+	})().catch(err => { gen = null; throw err });
+	// A take (any audio the browser reads) as a .tnefar Blob at 700 bps: 16 kHz, its speech brought to about -16 dBFS
+	// (its loudest tenth of 10 ms frames; peaks under -1 dBFS), then the wasm's encoder
+	async function encode(blob) {
+		const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+		const ab = await new OAC(1, 1, 16000).decodeAudioData(await blob.arrayBuffer()), x = Float32Array.from(ab.getChannelData(0));
+		const db = [];
+		let peak = 1e-6;
+		for (let i = 0; i + 160 <= x.length; i += 160) { let s = 0; for (let j = i; j < i + 160; j++) { s += x[j] * x[j]; peak = Math.max(peak, Math.abs(x[j])) } db.push(10 * Math.log10(s / 160 + 1e-12)) }
+		db.sort((a, b) => a - b);
+		const loud = db[Math.floor(db.length * .9)] ?? -16, g = Math.min(10 ** ((-16 - loud) / 20), .89 / peak, 30);
+		for (let i = 0; i < x.length; i++) x[i] *= g;
+		const e = await wasm(), {enc} = await general(e), h = e.tnefar_enc_open();
+		if (h < 0) throw new Error('can’t start the encoder');
+		try {
+			for (let i = 0; i < x.length; i += 16000) { const c = x.subarray(i, i + 16000), p = e.malloc(c.length * 4); new Float32Array(e.memory.buffer, p, c.length).set(c); e.tnefar_enc_push(h, p, c.length); e.free(p); await wait(0) }
+			const n = e.tnefar_enc_finish(h, enc[0], enc[1], 700);
+			if (n < 0) throw new Error(`couldn’t encode it (${n})`);
+			return new Blob([new Uint8Array(e.memory.buffer, e.tnefar_enc_out(h), n).slice()], {type: TNEFAR_TYPE});
+		} finally { e.tnefar_enc_close(h) }
+	}
+	// A recording's tnefar, decoded in the general voice, as a 16 kHz WAV Blob
+	async function wav(bytes) {
+		const e = await wasm(), {dec} = await general(e), p = toWasm(e, bytes), h = e.tnefar_open(p, bytes.length, dec[0], dec[1]);
+		e.free(p);
+		if (h < 0) throw new Error(`can’t decode it (${h})`);
+		const parts = [];
+		let n = 0;
+		try { for (let k, i = 0; (k = e.tnefar_run(h, 64)) > 0; i++) { parts.push(new Float32Array(e.memory.buffer, e.tnefar_pcm(h), k).slice()); n += k; if (i % 4 === 3) await wait(0) } }
+		finally { e.tnefar_close(h) }
+		const out = new DataView(new ArrayBuffer(44 + n * 2)), str = (o, t) => [...t].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
+		str(0, 'RIFF'); out.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+		out.setUint32(24, 16000, true); out.setUint32(28, 32000, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); str(36, 'data'); out.setUint32(40, n * 2, true);
+		let o = 44;
+		for (const a of parts) for (const v of a) { out.setInt16(o, Math.max(-32768, Math.min(32767, Math.round(v * 32767))), true); o += 2 }
+		return new Blob([out], {type: 'audio/wav'});
+	}
+	// Text t's audio Bible for book b: {path, name} (who reads it, from its description: "... read by Bob Souer (...")
+	async function of(t, b) {
+		const path = await slabOf(t, b);
+		if (!path) return null;
+		const d = (await engine.files).dicts.find(d => d[0] === path), m = /read by ([^(<,.;:]+)/i.exec(stripTags(d?.[2] || ''));
+		return {path, name: m ? m[1].trim() : 'Audio Bible'};
+	}
+	return {play, stop, unlock, of, encode, wav};
 })();
+
+// ---- Whose voice Listen plays: an order (Settings, or holding Listen), and a voice you picked, kept to where it reads ----
+const LISTEN_BY = {
+	friends: ['👥', 'Friends first', 'Yours and your friends’ recordings, then the audio Bible, then everyone else’s'],
+	complete: ['📖', 'Most complete', 'The audio Bible (one reader all the way through), then recordings'],
+	anyone: ['🎙', 'Anyone’s recordings', 'Yours, your friends’, then the newest of anyone’s; then the audio Bible'],
+	phone: ['📱', 'The phone’s voice', 'Always the speech your phone has'],
+};
+const listenBy = () => LISTEN_BY[S.listenBy] ? S.listenBy : 'friends';
+// A passage's voices, in the order they're tried: [{key, kind (rec, bible, phone), label, rec}]
+async function voicesOf(c, t) {
+	const [rs, bible] = await Promise.all([recordingsOf(c, t.path).catch(() => []), bibleAudio.of(t, c.b).catch(() => null)]);
+	const R = r => ({key: 'r:' + r.id, kind: 'rec', rec: r, who: r.mine ? '' : r.name || 'Anonymous', label: r.mine ? 'You' : (r.name || 'Anonymous') + (r.friend ? ' · friend' : '')});
+	const mine = rs.filter(r => r.mine).map(R), fr = rs.filter(r => !r.mine && r.friend).map(R), oth = rs.filter(r => !r.mine && !r.friend).map(R);
+	const B = bible ? [{key: 'bible', kind: 'bible', label: bible.name, who: 'bible'}] : [], P = [{key: 'phone', kind: 'phone', label: 'The phone’s voice', who: 'phone'}];
+	const order = {friends: [...mine, ...fr, ...B, ...oth, ...P], complete: [...B, ...mine, ...fr, ...oth, ...P], anyone: [...mine, ...fr, ...oth, ...B, ...P], phone: P}[listenBy()];
+	const all = [...mine, ...fr, ...oth, ...B, ...P];
+	// (the voice you picked first, where it has this passage: a person by their name, the audio Bible, the phone)
+	const pick = c.voice ? all.find(v => v.key === c.voice) : S.voice != null ? all.find(v => v.who === S.voice) : null;
+	return {all, order: pick ? [pick, ...order.filter(v => v !== pick)] : order};
+}
+// Holding Listen: the order, and this passage's voices (one tapped plays now, and is kept to on the cards after)
+async function openListen(card) {
+	const s = sheet('Listen to', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
+	const t = activeText(card.b);
+	const draw = async () => {
+		const {all, order} = await voicesOf(card, t);
+		body.innerHTML = `<div class="set"><h4>Play first</h4>
+			${Object.entries(LISTEN_BY).map(([k, [ic, l, d]]) => `<button class="lby${k === listenBy() ? ' on' : ''}" data-k="${k}"><span>${ic}</span><b>${l}</b><small>${d}</small></button>`).join('')}
+			<h4>This passage (${esc(label(t.path))})</h4>
+			${all.map(v => `<button class="lvoice${v === order[0] ? ' on' : ''}" data-k="${esc(v.key)}"><span>${v.kind === 'rec' ? '🎙' : v.kind === 'bible' ? '📖' : '📱'}</span><b>${esc(v.label)}</b>${v.kind === 'rec' && v.rec.dur ? `<small>${v.rec.dur}s</small>` : ''}</button>`).join('')}
+			${S.voice != null ? `<p class="legend">Keeping to ${esc(S.voice === 'bible' ? 'the audio Bible' : S.voice === 'phone' ? 'the phone’s voice' : S.voice || 'your recordings')} where there’s one · <a href="#" class="unpick">stop</a></p>` : '<p class="legend">Tap a voice to hear it; it’s kept to on the next cards, where it has them.</p>'}</div>`;
+		body.querySelectorAll('.lby').forEach(b => b.onclick = () => { S.listenBy = b.dataset.k; S.voice = null; persist(); draw(); if (speech.on) speech.say(current) });
+		body.querySelectorAll('.lvoice').forEach(b => b.onclick = () => {
+			const v = all.find(v => v.key === b.dataset.k);
+			S.voice = v.who; persist(); card.voice = v.key;
+			s.close();
+			speech.on ? speech.say(card) : speech.toggle();
+		});
+		body.querySelector('.unpick')?.addEventListener('click', e => { e.preventDefault(); S.voice = null; card.voice = null; persist(); draw() });
+	};
+	draw();
+}
 
 // ---- Listening: the verse read aloud (the speech the phone has), then on to the next by itself ----
 // In the translation you choose (Settings: one of those you read); its language from its file's name
@@ -1752,33 +1863,40 @@ const bibleAudio = (() => {
 // stays on while it reads.
 const speech = (() => {
 	const syn = window.speechSynthesis, rec = new Audio();
-	let on = false, card = null, lock = null, voices = [];
+	let on = false, card = null, lock = null, voices = [], who = ''; // (who: whose voice is playing, under Listen)
 	const loadVoices = () => { voices = syn?.getVoices() || [] };
 	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
 	const lang = p => p.split('/').pop().split('-')[0];
 	const voice = l => voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith(l + '-') && v.localService) || voices.find(v => v.lang.toLowerCase().replace('_', '-').split('-')[0] === l);
 	function button() {
 		const b = deck.querySelector('.card:last-child .tts');
-		if (b) { b.classList.toggle('on', on); b.innerHTML = (on ? ICON.pause : ICON.play) + `<span>${on ? 'Pause' : 'Listen'}</span>` }
+		if (b) { b.classList.toggle('on', on); b.innerHTML = (on ? ICON.pause : ICON.play) + `<span>${on ? 'Pause' : 'Listen'}</span>` + (on && who ? `<small class="nb">${esc(who)}</small>` : '') }
 	}
-	// Someone's recording of it (in this translation), if there is one; else its audio Bible's (bibleAudio); else the
-	// phone's speech
+	// Its voices in the order you chose (voicesOf: recordings, the audio Bible, the phone's speech), the first that plays
 	async function say(c) {
-		card = c;
-		syn?.cancel(); rec.pause(); bibleAudio.stop();
+		card = c; who = '';
+		syn?.cancel(); rec.pause(); bibleAudio.stop(); button();
 		if (!on || c?.kind !== 'passage') return;
 		const t = activeText(c.b), ch = await t.chapter(c.b, c.c);
-		const r = (await recordingsOf(c, t.path).catch(() => []))[0];
+		const {order} = await voicesOf(c, t);
 		if (card !== c || !on) return;
 		const next = () => { if (on && card === c && current === c) setTimeout(() => { if (on && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350) };
-		if (r) {
-			rec.onended = next;
-			try { rec.src = await audioSrc(r.audio); if (card === c && on) await rec.play() } catch (e) { toast('Couldn’t play the recording: ' + e.message); stop() }
-			return;
-		}
 		const el = deck.querySelector('.card:last-child');
-		try { if (await bibleAudio.play(t, c, el, next)) return } catch (e) { console.warn(e); toast('Couldn’t play the audio Bible: ' + e.message) }
+		for (const v of order) {
+			if (card !== c || !on) return;
+			if (v.kind === 'rec') {
+				rec.onended = next; who = v.label; button();
+				try { rec.src = await audioSrc(v.rec.audio); if (card === c && on) await rec.play() } catch (e) { toast('Couldn’t play the recording: ' + e.message); stop() }
+				return;
+			}
+			if (v.kind === 'bible') {
+				try { if (await bibleAudio.play(t, c, el, next)) { if (card === c) { who = v.label; button() } return } } catch (e) { console.warn(e); toast('Couldn’t play the audio Bible: ' + e.message) }
+				continue;
+			}
+			break; // (the phone's)
+		}
 		if (card !== c || !on) return;
+		who = ''; button();
 		if (!syn) { toast('This browser can’t read aloud'); return stop() }
 		const text = spoken(versesOf(c.b, c.c).filter(v => v >= c.v1 && v <= c.v2).map(v => verseIn(t, ch, c.b, c.c, v)?.text || '').join(' '));
 		const l = lang(t.path), v = voice(l);
@@ -1910,7 +2028,7 @@ async function openComments(card) {
 		if ((!text && !take) || !await ready()) return;
 		btn.disabled = true;
 		try {
-			await social.post('comment', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: ctr, name: myName(), text, ...(take && {audio: take.blob, dur: Math.round(take.dur)})});
+			await social.post('comment', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: ctr, name: myName(), text, ...(take && {...await takeFiles(take), dur: Math.round(take.dur)})});
 			ta.value = ''; ta.style.height = ''; setTake(null);
 			await draw(true);
 			body.scrollTop = 0;
@@ -1921,6 +2039,13 @@ async function openComments(card) {
 }
 // A record button: tap to record, tap again to stop; then onTake(the take: {blob, dur, url}), or null if it
 // was too short. Returns how to stop it (the sheet closed).
+// A take's files to post: audio (what's played: its tnefar) and master (the Opus it was made from); only the Opus if
+// the tnefar couldn't be made
+async function takeFiles(take) {
+	const t = await take.tnefar;
+	if (!t) toast('Couldn’t make its tnefar: saving the recording as it is');
+	return t ? {audio: t, master: take.blob} : {audio: take.blob};
+}
 function recButton(bt, status, onTake) {
 	let r = null;
 	bt.onclick = async () => {
@@ -1932,6 +2057,7 @@ function recButton(bt, status, onTake) {
 		r = null; bt.classList.remove('on'); bt.innerHTML = ICON.mic;
 		if (take.dur < .6 || !take.blob.size) return onTake(null);
 		take.url = URL.createObjectURL(take.blob);
+		take.tnefar = bibleAudio.encode(take.blob).catch(e => { console.warn(e); return null }); // (made while you listen back)
 		onTake(take);
 	};
 	return () => r?.stop();
@@ -1973,7 +2099,7 @@ async function openRecord(card, want) {
 		if (!take || !await ready()) return;
 		save.disabled = true;
 		try {
-			await social.post('recording', {b, c, v1: card.v1, v2: card.v2, tr: noteKey(tr), name: myName(), dur: Math.round(take.dur), audio: take.blob});
+			await social.post('recording', {b, c, v1: card.v1, v2: card.v2, tr: noteKey(tr), name: myName(), dur: Math.round(take.dur), ...await takeFiles(take)});
 			setTake(null); st.textContent = 'Saved. Record again to replace yours.';
 			await draw(true);
 			if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
@@ -2151,6 +2277,14 @@ function sheet(title, html, opts = {}) {
 	dragDown(bg);
 	return bg;
 }
+// A button with two actions: a tap, and holding it (half a second; or a right click)
+function holdable(b, tap, held) {
+	let t = null, was = false;
+	b.addEventListener('pointerdown', () => { was = false; clearTimeout(t); t = setTimeout(() => { was = true; navigator.vibrate?.(15); held() }, 500) });
+	['pointerup', 'pointercancel', 'pointerleave'].forEach(e => b.addEventListener(e, () => clearTimeout(t)));
+	b.addEventListener('contextmenu', e => { e.preventDefault(); clearTimeout(t); if (!was) held(); was = true });
+	b.onclick = () => { if (was) { was = false; return } tap() };
+}
 // A sheet dragged down far enough closes; less, it springs back
 function dragDown(bg) {
 	const sh = bg.querySelector('.sheet'), body = bg.querySelector('.sheet-body');
@@ -2235,6 +2369,8 @@ async function openSettings() {
 		<div class="chips"><button class="chip lay" data-v="stack">Verse by verse</button><button class="chip lay" data-v="cols">Side by side</button></div>
 		<h4>Listen in</h4>
 		<div class="chips" id="ttsTr"></div>
+		<div class="chips" style="margin-top:6px">${Object.entries(LISTEN_BY).map(([k, [ic, l, d]]) => `<button class="chip lby-c" data-v="${k}" title="${esc(d)}">${ic} ${l}</button>`).join('')}</div>
+		<p class="legend">Whose voice comes first. Hold Listen on a card to pick one person’s, or the audio Bible’s.</p>
 		<div class="chips" style="margin-top:6px">${[.8, 1, 1.2, 1.4].map(r => `<button class="chip rate" data-r="${r}">${r}×</button>`).join('')}</div>
 		<p class="legend">The speech your phone has. Khmer needs a Khmer voice (on Android: Settings → Text-to-speech → Google → install Khmer).</p>
 		<h4>The app’s language</h4>
@@ -2267,7 +2403,9 @@ async function openSettings() {
 		s.querySelectorAll('.rate').forEach(c => c.classList.toggle('on', +c.dataset.r === (S.ttsRate || 1)));
 		s.querySelectorAll('.lay').forEach(c => c.classList.toggle('on', c.dataset.v === S.layout));
 		s.querySelectorAll('.ord-c').forEach(c => c.classList.toggle('on', c.dataset.v === S.order));
+		s.querySelectorAll('.lby-c').forEach(c => c.classList.toggle('on', c.dataset.v === listenBy()));
 	};
+	s.querySelectorAll('.lby-c').forEach(c => c.onclick = () => { S.listenBy = c.dataset.v; S.voice = null; persist(); drawChips() });
 	s.querySelectorAll('.tr-chip').forEach(c => c.onclick = () => { const i = trs.indexOf(c.dataset.p); i >= 0 ? trs.splice(i, 1) : trs.push(c.dataset.p); drawChips() });
 	s.querySelectorAll('.nt-chip').forEach(c => c.onclick = () => { const i = nts.indexOf(c.dataset.p); i >= 0 ? nts.splice(i, 1) : nts.push(c.dataset.p); drawChips() });
 	s.querySelectorAll('.lay').forEach(c => c.onclick = () => { S.layout = c.dataset.v; drawChips() });

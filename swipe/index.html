@@ -301,6 +301,12 @@ button { font: inherit; color: inherit; cursor: pointer }
 .banner { font-size: 12.5px; color: var(--muted); background: var(--soft); border-radius: 10px; padding: 8px 10px; margin: 8px 0 }
 .empty { color: var(--muted); text-align: center; padding: 18px 0 }
 .set h4 { margin: 18px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
+.lby, .lvoice { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; column-gap: 8px; width: 100%; text-align: left; padding: 10px 12px; margin: 0 0 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); color: var(--text); font: inherit }
+.lby span, .lvoice span { font-size: 20px; grid-row: span 2 }
+.lby small { grid-column: 2; color: var(--muted); font-size: 12.5px }
+.lvoice small { color: var(--muted) }
+.lby.on, .lvoice.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent) }
+.rail .tts .nb { max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .chips { display: flex; flex-wrap: wrap; gap: 6px }
 .chip { border: 1px solid var(--line); background: var(--soft); color: var(--text); border-radius: 999px; padding: 5px 11px; font-size: 13.5px }
 .chip.on { background: var(--text); color: var(--card); border-color: var(--text) }

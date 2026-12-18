@@ -3,7 +3,7 @@
 // to set it up (the free tiers are plenty).
 //   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, liked, mine, flagged, tr, audio, dur}],
 //                                           likes: [{v1, v2, n, mine}], notes: {id: {n, mine}} (the commentaries' comments' likes),
-//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine, flagged}], edits: [{id, tr, v, text, name, ts, mine, up, down}]}
+//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine, friend, flagged}], edits: [{id, tr, v, text, name, ts, mine, up, down}]}
 //                                           (mine: yours; liked, flagged: by you)
 //   GET  /v1/books -> {gen: 120, ...}: likes by book
 //   GET  /v1/audio/KEY: a recording (KEY: "km-ulb/gen/1/1/verse-....webm", filed under its translation)
@@ -11,8 +11,9 @@
 //   GET  /v1/recorded?tr=km-ulb&d= -> [[b, c, v1, v2, mine, n]]: which verses have a recording, yours or not, and how many (for Record mode)
 //   GET  /v1/review?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, text, name, ts, up, down}]: others' corrections you haven't judged yet
 //   POST /v1/review  {edit, ok, d} (signed in): a correction approved (ok: true) or not
-//   POST /v1/comment {b, c, v1, v2, tr, name, text, d} (JSON; tr: the translation it's about), or with audio (a file): multipart form
-//   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio}: a verse read aloud; one per device a verse a translation (again: replaced)
+//   POST /v1/comment {b, c, v1, v2, tr, name, text, d} (JSON; tr: the translation it's about), or with audio (a file: its tnefar, and master, the Opus it came from): multipart form
+//   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio, master}: a verse read aloud (audio: its tnefar, what's
+//                                     played; master: the Opus it came from, kept); one per device a verse a translation (again: replaced)
 //   POST /v1/edit    {b, c, v, tr, text, name, d}: a correction; one per device a verse a translation (again: replaced; empty: taken back)
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
 //   POST /v1/delete  {comment or recording: id, d}: yours, gone (its recording too)
@@ -60,16 +61,23 @@ const device = d => typeof d === 'string' && /^[\w-]{8,64}$/.test(d) ? d : null;
 const passage = p => BOOKS.has(p.b) && int(p.c) && int(p.v1) && int(p.v2) && p.v1 <= p.v2;
 // A translation: its file's name ("km-ulb")
 const trOk = t => typeof t === 'string' && /^[a-z]{2,4}-[\w-]{1,30}$/.test(t);
-const KEY = /^[a-z]{2,4}-[\w-]{1,30}\/[0-9a-z]{3}\/\d{1,3}\/[\d-]{1,7}\/(verse|comment)-\d+-[0-9a-f]{8}\.(webm|ogg|m4a)$/;
-const EXT = {'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a'};
-// A recording, into the bucket: filed under its translation, book, chapter, verse
+const KEY = /^[a-z]{2,4}-[\w-]{1,30}\/[0-9a-z]{3}\/\d{1,3}\/[\d-]{1,7}\/(verse|comment)-\d+-[0-9a-f]{8}\.(webm|ogg|m4a|tnefar)$/;
+const EXT = {'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'application/x-tnefar': 'tnefar'};
+// A recording, into the bucket: filed under its translation, book, chapter, verse. The app posts two: audio, what's
+// played (its tnefar, 700 bps), and master, what it was made from (Opus at 16 kbps), kept (the same name, its own
+// extension); an older app, only audio (Opus). [audio's key, master's key or null], or null if one isn't right
 async function store(env, p, kind, now) {
-	const f = p.audio, type = String(f?.type || '').split(';')[0], ext = EXT[type];
-	if (!ext || !f.size || f.size > MAX_AUDIO) return null;
+	const ok = f => EXT[String(f?.type || '').split(';')[0]] && f.size && f.size <= MAX_AUDIO;
+	if (!ok(p.audio) || (p.master != null && (!ok(p.master) || /tnefar/.test(p.master.type)))) return null;
 	const rnd = [...crypto.getRandomValues(new Uint8Array(4))].map(x => x.toString(16).padStart(2, '0')).join('');
-	const key = `${p.tr}/${p.b}/${p.c}/${p.v1}${p.v2 > p.v1 ? '-' + p.v2 : ''}/${kind}-${now}-${rnd}.${ext}`;
-	await env.AUDIO.put(key, f.stream ? f.stream() : f, {httpMetadata: {contentType: f.type}});
-	return key;
+	const base = `${p.tr}/${p.b}/${p.c}/${p.v1}${p.v2 > p.v1 ? '-' + p.v2 : ''}/${kind}-${now}-${rnd}`, keys = [];
+	for (const f of [p.audio, p.master]) {
+		if (f == null) { keys.push(null); continue }
+		const key = `${base}.${EXT[String(f.type).split(';')[0]]}`;
+		await env.AUDIO.put(key, f.stream ? f.stream() : f, {httpMetadata: {contentType: f.type}});
+		keys.push(key);
+	}
+	return keys;
 }
 // ---- Signing in with Google: the app sends Google's ID token once (/v1/login), checked against Google's keys;
 // back comes this server's own token (signed with the SESSION_KEY secret), good for 180 days ----
@@ -146,11 +154,12 @@ export default {
 					db.prepare(`SELECT v1, v2, COUNT(*) AS n, MAX(device = ?3) AS mine FROM passage_likes WHERE b = ?1 AND c = ?2 GROUP BY v1, v2`).bind(b, c, d),
 					db.prepare(`SELECT note, COUNT(*) AS n, MAX(device = ?3) AS mine FROM note_likes WHERE b = ?1 AND c = ?2 GROUP BY note`).bind(b, c, d),
 					db.prepare(`SELECT id, tr, v1, v2, name, audio, dur, ts, device = ?3 AS mine,
+						EXISTS (SELECT 1 FROM follows WHERE who = ?3 AND whom = recordings.device) AS friend,
 						EXISTS (SELECT 1 FROM flags WHERE kind = 'recording' AND item = recordings.id AND device = ?3) AS flagged FROM recordings WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
 					db.prepare(`SELECT id, tr, v, text, name, ts, device = ?3 AS mine, ${VOTES} FROM edits e WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
 					db.prepare('SELECT v, n FROM views WHERE b = ? AND c = ?').bind(b, c),
 				]);
-				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine, ...('liked' in x && {liked: !!x.liked}), ...('flagged' in x && {flagged: !!x.flagged})}));
+				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine, ...('liked' in x && {liked: !!x.liked}), ...('flagged' in x && {flagged: !!x.flagged}), ...('friend' in x && {friend: !!x.friend})}));
 				return json(req, {
 					comments: ids(cs.results), recordings: ids(rs.results), edits: ids(es.results),
 					likes: ls.results.map(x => ({...x, mine: !!x.mine})),
@@ -202,7 +211,7 @@ export default {
 				if (!trOk(tr)) return bad(req, 'Which translation?');
 				const r = url.pathname === '/v1/edits'
 					? await db.prepare(`SELECT b, c, v, text, name, ts, ${VOTES} FROM edits e WHERE tr = ? AND hidden = 0 ORDER BY b, c, v, ts DESC`).bind(tr).all()
-					: await db.prepare('SELECT b, c, v1, v2, name, audio, dur, ts FROM recordings WHERE tr = ? AND hidden = 0 ORDER BY b, c, v1, ts DESC').bind(tr).all();
+					: await db.prepare('SELECT b, c, v1, v2, name, audio, master, dur, ts FROM recordings WHERE tr = ? AND hidden = 0 ORDER BY b, c, v1, ts DESC').bind(tr).all();
 				return json(req, r.results);
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/recorded') { // Which verses of a translation have a recording (yours or not)
@@ -269,22 +278,24 @@ export default {
 				if (!passage(p) || !trOk(p.tr)) return bad(req, 'Which passage, in which translation?');
 				if ((!text && !voiced) || text.length > 1000) return bad(req, 'A comment is 1 to 1000 characters');
 				if (await over(db, 'comments', d, ip, now, LIMIT.comments)) return bad(req, 'Too many comments for now: try again later', 429);
-				const audio = voiced ? await store(env, p, 'comment', now) : null;
-				if (voiced && !audio) return bad(req, 'A recording is webm, ogg or mp4 audio, at most 1 MB');
-				const r = await db.prepare('INSERT INTO comments (b, c, v1, v2, name, text, tr, audio, dur, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-					.bind(p.b, p.c, p.v1, p.v2, name, text, p.tr, audio, voiced ? Math.round(+p.dur || 0) : null, d, ip, now).run();
+				const keys = voiced ? await store(env, p, 'comment', now) : [null, null];
+				if (!keys) return bad(req, 'A recording is tnefar, webm, ogg or mp4 audio, at most 1 MB');
+				const [audio, master] = keys;
+				const r = await db.prepare('INSERT INTO comments (b, c, v1, v2, name, text, tr, audio, master, dur, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+					.bind(p.b, p.c, p.v1, p.v2, name, text, p.tr, audio, master, voiced ? Math.round(+p.dur || 0) : null, d, ip, now).run();
 				return json(req, {ok: true, id: String(r.meta?.last_row_id ?? '')});
 			}
 			if (url.pathname === '/v1/recording') { // A verse read aloud: yours again replaces yours
 				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous';
 				if (!passage(p) || !trOk(p.tr)) return bad(req, 'Which verse?');
 				if (await over(db, 'recordings', d, ip, now, LIMIT.recordings)) return bad(req, 'Too many recordings for now: try again later', 429);
-				const audio = await store(env, p, 'verse', now);
-				if (!audio) return bad(req, 'A recording is webm, ogg or mp4 audio, at most 1 MB');
-				const old = await db.prepare('SELECT id, audio FROM recordings WHERE tr = ? AND b = ? AND c = ? AND v1 = ? AND v2 = ? AND device = ?').bind(p.tr, p.b, p.c, p.v1, p.v2, d).all();
-				for (const o of old.results) { await env.AUDIO.delete(o.audio); await db.prepare('DELETE FROM recordings WHERE id = ?').bind(o.id).run() }
-				const r = await db.prepare('INSERT INTO recordings (tr, b, c, v1, v2, name, audio, dur, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-					.bind(p.tr, p.b, p.c, p.v1, p.v2, name, audio, Math.round(+p.dur || 0), d, ip, now).run();
+				const keys = await store(env, p, 'verse', now);
+				if (!keys) return bad(req, 'A recording is tnefar, webm, ogg or mp4 audio, at most 1 MB');
+				const [audio, master] = keys;
+				const old = await db.prepare('SELECT id, audio, master FROM recordings WHERE tr = ? AND b = ? AND c = ? AND v1 = ? AND v2 = ? AND device = ?').bind(p.tr, p.b, p.c, p.v1, p.v2, d).all();
+				for (const o of old.results) { await env.AUDIO.delete([o.audio, o.master].filter(Boolean)); await db.prepare('DELETE FROM recordings WHERE id = ?').bind(o.id).run() }
+				const r = await db.prepare('INSERT INTO recordings (tr, b, c, v1, v2, name, audio, master, dur, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+					.bind(p.tr, p.b, p.c, p.v1, p.v2, name, audio, master, Math.round(+p.dur || 0), d, ip, now).run();
 				return json(req, {ok: true, id: String(r.meta?.last_row_id ?? ''), audio});
 			}
 			if (url.pathname === '/v1/edit') { // A correction to a verse: yours again replaces yours; empty takes it back
@@ -337,11 +348,12 @@ export default {
 			if (url.pathname === '/v1/delete' || url.pathname === '/v1/flag') { // A comment or recording: yours, deleted; another's, reported
 				const kind = p.recording != null ? 'recording' : 'comment', id = +(p.recording ?? p.comment), table = kind + 's';
 				if (!Number.isInteger(id)) return bad(req, 'Which one?');
-				const x = await db.prepare(`SELECT device, audio FROM ${table} WHERE id = ?`).bind(id).first();
+				const x = await db.prepare(`SELECT device, audio, master FROM ${table} WHERE id = ?`).bind(id).first();
 				if (!x) return bad(req, 'It’s gone', 404);
 				if (url.pathname === '/v1/delete') {
 					if (x.device !== d) return bad(req, 'Only yours', 403);
-					if (x.audio) await env.AUDIO.delete(x.audio);
+					const objs = [x.audio, x.master].filter(Boolean);
+					if (objs.length) await env.AUDIO.delete(objs);
 					await db.batch([db.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id), db.prepare('DELETE FROM flags WHERE kind = ? AND item = ?').bind(kind, id),
 						...(kind === 'comment' ? [db.prepare('DELETE FROM comment_likes WHERE comment = ?').bind(id)] : [])]);
 					return json(req, {ok: true});

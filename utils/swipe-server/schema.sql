@@ -4,7 +4,8 @@ CREATE TABLE IF NOT EXISTS comments (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	b TEXT NOT NULL, c INTEGER NOT NULL, v1 INTEGER NOT NULL, v2 INTEGER NOT NULL, -- the passage: book (gen ...), chapter, verses
 	name TEXT NOT NULL, text TEXT NOT NULL,
-	tr TEXT, audio TEXT, dur INTEGER, -- the translation it's about; a spoken comment: its recording (R2's key), seconds
+	tr TEXT, audio TEXT, master TEXT, dur INTEGER, -- the translation it's about; a spoken comment: its recording (R2's keys: audio, its
+	-- tnefar, what's played; master, the Opus it came from), seconds
 	device TEXT NOT NULL, -- who: "g:" and their Google id, signed in; else the app's random id for this phone or browser
 	ip TEXT, ts INTEGER NOT NULL,
 	hidden INTEGER NOT NULL DEFAULT 0 -- 1: taken down (UPDATE comments SET hidden = 1 WHERE id = ...)
@@ -27,7 +28,8 @@ CREATE INDEX IF NOT EXISTS note_likes_chapter ON note_likes (b, c);
 CREATE TABLE IF NOT EXISTS recordings ( -- a verse read aloud, in a translation: one per device
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v1 INTEGER NOT NULL, v2 INTEGER NOT NULL,
-	name TEXT NOT NULL, audio TEXT NOT NULL, dur INTEGER NOT NULL, -- audio: R2's key; dur: seconds
+	name TEXT NOT NULL, audio TEXT NOT NULL, master TEXT, dur INTEGER NOT NULL, -- audio: R2's key (its tnefar, played; older ones Opus);
+	-- master: the Opus it was made from (kept); dur: seconds
 	device TEXT NOT NULL, ip TEXT, ts INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS recordings_chapter ON recordings (b, c);
@@ -81,3 +83,6 @@ CREATE TABLE IF NOT EXISTS tag_votes ( -- a friend's tagging approved (ok 1) or 
 	tag INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (tag, device)
 );
+
+-- A database made before the masters (tnefar recordings, December 2026): add them, once
+--   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE recordings ADD COLUMN master TEXT; ALTER TABLE comments ADD COLUMN master TEXT"

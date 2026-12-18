@@ -15,9 +15,13 @@ It's a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with a D1
 - views: how many times each verse has been looked at
 - friends (added by friend code, both ways), and how far each signed-in person has read
 
-The recordings are Opus at 24 kbps, mono (Safari: AAC): about 3 KB a second, 30 KB a
-verse, 900 MB for a whole Bible read once. R2's free plan keeps 10 GB, with nothing to pay for downloads. They're
-filed under their translation, book, chapter and verse: `km-ulb/gen/1/1/verse-1765800000000-a1b2c3d4.webm`.
+A recording is two files: what's played, its tnefar (made in the app from the take: 700 bps, about 90 bytes a second,
+1 KB a verse), and its master, the take as recorded, Opus at 16 kbps, mono (where there's no Opus, AAC at 32 kbps): 2 KB
+a second, kept on the server for a better codec later, never sent to anyone. A whole Bible read once: about 30 MB
+played, 600 MB kept. R2's free plan keeps 10 GB, with nothing to pay for downloads. They're filed under their
+translation, book, chapter and verse: `km-ulb/gen/1/1/verse-1765800000000-a1b2c3d4.tnefar` and `....ogg` (an older
+recording: only Opus, at 24 kbps). A database made before the masters needs their column, once:
+`npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE recordings ADD COLUMN master TEXT; ALTER TABLE comments ADD COLUMN master TEXT"`
 
 People sign in with Google to comment, record and correct (liking needs no account). Signed in, you're your Google
 account on every device: your Google name is on what you post, and your likes, recordings and corrections are yours
