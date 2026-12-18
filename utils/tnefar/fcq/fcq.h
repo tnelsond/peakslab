@@ -136,6 +136,8 @@ typedef struct {
 size_t encode_at(const Codebook *cb, const float *x, int N, const encparams_t *ep,
                  uint8_t **out, float *recon, encstats_t *st, vecsets_t *vs);
 void fcq_set_dump(FILE *f);
+void fcq_set_plans(const char *spec, double lam0);
+void fcq_set_alloc(float fwt, float dpow);   /* bit allocation: speed weighting, planner distortion exponent */  /* encoder rate search: planner levels "ks/ds,..." and start lambda */
 void fcq_set_dump2(FILE *f);   /* per-anchor prediction-analysis dump */   /* structure dump of the next encode_at (analysis) */
 /* search stages + lambda to hit target_bps (fix_ks/fix_ds = 0 -> search) */
 int encode_target(const Codebook *cb, const float *x, int N, double target_bps,

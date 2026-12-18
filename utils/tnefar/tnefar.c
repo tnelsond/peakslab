@@ -193,3 +193,72 @@ __attribute__((used)) void tnefar_close(tnefar_t *d) {
   d->voice->users--;
   free(d->feat); free(d->raw); free(d->mask); free(d);
 }
+
+/* ---- Encoding: 16 kHz mono audio in, a .tnefar file out, in a voice (its codebook). As opus' fargan_demo -features
+ * (audio to features: lpcnet_enc.c and the pitch DNN, pitchdnn.bin) then fcq encode --plans 2/1,3/1 --lam0 2 ---- */
+static const unsigned char pitchdnn_blob[] __attribute__((aligned(64))) = {
+#embed "pitchdnn.bin"
+};
+typedef struct {
+  LPCNetEncState *st;
+  float *feat; int n, cap;      /* the features so far, n x NFEAT */
+  float buf[FRAME]; int nb;     /* the samples of a frame not yet whole */
+  uint8_t *out; size_t len;     /* the file, once finished */
+} tenc_t;
+
+/* An encoder: <0 on error */
+__attribute__((used)) intptr_t tnefar_enc_open(void) {
+  fcq_init();
+  tenc_t *e = (tenc_t *)calloc(1, sizeof *e);
+  if (!e || !(e->st = lpcnet_encoder_create()) || lpcnet_encoder_load_model(e->st, pitchdnn_blob, sizeof pitchdnn_blob)) {
+    if (e && e->st) lpcnet_encoder_destroy(e->st);
+    free(e); return -1;
+  }
+  return (intptr_t)e;
+}
+/* More audio: n samples, -1..1 (as 16-bit audio, rounded: fargan_demo reads 16-bit) */
+__attribute__((used)) int tnefar_enc_push(tenc_t *e, const float *pcm, int n) {
+  for (int i = 0; i < n; i++) {
+    float s = pcm[i] * 32768.f;
+    e->buf[e->nb++] = s > 32767.f ? 32767.f : s < -32768.f ? -32768.f : (float)lrintf(s);
+    if (e->nb < FRAME) continue;
+    e->nb = 0;
+    if (e->n == e->cap) {
+      int cap = e->cap ? e->cap * 2 : 1024;
+      float *f = (float *)realloc(e->feat, sizeof(float) * (size_t)cap * NFEAT);
+      if (!f) return -1;
+      e->feat = f; e->cap = cap;
+    }
+    float all[NB_TOTAL_FEATURES];
+    lpcnet_compute_single_frame_features_float(e->st, e->buf, all, 0);
+    memcpy(e->feat + (size_t)e->n++ * NFEAT, all, sizeof(float) * NFEAT);
+  }
+  return e->n;
+}
+/* The file, at bps (700: the app's) in voice v (a slab's tnefar.voice: its codebook): its length, <0 on error
+ * (-2: no voice, -3: too short); the bytes at tnefar_enc_out. A part of a frame at the end is left out */
+__attribute__((used)) int tnefar_enc_finish(tenc_t *e, const uint8_t *v, int vlen, float bps) {
+  if (!v || vlen < 4) return -2;
+  uint32_t nb = v[0] | v[1] << 8 | v[2] << 16 | (uint32_t)v[3] << 24;   /* (only its codebook: not its decoder) */
+  if (nb > (uint32_t)vlen - 4) return -2;
+  part = v + 4; part_len = nb;
+  Codebook *cb = codebook_load("codebook");
+  part_len = 0;
+  if (!cb) return -2;
+  if (e->n < 2) { codebook_free(cb); return -3; }
+  encparams_t base = {0, 0, 12, 8, 4, 1.0, 1.5f, 0, 0}, ch;
+  fcq_set_plans("2/1,3/1", 2);
+  float *rec = (float *)malloc(sizeof(float) * (size_t)e->n * NFEAT);
+  encstats_t st;
+  free(e->out); e->out = NULL;
+  encode_target(cb, e->feat, e->n, bps, &base, 0, 0, &e->out, &e->len, rec, &st, &ch, 0);
+  free(rec); codebook_free(cb);
+  return e->out ? (int)e->len : -1;
+}
+__attribute__((used)) uint8_t *tnefar_enc_out(tenc_t *e) { return e->out; }
+/* (testing: the features, n x 20) */
+__attribute__((used)) float *tnefar_enc_feat(tenc_t *e) { return e->feat; }
+__attribute__((used)) void tnefar_enc_close(tenc_t *e) {
+  if (!e) return;
+  lpcnet_encoder_destroy(e->st); free(e->feat); free(e->out); free(e);
+}

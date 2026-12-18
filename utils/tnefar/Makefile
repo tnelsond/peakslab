@@ -6,13 +6,15 @@
 EMCC ?= emcc
 CC ?= gcc
 FCQ_SRC = fcq/codec.c fcq/rc.c fcq/rvq.c fcq/pf.c fcq/nnf.c fcq/nd.c
-OPUS_SRC = opus/fargan.c opus/fargan_init.c opus/nnet.c opus/nnet_default.c opus/parse_lpcnet_weights.c
+OPUS_SRC = opus/fargan.c opus/fargan_init.c opus/nnet.c opus/nnet_default.c opus/parse_lpcnet_weights.c \
+	opus/lpcnet_enc.c opus/pitchdnn.c opus/pitchdnn_data.c opus/freq.c opus/lpcnet_tables.c opus/kiss_fft.c opus/celt_lpc.c opus/pitch.c opus/mathops.c
 SRC = tnefar.c $(FCQ_SRC) $(OPUS_SRC)
-DEPS = $(SRC) fargan.bin $(wildcard fcq/*.h opus/*.h)
+DEPS = $(SRC) fargan.bin pitchdnn.bin $(wildcard fcq/*.h opus/*.h)
 # The codec's loaders read the voice in memory (tnefar_fopen); NDEBUG drops opus' asserts.
 # -ffp-contract=off: the decoder's predictions must round exactly as the encoder's did.
 CFLAGS = -DHAVE_CONFIG_H -DNDEBUG -Dfopen=tnefar_fopen -Dgetenv=tnefar_getenv -Iopus -I. -Wno-c23-extensions -ffp-contract=off
-EXPORTS = tnefar_open tnefar_frames tnefar_seek tnefar_speed tnefar_run tnefar_feat tnefar_pcm tnefar_close malloc free
+EXPORTS = tnefar_open tnefar_frames tnefar_seek tnefar_speed tnefar_run tnefar_feat tnefar_pcm tnefar_close \
+	tnefar_enc_open tnefar_enc_push tnefar_enc_finish tnefar_enc_out tnefar_enc_feat tnefar_enc_close malloc free
 WASM_FLAGS = -O3 -flto -msimd128 -msse4.2 -fno-exceptions -fno-stack-protector \
 	--no-entry -s STANDALONE_WASM=1 -s FILESYSTEM=0 -s ASSERTIONS=0 -s ENVIRONMENT=web \
 	-s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=4MB -s STACK_SIZE=256KB \

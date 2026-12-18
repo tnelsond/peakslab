@@ -152,6 +152,10 @@ void rvq_decode(const rvq_t *q, int stages, const int *idx, float *out) {
 /* Progressive M-best search: after every stage the best-scoring beam entry is recorded,
  * so one search yields the best path for every stage count 0..stages.
  * pidx[L][0..L-1], pdist[L], prate[L] (bits of the indices under the supplied models). */
+/* AVX2 clone where the CPU has it: 8 codewords at a time, same sums in the same order (no FMA), so bit-exact */
+#if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
+__attribute__((target_clones("avx2", "default")))
+#endif
 void rvq_encode_prog(const rvq_t *q, int stages, int beam, const float *t,
                      const model_t *models, float il,
                      int pidx[][MAXST], float *pdist, float *prate) {

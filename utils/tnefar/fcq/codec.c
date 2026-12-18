@@ -7,6 +7,11 @@
 
 /* exponent of the coded-frame span weight (a coded frame also stands in for its interpolated neighbours) */
 static const double g_alpha = 0.75;
+/* bit allocation experiments (encoder only, the bitstream is unchanged): fwt weights frames by how fast the cepstrum
+ * moves (transitions get more bits); dpow > 1 makes the planner's per-frame interpolation error d count as d^dpow
+ * (relative to the file's typical frame-to-frame change), so one bad frame costs more than several slightly-off ones */
+static float g_fwt = 0, g_dpow = 1;
+void fcq_set_alloc(float fwt, float dpow) { g_fwt = fwt; g_dpow = dpow; }
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 static inline double sq(double v) { return v * v; }
 
@@ -434,6 +439,28 @@ static void make_weights(const float *x, int N, float ewt, float *fw) {
     double w = 1.0 + ewt * (x[(size_t)t * NFEAT] - m) / sd;
     fw[t] = (float)(w < 0.25 ? 0.25 : (w > 3.0 ? 3.0 : w));
   }
+  if (g_fwt != 0 && N > 2) {   /* spectral speed: |cep[t] - cep[t-1]|, 5-frame mean, standardized over the file */
+    float *fl = (float *)calloc(N, sizeof(float)), *sm = (float *)calloc(N, sizeof(float));
+    for (int t = 1; t < N; t++) {
+      double d = 0;
+      for (int i = 1; i <= NCEP; i++) d += sq(x[(size_t)t * NFEAT + i] - x[(size_t)(t - 1) * NFEAT + i]);
+      fl[t] = (float)sqrt(d);
+    }
+    fl[0] = fl[1]; m = 0; v = 0;
+    for (int t = 0; t < N; t++) {
+      double a = 0; int c = 0;
+      for (int k = t - 2; k <= t + 2; k++) if (k >= 0 && k < N) { a += fl[k]; c++; }
+      sm[t] = (float)(a / c); m += sm[t];
+    }
+    m /= N;
+    for (int t = 0; t < N; t++) v += sq(sm[t] - m);
+    sd = sqrt(v / N) + 1e-6;
+    for (int t = 0; t < N; t++) {
+      double w = 1.0 + g_fwt * (sm[t] - m) / sd;
+      fw[t] *= (float)(w < 0.3 ? 0.3 : (w > 3.0 ? 3.0 : w));
+    }
+    free(fl); free(sm);
+  }
 }
 
 /* Least-squares anchor targets for c0 + cepstrum: with anchors fixed, choose their values so the
@@ -544,6 +571,11 @@ static void plan_prep(const Codebook *cb, const float *x, int N, int gmax, const
   pc->di = (double *)malloc(sizeof(double) * (tot ? tot : 1));
   pc->fr = (double *)malloc(sizeof(double) * (tot ? tot : 1));
   double kvar = cb->key.dq[0] > 1e-9 ? cb->key.dq[0] : 1e-9;
+  double dref = 0;   /* (dpow) the typical frame-to-frame change */
+  if (g_dpow != 1) {
+    for (int t = 1; t < N; t++) dref += fdist(p, x + (size_t)t * NFEAT, x + (size_t)(t - 1) * NFEAT, pclass(p, x + (size_t)t * NFEAT));
+    dref = N > 1 ? dref / (N - 1) : 1; if (dref < 1e-9) dref = 1e-9;
+  }
   /* anchor values as the decoder sees them: an unvoiced anchor carries the fixed unvoiced correlation */
   float *xa = (float *)malloc(sizeof(float) * (size_t)N * NFEAT);
   memcpy(xa, x, sizeof(float) * (size_t)N * NFEAT);
@@ -560,7 +592,9 @@ static void plan_prep(const Codebook *cb, const float *x, int N, int gmax, const
         float u = (float)(t - j) / g, tmp[NFEAT];
         for (int i = 0; i < NFEAT; i++) tmp[i] = (1 - u) * a[i] + u * b[i];
         const float *o = x + (size_t)t * NFEAT;
-        di += fw[t] * fdist(p, o, tmp, pclass(p, o));
+        double e = fdist(p, o, tmp, pclass(p, o));
+        if (g_dpow != 1) e = dref * pow(e / dref, g_dpow);
+        di += fw[t] * e;
       }
       double dc = 0;
       for (int i = 0; i < NCEP; i++) dc += sq(p->wsqrt[i]) * sq(b[1 + i] - a[1 + i]);
@@ -873,6 +907,19 @@ size_t encode_at(const Codebook *cb, const float *x, int N, const encparams_t *e
 
 /* Quality knob = target bitrate. Searches stage counts and bisects lambda.
  * target_bps <= 0: constant quality instead, at base->lambda (the bitrate follows the content). */
+/* fast rate search (fcq encode --plans 2/1,3/1 --lam0 2): only these planner levels, and the lambda search
+ * starts at lam0 (the codebook's typical lambda) instead of 3. Default: every plan, from 3. */
+static int g_np; static int g_pks[MAXST * MAXST], g_pds[MAXST * MAXST]; static double g_lam0 = 3.0;
+void fcq_set_plans(const char *spec, double lam0) {
+  g_np = 0;
+  for (const char *p = spec; p && *p; ) {
+    int k, d, n = 0;
+    if (sscanf(p, "%d/%d%n", &k, &d, &n) == 2 && g_np < MAXST * MAXST) { g_pks[g_np] = k; g_pds[g_np] = d; g_np++; }
+    p = strchr(p, ','); if (p) p++;
+  }
+  if (lam0 > 0) g_lam0 = lam0;
+}
+
 int encode_target(const Codebook *cb, const float *x, int N, double target_bps,
                   const encparams_t *base, int fix_ks, int fix_ds,
                   uint8_t **out, size_t *len, float *recon_out, encstats_t *st_out,
@@ -896,9 +943,13 @@ int encode_target(const Codebook *cb, const float *x, int N, double target_bps,
     for (int ds = 1; ds <= ds_hi; ds++) {
       if (fix_ks && ks != kcap) continue;
       if (fix_ds && ds != dcap) continue;
+      int keep = !g_np || fix_ks || fix_ds;
+      for (int i = 0; i < g_np && !keep; i++) keep = g_pks[i] == ks && g_pds[i] == ds;
+      if (!keep) continue;
       pks[np] = ks; pds[np] = ds; np++;
     }
   }
+  if (!np) { pks[0] = kcap < 2 ? kcap : 2; pds[0] = 1; np = 1; }   /* no listed plan fits the caps */
   typedef struct { uint8_t *buf, *fbuf; size_t len, flen; double dist; encstats_t st, fst; encparams_t ep, fep;
                    float *rec, *frec; int have, have_fb; } plan_res;
   plan_res *pr = (plan_res *)calloc(np, sizeof *pr);
@@ -926,7 +977,7 @@ int encode_target(const Codebook *cb, const float *x, int N, double target_bps,
     }
     double tol = 0.001 * target_bps; if (tol < 12.0 / dur) tol = 12.0 / dur;
     double lt = log(target_bps), ll = 0, fl = 0, lh = 0, fh = 0; int hl = 0, hh = 0;
-    double l = log(3.0);
+    double l = log(g_lam0);
     for (int it = 0; it < 14; it++) {
       ep.lambda = exp(l);
       uint8_t *buf; encstats_t st;
@@ -962,7 +1013,7 @@ int encode_target(const Codebook *cb, const float *x, int N, double target_bps,
       if (l > log(1e8)) l = log(1e8);
     }
     free(scr);
-    if (verbose) fprintf(stderr, "  plan ks=%d ds=%d done\n", pks[pi], pds[pi]);
+    if (verbose) fprintf(stderr, "  plan ks=%d ds=%d done: dist %.5f lambda %.3g\n", pks[pi], pds[pi], P->have ? P->st.dist : -1.0, P->have ? P->ep.lambda : -1.0);
   }
   for (int pi = 0; pi < np; pi++) {   /* merge in the sequential order */
     plan_res *P = &pr[pi];
