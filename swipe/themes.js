@@ -2,31 +2,31 @@
 // Each book's look: its colors, a scene drawn behind the text and mild particles over it. Every chapter is a
 // variation: its colors turned a little, another time of day, the scene laid out again (from the chapter's
 // number, so the same chapter always looks the same). Some books change scene with the story (Genesis:
-// the stars, the garden, the desert). Drawn on two canvases: #scene (once a chapter, faded in) and #fx (the
+// the stars, the garden, the desert); some scenes are fractals, a shader drawn once (FRACTAL). Drawn on two canvases: #scene (once a chapter, faded in) and #fx (the
 // particles, each frame; none with reduced motion).
 
 // book: [hue, scene, particles] or [hue, [[up to chapter, scene, particles], ...]]; a scene list ['a', 'b']: by chapter
 const THEMES = {
-	gen: [228, [[2, 'stars', 'stars'], [11, 'garden', 'petals'], [50, 'dunes', 'dust']]],
+	gen: [228, [[2, ['stars', 'mandel', 'julia'], 'stars'], [11, 'garden', 'petals'], [50, 'dunes', 'dust']]],
 	exo: [24, [[13, 'dunes', 'dust'], [15, 'waves', 'foam'], [40, 'mountains', 'embers']]],
-	lev: [40, 'temple', 'light'], num: [32, 'dunes', 'dust'], deu: [16, 'mountains', 'dust'],
+	lev: [40, ['temple', 'kifs'], 'light'], num: [32, 'dunes', 'dust'], deu: [16, 'mountains', 'dust'],
 	jos: [14, 'city', 'dust'], jdg: [4, 'hills', 'embers'], rut: [44, 'fields', 'grain'],
-	'1sa': [140, 'hills', 'dust'], '2sa': [262, 'city', 'light'], '1ki': [48, 'temple', 'light'], '2ki': [0, 'city', 'embers'],
-	'1ch': [200, 'temple', 'light'], '2ch': [52, 'temple', 'embers'], ezr: [180, 'city', 'dust'], neh: [26, 'city', 'dust'], est: [300, 'city', 'sparkle'],
-	job: [210, 'storm', 'rain'], psa: [190, [[150, ['rays', 'stars', 'hills', 'waves', 'clouds', 'aurora'], 'light']]], pro: [42, 'scroll', 'light'],
-	ecc: [220, 'clouds', 'dust'], sol: [332, 'garden', 'petals'],
-	isa: [250, ['rays', 'city', 'stars', 'mountains'], 'light'], jer: [10, 'city', 'ash'], lam: [0, 'city', 'ash'], eze: [170, 'aurora', 'sparkle'], dan: [280, ['stars', 'aurora', 'city'], 'stars'],
+	'1sa': [140, 'hills', 'dust'], '2sa': [262, 'city', 'light'], '1ki': [48, ['temple', 'kifs'], 'light'], '2ki': [0, 'city', 'embers'],
+	'1ch': [200, ['temple', 'kifs'], 'light'], '2ch': [52, 'temple', 'embers'], ezr: [180, 'city', 'dust'], neh: [26, 'city', 'dust'], est: [300, 'city', 'sparkle'],
+	job: [210, ['storm', 'storm', 'warp'], 'rain'], psa: [190, [[150, ['rays', 'stars', 'hills', 'waves', 'clouds', 'aurora', 'julia', 'warp', 'apollo', 'kifs'], 'light']]], pro: [42, ['scroll', 'newton'], 'light'],
+	ecc: [220, ['clouds', 'warp'], 'dust'], sol: [332, 'garden', 'petals'],
+	isa: [250, ['rays', 'city', 'stars', 'mountains', 'julia', 'mandel'], 'light'], jer: [10, ['city', 'ship'], 'ash'], lam: [0, ['city', 'ship'], 'ash'], eze: [170, ['aurora', 'kifs', 'apollo'], 'sparkle'], dan: [280, ['stars', 'aurora', 'city', 'mandel', 'julia'], 'stars'],
 	hos: [340, 'hills', 'petals'], joe: [70, 'fields', 'dust'], amo: [35, 'hills', 'dust'], oba: [15, 'mountains', 'dust'], jon: [195, [[2, 'waves', 'foam'], [4, 'city', 'dust']]],
 	mic: [120, 'hills', 'light'], nah: [355, 'fire', 'embers'], hab: [45, 'mountains', 'dust'], zep: [5, 'fire', 'ash'], hag: [55, 'temple', 'dust'],
-	zec: [160, 'aurora', 'sparkle'], mal: [30, 'rays', 'embers'],
-	mat: [215, ['hills', 'city', 'rays'], 'light'], mar: [185, ['waves', 'hills'], 'foam'], luk: [35, ['hills', 'rays', 'city'], 'light'], joh: [48, ['rays', 'stars', 'waves'], 'light'],
+	zec: [160, ['aurora', 'kifs'], 'sparkle'], mal: [30, 'rays', 'embers'],
+	mat: [215, ['hills', 'city', 'rays'], 'light'], mar: [185, ['waves', 'hills'], 'foam'], luk: [35, ['hills', 'rays', 'city'], 'light'], joh: [48, ['rays', 'stars', 'waves', 'mandel'], 'light'],
 	act: [195, [[26, ['city', 'hills', 'rays'], 'dust'], [28, 'waves', 'rain']]],
-	rom: [232, 'scroll', 'light'], '1co': [280, 'scroll', 'sparkle'], '2co': [300, 'scroll', 'light'], gal: [10, 'scroll', 'embers'], eph: [252, ['scroll', 'stars'], 'stars'],
-	phi: [40, 'scroll', 'light'], col: [160, 'scroll', 'light'], '1th': [200, 'clouds', 'light'], '2th': [222, 'clouds', 'ash'], '1ti': [120, 'scroll', 'dust'],
-	'2ti': [30, 'scroll', 'dust'], tit: [180, 'waves', 'foam'], phm: [25, 'scroll', 'light'],
-	heb: [45, 'temple', 'light'], jam: [100, 'fields', 'grain'], '1pe': [200, 'fire', 'embers'], '2pe': [262, 'stars', 'stars'],
-	'1jo': [210, 'rays', 'light'], '2jo': [190, 'scroll', 'light'], '3jo': [170, 'scroll', 'light'], jud: [10, 'storm', 'rain'],
-	rev: [275, ['aurora', 'stars', 'fire', 'rays', 'city'], 'sparkle'],
+	rom: [232, ['scroll', 'apollo', 'newton'], 'light'], '1co': [280, ['scroll', 'julia'], 'sparkle'], '2co': [300, ['scroll', 'warp'], 'light'], gal: [10, ['scroll', 'newton'], 'embers'], eph: [252, ['scroll', 'stars', 'kifs', 'julia'], 'stars'],
+	phi: [40, ['scroll', 'apollo'], 'light'], col: [160, ['scroll', 'mandel'], 'light'], '1th': [200, ['clouds', 'warp'], 'light'], '2th': [222, ['clouds', 'warp'], 'ash'], '1ti': [120, ['scroll', 'newton'], 'dust'],
+	'2ti': [30, ['scroll', 'warp'], 'dust'], tit: [180, 'waves', 'foam'], phm: [25, ['scroll', 'apollo'], 'light'],
+	heb: [45, ['temple', 'kifs', 'julia'], 'light'], jam: [100, 'fields', 'grain'], '1pe': [200, 'fire', 'embers'], '2pe': [262, ['stars', 'mandel'], 'stars'],
+	'1jo': [210, ['rays', 'julia'], 'light'], '2jo': [190, ['scroll', 'apollo'], 'light'], '3jo': [170, ['scroll', 'newton'], 'light'], jud: [10, 'storm', 'rain'],
+	rev: [275, ['aurora', 'stars', 'fire', 'rays', 'city', 'kifs', 'apollo', 'julia', 'mandel'], 'sparkle'],
 };
 
 // A chapter's random numbers: the same every time
@@ -202,6 +202,135 @@ SCENES.aurora = (g, w, h, p, r) => {
 	}
 	g.globalCompositeOperation = 'source-over';
 };
+// ---- Fractal scenes: a fragment shader drawn once a chapter (WebGL, one shared context; nothing per frame), in
+// the chapter's colors and dark enough for white text. Each chapter's own spot, zoom and turn, from its seed ----
+const FRACTAL = (() => {
+	const HEAD = `precision highp float;
+uniform vec2 R; uniform vec3 P; uniform vec4 A, B;
+vec3 hsl(float h, float s, float l) { vec3 k = mod(vec3(0., 8., 4.) + fract(h) * 12., 12.); return l - s * min(l, 1. - l) * clamp(min(k - 3., 9. - k), -1., 1.); }
+// t: along the chapter's hues (0..1), g: how bright (0 dark .. 1 its brightest, still under white text)
+vec3 tone(float t, float g) { return hsl(P.x + (t - .5) * .28, P.z, mix(.025, P.y + .24, clamp(g, 0., 1.))); }
+mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+vec2 pos() { return rot(B.w) * (gl_FragCoord.xy - .5 * R) / R.y; }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec4 out4(vec3 c) { return vec4(c + (hash(gl_FragCoord.xy) - .5) / 160., 1.); }
+`;
+	// The escape-time ones: z -> z^2 + c (julia: c fixed; mandel/ship: c the point), smooth count, glow at the edge
+	const ESCAPE = step => `void main() {
+	vec2 p = pos() * A.z + A.xy, z = ${step === 'julia' ? 'p' : 'vec2(0.)'}, c = ${step === 'julia' ? 'B.xy' : 'p'};
+	float n = 0., trap = 1e9;
+	for (int i = 0; i < 220; i++) {
+		${step === 'ship' ? 'z = abs(z);' : ''}
+		z = vec2(z.x * z.x - z.y * z.y, 2. * z.x * z.y) + c;
+		trap = min(trap, abs(length(z) - .7));
+		if (dot(z, z) > 256.) break;
+		n += 1.;
+	}
+	if (n > 219.) { gl_FragColor = out4(tone(.2 + trap, .18 * exp(-trap * 5.))); return; }
+	float sm = n - log2(log2(dot(z, z))) + 4., g = pow(clamp(sm / 70., 0., 1.), 1.6);
+	gl_FragColor = out4(tone(fract(log(sm + 1.) * .45 + B.z), g));
+}`;
+	const SRC = {
+		julia: ESCAPE('julia'), mandel: ESCAPE('mandel'), ship: ESCAPE('ship'),
+		// Newton's method on z^3 - 1: which root a point goes to (its hue), how long it takes (bright at the borders)
+		newton: `void main() {
+	vec2 z = pos() * A.z + A.xy; float n = 0.;
+	for (int i = 0; i < 40; i++) {
+		vec2 z2 = vec2(z.x * z.x - z.y * z.y, 2. * z.x * z.y), z3 = vec2(z2.x * z.x - z2.y * z.y, z2.x * z.y + z2.y * z.x) - vec2(1., 0.);
+		vec2 d = 3. * z2; z -= vec2(z3.x * d.x + z3.y * d.y, z3.y * d.x - z3.x * d.y) / dot(d, d);
+		if (dot(z3, z3) < 1e-6) break;
+		n += 1.;
+	}
+	float root = atan(z.y, z.x) / 6.2832 + .5;
+	gl_FragColor = out4(tone(root * .9 + B.z, pow(clamp(n / 22., 0., 1.), 1.3)));
+}`,
+		// A rose window: n-fold mirror symmetry, then p -> |p| / p.p - c again and again (Kali's set), lit where the
+		// orbit passes near the axes and a circle
+		kifs: `void main() {
+	vec2 p = pos() * A.z;
+	float n = A.x, a = atan(p.y, p.x), r = length(p);
+	a = abs(mod(a, 6.2832 / n) - 3.1416 / n); p = r * vec2(cos(a), sin(a));
+	float tl = 1e9, tc = 1e9;
+	for (int i = 0; i < 9; i++) {
+		p = abs(p) / max(dot(p, p), 1e-4) - B.xy;
+		tl = min(tl, min(abs(p.x), abs(p.y))); tc = min(tc, abs(length(p) - B.z));
+	}
+	float g = .35 * exp(-tl * 45.) + .45 * exp(-tc * 7.);
+	gl_FragColor = out4(tone(fract(tc * 1.5 + A.y), g * smoothstep(0., .25, r)));
+}`,
+		// An Apollonian gasket (circles in circles: inversion)
+		apollo: `void main() {
+	vec2 p = pos() * A.z + A.xy; float s = 1., orb = 1e9;
+	for (int i = 0; i < 9; i++) {
+		p = -1. + 2. * fract(.5 * p + .5);
+		float r2 = dot(p, p); orb = min(orb, r2);
+		float k = B.x / r2; p *= k; s *= k;
+	}
+	float d = .25 * abs(p.y) / s, g = .85 * exp(-d * 260. / A.z) + .25 * (1. - sqrt(orb));
+	gl_FragColor = out4(tone(fract(orb * 1.3 + B.z), g));
+}`,
+		// Fractal noise warped by itself (clouds, smoke, nebulae)
+		warp: `float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+	return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1.)), f.x), f.y); }
+float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 6; i++) { v += a * noise(p); p = rot(.6) * p * 2.03 + 17.; a *= .5; } return v; }
+void main() {
+	vec2 p = pos() * A.z + A.xy;
+	vec2 q = vec2(fbm(p), fbm(p + 5.2)), w = vec2(fbm(p + 4. * q + vec2(1.7, 9.2)), fbm(p + 4. * q + vec2(8.3, 2.8)));
+	float f = fbm(p + B.x * w);
+	gl_FragColor = out4(tone(fract(length(q) * .8 + B.z), pow(f, 2.2) * 1.5 + .25 * w.x * w.x));
+}`,
+	};
+	// Each chapter's spot in it (from r(): its own random numbers)
+	const pick = (r, xs) => xs[Math.floor(r() * xs.length)];
+	const PARAMS = {
+		julia: r => { const c = pick(r, [[-.8, .156], [.285, .01], [-.7269, .1889], [-.4, .6], [-.835, -.2321], [.355, .355], [-.70176, -.3842], [-.162, 1.04]]);
+			return [[(r() - .5) * .2, (r() - .5) * .2, 1.4 + r() * .8, 0], [c[0] + (r() - .5) * .01, c[1] + (r() - .5) * .01, r(), r() * 6.3]] },
+		mandel: r => { const c = pick(r, [[-.745, .113], [-.7453, .1127], [.2549, .0005], [-1.2507, .0201], [-.1592, 1.0317], [-.7615, -.0848], [.3245, .0449], [-1.7685, .0017]]);
+			return [[c[0], c[1], .012 + r() * .05, 0], [0, 0, r(), r() * 6.3]] },
+		ship: r => { const c = pick(r, [[-1.755, -.03, .07], [-1.77, -.04, .12], [-1.62, -.01, .2], [-.45, -.55, 1.1], [-1.86, -.003, .03]]);
+			return [[c[0], c[1], c[2] * (.8 + r() * .5), 0], [0, 0, r(), Math.PI + (r() - .5) * .4]] },
+		newton: r => [[(r() - .5) * .8, (r() - .5) * .8, .5 + r() * 1.2, 0], [0, 0, r(), r() * 6.3]],
+		kifs: r => [[5 + Math.floor(r() * 5), r(), .9 + r() * 1.1, 0], [.45 + r() * .4, .35 + r() * .5, .3 + r() * .5, r() * 6.3]],
+		apollo: r => [[r() * 2, r() * 2, 1.3 + r() * 1.2, 0], [1.05 + r() * .25, 0, r(), r() * 6.3]],
+		warp: r => [[r() * 9, r() * 9, 2 + r() * 2.5, 0], [2.5 + r() * 2.5, 0, r(), r() * 6.3]],
+	};
+	let cv = null, gl = null;
+	const progs = {};
+	function prog(kind) {
+		if (progs[kind]) return progs[kind];
+		const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x };
+		const pr = gl.createProgram();
+		gl.attachShader(pr, sh(gl.VERTEX_SHADER, 'attribute vec2 v; void main() { gl_Position = vec4(v, 0., 1.); }'));
+		gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, HEAD + SRC[kind]));
+		gl.bindAttribLocation(pr, 0, 'v'); gl.linkProgram(pr);
+		if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+		return progs[kind] = pr;
+	}
+	// Scene kind for (g, w, h, pal, r): drawn at up to ~1.6 megapixels, then onto g (scaled up if it was less)
+	return kind => (g, w, h, p, r) => {
+		try {
+			if (!gl || gl.isContextLost()) {
+				cv = document.createElement('canvas'); gl = cv.getContext('webgl', {antialias: false, depth: false, preserveDrawingBuffer: true});
+				if (!gl) throw new Error('no WebGL');
+				for (const k in progs) delete progs[k];
+				gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+				gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+			}
+			const d = Math.min(devicePixelRatio || 1, 2, Math.sqrt(1.6e6 / (w * h)));
+			cv.width = Math.round(w * d); cv.height = Math.round(h * d);
+			const pr = prog(kind), [a, b] = PARAMS[kind](r);
+			gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(pr);
+			gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+			gl.uniform2f(gl.getUniformLocation(pr, 'R'), cv.width, cv.height);
+			gl.uniform3f(gl.getUniformLocation(pr, 'P'), ((p.h % 360) + 360) % 360 / 360, p.l / 100, Math.min(.85, p.s / 100 + .2));
+			gl.uniform4fv(gl.getUniformLocation(pr, 'A'), a); gl.uniform4fv(gl.getUniformLocation(pr, 'B'), b);
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+			g.drawImage(cv, 0, 0, w, h);
+		} catch (e) { console.warn('fractal', kind, e); SCENES.stars(g, w, h, p, r) } // (no WebGL: the painted night sky)
+	};
+})();
+for (const k of ['julia', 'mandel', 'ship', 'newton', 'kifs', 'apollo', 'warp']) SCENES[k] = FRACTAL(k);
+
 // Over every scene: darker toward the edges and the bottom (white text reads on it)
 function shade(g, w, h) {
 	const v = g.createRadialGradient(w / 2, h * .45, Math.min(w, h) * .3, w / 2, h * .5, Math.max(w, h) * .75);
