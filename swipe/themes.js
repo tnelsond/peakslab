@@ -202,25 +202,36 @@ SCENES.aurora = (g, w, h, p, r) => {
 	}
 	g.globalCompositeOperation = 'source-over';
 };
-// ---- Fractal scenes: a fragment shader drawn once a chapter (WebGL, one shared context; nothing per frame), in
-// the chapter's colors and dark enough for white text. Each chapter's own spot, zoom and turn, from its seed ----
+// ---- Fractal scenes: fragment shaders, moving slowly (WebGL: one canvas on the screen, every frame drawn by the
+// GPU alone), in the chapter's colors and dark enough for white text. Each chapter its own spot, zoom and turn, from
+// its seed; T (seconds) moves it: a Julia set changes shape, the Mandelbrot breathes, the ship's fire flickers, the
+// rose window turns, the noise flows ----
 const FRACTAL = (() => {
 	const HEAD = `precision highp float;
-uniform vec2 R; uniform vec3 P; uniform vec4 A, B;
+uniform vec2 R; uniform vec3 P; uniform vec4 A, B; uniform float T;
+#define JW .006 /* (how far a Julia set's c wanders toward 0: further, and it breaks up into dust) */
 vec3 hsl(float h, float s, float l) { vec3 k = mod(vec3(0., 8., 4.) + fract(h) * 12., 12.); return l - s * min(l, 1. - l) * clamp(min(k - 3., 9. - k), -1., 1.); }
 // t: along the chapter's hues (0..1), g: how bright (0 dark .. 1 its brightest, still under white text)
 vec3 tone(float t, float g) { return hsl(P.x + (t - .5) * .28, P.z, mix(.025, P.y + .24, clamp(g, 0., 1.))); }
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
-vec2 pos() { return rot(B.w) * (gl_FragCoord.xy - .5 * R) / R.y; }
+vec2 pos(float turn) { return rot(B.w + turn) * (gl_FragCoord.xy - .5 * R) / R.y; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-vec4 out4(vec3 c) { return vec4(c + (hash(gl_FragCoord.xy) - .5) / 160., 1.); }
+// (as shade() does the painted scenes: darker toward the edges and the bottom; and a little noise against banding)
+vec4 out4(vec3 c) {
+	vec2 f = gl_FragCoord.xy / R;
+	float e = .45 * clamp((length((f - vec2(.5, .55)) * R) - .3 * min(R.x, R.y)) / (.75 * max(R.x, R.y) - .3 * min(R.x, R.y)), 0., 1.);
+	float b = .5 * clamp((.4 - f.y) / .4, 0., 1.);
+	return vec4(c * (1. - e) * (1. - b) * .88 + (hash(gl_FragCoord.xy) - .5) / 160., 1.);
+}
 `;
-	// The escape-time ones: z -> z^2 + c (julia: c fixed; mandel/ship: c the point), smooth count, glow at the edge
-	const ESCAPE = step => `void main() {
-	vec2 p = pos() * A.z + A.xy, z = ${step === 'julia' ? 'p' : 'vec2(0.)'}, c = ${step === 'julia' ? 'B.xy' : 'p'};
+	// The escape-time ones: z -> z^2 + c (julia: c fixed, and wandering; mandel/ship: c the point), smooth count, glow at the edge
+	const ESCAPE = kind => `void main() {
+	float zoom = A.z * ${kind === 'mandel' ? 'exp(sin(T * .05) * .7)' : kind === 'ship' ? '(1. + .08 * sin(T * .07))' : '1.'};
+	vec2 p = pos(T * ${kind === 'mandel' ? '.02' : '.006'}) * zoom + A.xy, z = ${kind === 'julia' ? 'p' : 'vec2(0.)'};
+	vec2 c = ${kind === 'julia' ? 'B.xy * (1. - JW * (1. - cos(T * .11)))' : 'p'};
 	float n = 0., trap = 1e9;
 	for (int i = 0; i < 220; i++) {
-		${step === 'ship' ? 'z = abs(z);' : ''}
+		${kind === 'ship' ? 'z = abs(z);' : ''}
 		z = vec2(z.x * z.x - z.y * z.y, 2. * z.x * z.y) + c;
 		trap = min(trap, abs(length(z) - .7));
 		if (dot(z, z) > 256.) break;
@@ -228,13 +239,14 @@ vec4 out4(vec3 c) { return vec4(c + (hash(gl_FragCoord.xy) - .5) / 160., 1.); }
 	}
 	if (n > 219.) { gl_FragColor = out4(tone(.2 + trap, .18 * exp(-trap * 5.))); return; }
 	float sm = n - log2(log2(dot(z, z))) + 4., g = pow(clamp(sm / 70., 0., 1.), 1.6);
-	gl_FragColor = out4(tone(fract(log(sm + 1.) * .45 + B.z), g));
+	${kind === 'ship' ? 'g *= .8 + .25 * sin(T * 2.3 + sm * .7) * sin(T * 1.7 + gl_FragCoord.x * .01);' : ''}
+	gl_FragColor = out4(tone(fract(log(sm + 1.) * .45 + B.z - T * .01), g));
 }`;
 	const SRC = {
 		julia: ESCAPE('julia'), mandel: ESCAPE('mandel'), ship: ESCAPE('ship'),
 		// Newton's method on z^3 - 1: which root a point goes to (its hue), how long it takes (bright at the borders)
 		newton: `void main() {
-	vec2 z = pos() * A.z + A.xy; float n = 0.;
+	vec2 z = pos(T * .015) * A.z + A.xy; float n = 0.;
 	for (int i = 0; i < 40; i++) {
 		vec2 z2 = vec2(z.x * z.x - z.y * z.y, 2. * z.x * z.y), z3 = vec2(z2.x * z.x - z2.y * z.y, z2.x * z.y + z2.y * z.x) - vec2(1., 0.);
 		vec2 d = 3. * z2; z -= vec2(z3.x * d.x + z3.y * d.y, z3.y * d.x - z3.x * d.y) / dot(d, d);
@@ -242,40 +254,41 @@ vec4 out4(vec3 c) { return vec4(c + (hash(gl_FragCoord.xy) - .5) / 160., 1.); }
 		n += 1.;
 	}
 	float root = atan(z.y, z.x) / 6.2832 + .5;
-	gl_FragColor = out4(tone(root * .9 + B.z, pow(clamp(n / 22., 0., 1.), 1.3)));
+	gl_FragColor = out4(tone(root * .9 + B.z + T * .008, pow(clamp(n / 22., 0., 1.), 1.3)));
 }`,
 		// A rose window: n-fold mirror symmetry, then p -> |p| / p.p - c again and again (Kali's set), lit where the
-		// orbit passes near the axes and a circle
+		// orbit passes near the axes and a circle; it turns, and c wanders
 		kifs: `void main() {
-	vec2 p = pos() * A.z;
+	vec2 p = pos(T * .02) * A.z;
 	float n = A.x, a = atan(p.y, p.x), r = length(p);
 	a = abs(mod(a, 6.2832 / n) - 3.1416 / n); p = r * vec2(cos(a), sin(a));
+	vec2 c = B.xy + .02 * vec2(sin(T * .09), cos(T * .07));
 	float tl = 1e9, tc = 1e9;
 	for (int i = 0; i < 9; i++) {
-		p = abs(p) / max(dot(p, p), 1e-4) - B.xy;
+		p = abs(p) / max(dot(p, p), 1e-4) - c;
 		tl = min(tl, min(abs(p.x), abs(p.y))); tc = min(tc, abs(length(p) - B.z));
 	}
 	float g = .35 * exp(-tl * 45.) + .45 * exp(-tc * 7.);
-	gl_FragColor = out4(tone(fract(tc * 1.5 + A.y), g * smoothstep(0., .25, r)));
+	gl_FragColor = out4(tone(fract(tc * 1.5 + A.y + T * .01), g * smoothstep(0., .25, r)));
 }`,
-		// An Apollonian gasket (circles in circles: inversion)
+		// An Apollonian gasket (circles in circles: inversion), drifting
 		apollo: `void main() {
-	vec2 p = pos() * A.z + A.xy; float s = 1., orb = 1e9;
+	vec2 p = pos(T * .01) * A.z + A.xy + T * vec2(.011, .007); float s = 1., orb = 1e9, k0 = B.x + .04 * sin(T * .06);
 	for (int i = 0; i < 9; i++) {
 		p = -1. + 2. * fract(.5 * p + .5);
 		float r2 = dot(p, p); orb = min(orb, r2);
-		float k = B.x / r2; p *= k; s *= k;
+		float k = k0 / r2; p *= k; s *= k;
 	}
 	float d = .25 * abs(p.y) / s, g = .85 * exp(-d * 260. / A.z) + .25 * (1. - sqrt(orb));
 	gl_FragColor = out4(tone(fract(orb * 1.3 + B.z), g));
 }`,
-		// Fractal noise warped by itself (clouds, smoke, nebulae)
+		// Fractal noise warped by itself (clouds, smoke, nebulae), flowing
 		warp: `float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
 	return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1.)), f.x), f.y); }
 float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 6; i++) { v += a * noise(p); p = rot(.6) * p * 2.03 + 17.; a *= .5; } return v; }
 void main() {
-	vec2 p = pos() * A.z + A.xy;
-	vec2 q = vec2(fbm(p), fbm(p + 5.2)), w = vec2(fbm(p + 4. * q + vec2(1.7, 9.2)), fbm(p + 4. * q + vec2(8.3, 2.8)));
+	vec2 p = pos(0.) * A.z + A.xy, t = vec2(T * .025, -T * .018);
+	vec2 q = vec2(fbm(p + t), fbm(p + 5.2 - t)), w = vec2(fbm(p + 4. * q + vec2(1.7, 9.2) + t * 1.4), fbm(p + 4. * q + vec2(8.3, 2.8)));
 	float f = fbm(p + B.x * w);
 	gl_FragColor = out4(tone(fract(length(q) * .8 + B.z), pow(f, 2.2) * 1.5 + .25 * w.x * w.x));
 }`,
@@ -283,7 +296,7 @@ void main() {
 	// Each chapter's spot in it (from r(): its own random numbers)
 	const pick = (r, xs) => xs[Math.floor(r() * xs.length)];
 	const PARAMS = {
-		julia: r => { const c = pick(r, [[-.8, .156], [.285, .01], [-.7269, .1889], [-.4, .6], [-.835, -.2321], [.355, .355], [-.70176, -.3842], [-.162, 1.04]]);
+		julia: r => { const c = pick(r, [[-.8, .156], [.285, .01], [-.75, .11], [-.4, .6], [-.54, .54], [.355, .355], [.37, .1], [-.79, .15]]);
 			return [[(r() - .5) * .2, (r() - .5) * .2, 1.4 + r() * .8, 0], [c[0] + (r() - .5) * .01, c[1] + (r() - .5) * .01, r(), r() * 6.3]] },
 		mandel: r => { const c = pick(r, [[-.745, .113], [-.7453, .1127], [.2549, .0005], [-1.2507, .0201], [-.1592, 1.0317], [-.7615, -.0848], [.3245, .0449], [-1.7685, .0017]]);
 			return [[c[0], c[1], .012 + r() * .05, 0], [0, 0, r(), r() * 6.3]] },
@@ -294,7 +307,7 @@ void main() {
 		apollo: r => [[r() * 2, r() * 2, 1.3 + r() * 1.2, 0], [1.05 + r() * .25, 0, r(), r() * 6.3]],
 		warp: r => [[r() * 9, r() * 9, 2 + r() * 2.5, 0], [2.5 + r() * 2.5, 0, r(), r() * 6.3]],
 	};
-	let cv = null, gl = null;
+	let cv = null, gl = null, cur = null, U = null;
 	const progs = {};
 	function prog(kind) {
 		if (progs[kind]) return progs[kind];
@@ -306,30 +319,43 @@ void main() {
 		if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
 		return progs[kind] = pr;
 	}
-	// Scene kind for (g, w, h, pal, r): drawn at up to ~1.6 megapixels, then onto g (scaled up if it was less)
-	return kind => (g, w, h, p, r) => {
-		try {
-			if (!gl || gl.isContextLost()) {
-				cv = document.createElement('canvas'); gl = cv.getContext('webgl', {antialias: false, depth: false, preserveDrawingBuffer: true});
-				if (!gl) throw new Error('no WebGL');
-				for (const k in progs) delete progs[k];
-				gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-				gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-			}
-			const d = Math.min(devicePixelRatio || 1, 2, Math.sqrt(1.6e6 / (w * h)));
-			cv.width = Math.round(w * d); cv.height = Math.round(h * d);
-			const pr = prog(kind), [a, b] = PARAMS[kind](r);
-			gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(pr);
-			gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-			gl.uniform2f(gl.getUniformLocation(pr, 'R'), cv.width, cv.height);
-			gl.uniform3f(gl.getUniformLocation(pr, 'P'), ((p.h % 360) + 360) % 360 / 360, p.l / 100, Math.min(.85, p.s / 100 + .2));
-			gl.uniform4fv(gl.getUniformLocation(pr, 'A'), a); gl.uniform4fv(gl.getUniformLocation(pr, 'B'), b);
+	function context() {
+		if (gl && !gl.isContextLost()) return true;
+		cv = document.createElement('canvas'); cv.className = 'scene live';
+		gl = cv.getContext('webgl', {antialias: false, depth: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'low-power'});
+		if (!gl) return false;
+		for (const k in progs) delete progs[k];
+		gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+		return true;
+	}
+	return {
+		has: kind => kind in SRC,
+		get canvas() { return cv },
+		// The chapter's shader made ready (false: no WebGL)
+		use(t) {
+			try {
+				if (!context()) return false;
+				const pr = prog(t.scene), r = seeded(t.seed + 'scene'), [a, b] = PARAMS[t.scene](r), p = t.pal;
+				gl.useProgram(pr); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+				U = n => gl.getUniformLocation(pr, n);
+				gl.uniform3f(U('P'), ((p.h % 360) + 360) % 360 / 360, p.l / 100, Math.min(.85, p.s / 100 + .2));
+				gl.uniform4fv(U('A'), a); gl.uniform4fv(U('B'), b);
+				cur = {t0: r() * 300}; // (where in its motion it starts: its own)
+				return true;
+			} catch (e) { console.warn('fractal', t.scene, e); return false }
+		},
+		// A frame at time ms, w x h pixels (CSS) at scale d
+		draw(ms, w, h, d) {
+			if (!cur || gl.isContextLost()) return;
+			const W = Math.max(1, Math.round(w * d)), H = Math.max(1, Math.round(h * d));
+			if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H }
+			gl.viewport(0, 0, W, H);
+			gl.uniform2f(U('R'), W, H); gl.uniform1f(U('T'), cur.t0 + ms / 1000);
 			gl.drawArrays(gl.TRIANGLES, 0, 3);
-			g.drawImage(cv, 0, 0, w, h);
-		} catch (e) { console.warn('fractal', kind, e); SCENES.stars(g, w, h, p, r) } // (no WebGL: the painted night sky)
+		},
 	};
 })();
-for (const k of ['julia', 'mandel', 'ship', 'newton', 'kifs', 'apollo', 'warp']) SCENES[k] = FRACTAL(k);
 
 // Over every scene: darker toward the edges and the bottom (white text reads on it)
 function shade(g, w, h) {
@@ -358,7 +384,18 @@ const backdrop = (() => {
 	const wrap = document.getElementById('bg'), fx = document.getElementById('fx');
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	let theme = null, parts = [], kind = null, kindName = '', raf = 0, W = 0, H = 0;
+	// A fractal chapter: the shader's canvas on the screen, a frame at most every 33 ms, at a scale that keeps up
+	// (budget: pixels a frame, less while frames come slow; still, with reduced motion: one frame, sharp)
+	let live = false, lastGL = -1e9, budget = 3.2e5, slow = 0, lastT = 0;
 	const dpr = () => Math.min(devicePixelRatio || 1, 2);
+	const scale = () => still.matches ? Math.min(dpr(), Math.sqrt(1.6e6 / (W * H))) : Math.min(dpr(), Math.sqrt(budget / (W * H)));
+	const fadeIn = c => requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('on')));
+	const clear = () => setTimeout(() => [...wrap.querySelectorAll('canvas.scene:not(.live)')].filter(x => x !== wrap.lastElementChild).forEach(x => x.remove()), 900);
+	const colors = t => {
+		document.documentElement.style.setProperty('--theme', t.pal.accent);
+		document.documentElement.style.setProperty('--theme-glow', t.pal.glow);
+		document.querySelector('meta[name=theme-color]')?.setAttribute('content', hsl(t.hue + 18, 40, 8));
+	};
 	// The scene on a new canvas, faded in over the old one
 	function paint(t) {
 		const c = document.createElement('canvas'), d = dpr();
@@ -370,11 +407,29 @@ const backdrop = (() => {
 		shade(g, W, H);
 		c.className = 'scene';
 		wrap.append(c);
-		requestAnimationFrame(() => c.classList.add('on'));
-		setTimeout(() => [...wrap.querySelectorAll('canvas.scene')].slice(0, -1).forEach(x => x.remove()), 900);
-		document.documentElement.style.setProperty('--theme', t.pal.accent);
-		document.documentElement.style.setProperty('--theme-glow', t.pal.glow);
-		document.querySelector('meta[name=theme-color]')?.setAttribute('content', hsl(t.hue + 18, 40, 8));
+		fadeIn(c);
+		clear();
+		if (live) { live = false; setTimeout(() => { if (!live) FRACTAL.canvas?.classList.remove('on') }, 900) }
+	}
+	// A fractal chapter: its shader on the live canvas, faded in over what was there (a fractal before it: a still of
+	// its last frame under it, so it fades from that)
+	function shader(t) {
+		W = innerWidth; H = innerHeight;
+		const lc = FRACTAL.canvas;
+		if (live && lc?.width) {
+			const c = document.createElement('canvas'); c.width = lc.width; c.height = lc.height;
+			c.getContext('2d').drawImage(lc, 0, 0); c.className = 'scene on';
+			wrap.append(c);
+		}
+		if (!FRACTAL.use(t)) return false;
+		const cv = FRACTAL.canvas;
+		cv.style.transition = 'none'; cv.classList.remove('on'); wrap.append(cv); cv.offsetWidth; cv.style.transition = ''; // (hidden at once, then faded in)
+		FRACTAL.draw(performance.now(), W, H, scale());
+		lastGL = performance.now();
+		live = true;
+		fadeIn(cv);
+		clear();
+		return true;
 	}
 	function sprinkle(t) {
 		const k = PARTS[t.particles] || PARTS.dust, r = seeded(t.seed + 'fx');
@@ -392,18 +447,26 @@ const backdrop = (() => {
 		if (!kind || !theme) return;
 		for (const q of parts) { kind.step?.(q, W, H, time); kind.draw(g, q, time, theme.pal, H) }
 		g.globalAlpha = 1;
+		if (live && !still.matches && time - lastGL >= 33) {
+			// (frames coming more than 50 ms apart, several in a row: fewer pixels; quick again: back up, slowly)
+			const gap = time - lastT;
+			if (lastT && gap < 1000) { slow = gap > 50 ? slow + 1 : Math.max(0, slow - 1); if (slow > 8) { budget = Math.max(6e4, budget * .7); slow = 0 } else if (gap < 36 && budget < 3.2e5) budget *= 1.01 }
+			FRACTAL.draw(time, W, H, scale()); lastGL = time;
+		}
+		lastT = time;
 		if (!still.matches && !document.hidden) raf = requestAnimationFrame(frame);
 	}
-	const run = () => { if (!raf) raf = requestAnimationFrame(frame) };
+	const run = () => { lastT = 0; if (!raf) raf = requestAnimationFrame(frame) };
 	document.addEventListener('visibilitychange', run);
 	let resized;
-	addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (theme) { paint(theme); sprinkle(theme); run() } }, 250) });
+	addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (theme) { if (live) { W = innerWidth; H = innerHeight; FRACTAL.draw(performance.now(), W, H, scale()) } else paint(theme); sprinkle(theme); run() } }, 250) });
 	return {
 		set(t) {
 			if (theme?.key === t.key) return;
 			const book = theme?.b !== t.b;
 			theme = t;
-			paint(t);
+			if (!(FRACTAL.has(t.scene) && shader(t))) paint(t);
+			colors(t);
 			if (book || t.particles !== kindName) sprinkle(t);
 			run();
 		},
