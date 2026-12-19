@@ -57,14 +57,14 @@ button { font: inherit; color: inherit; cursor: pointer }
 /* A passage: the whole screen */
 #deck { position: fixed; inset: 0; z-index: 2 }
 .card { position: absolute; inset: 0; will-change: transform, opacity; user-select: none }
-.card-body { position: absolute; top: var(--top); bottom: var(--bottom); left: 20px; right: 70px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-start; font-size: var(--size); line-height: 1.6; text-shadow: 0 1px 3px #000c, 0 0 18px #0006 }
+.card-body { position: absolute; top: var(--top); bottom: var(--bottom); left: 20px; right: 70px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-start; font-size: var(--size); line-height: 1.6; text-shadow: 0 1px 2px #000, 0 0 4px #000c, 0 2px 10px #000b, 0 0 24px #0008; -webkit-font-smoothing: antialiased }
 .card-body.scroll { overflow-y: auto; justify-content: flex-start }
 .verse { margin: 0 0 14px }
 .verse .vn { font: 700 11px/1 system-ui, sans-serif; color: var(--theme-glow); vertical-align: super; margin-right: 5px; opacity: .9 }
 .tr { display: block }
 .tr + .tr { margin-top: 4px }
 .tr .tl { font: 700 9px/1 system-ui, sans-serif; letter-spacing: .08em; color: #fffc; background: #fff2; border-radius: 4px; padding: 2px 4px; margin-right: 6px; vertical-align: 3px; text-shadow: none }
-.tr.t1, .tr.t2 { color: #ffffffd0; font-size: .94em }
+.tr.t1, .tr.t2 { color: #fffffff0; font-size: .94em }
 .tr i { color: #fffa }
 .cols .verse { display: grid; grid-template-columns: repeat(var(--n), 1fr); gap: 16px }
 .cols .tr + .tr { margin: 0 }
@@ -80,7 +80,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 .prog { display: flex; gap: 10px; margin: 2px 0 10px }
 .seen { display: flex; align-items: center; gap: 10px; margin-top: 8px; font: 700 13px/1 system-ui, sans-serif; color: #8ef0b4 }
 .seen .fresh { border: 0; background: #fff; color: #111; border-radius: 999px; padding: 7px 14px; font: 800 13px/1 system-ui, sans-serif; text-shadow: none; box-shadow: 0 2px 10px #0006 }
-.card.was-read .card-body { opacity: .72 }
+.card.was-read .card-body { color: #e9e9ee } /* (read: a softer white, its shadow as deep: still easy to read) */
 .pb { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 5px; font: 600 10.5px/1 system-ui, sans-serif }
 .pb em { font: 600 11px/1.3 var(--font); font-style: normal; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px }
 .pb i { height: 4px; border-radius: 2px; background: #fff3; overflow: hidden; min-width: 20px }
