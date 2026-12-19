@@ -8,25 +8,25 @@
 
 // book: [hue, scene, particles] or [hue, [[up to chapter, scene, particles], ...]]; a scene list ['a', 'b']: by chapter
 const THEMES = {
-	gen: [228, [[2, ['stars', 'galaxy'], 'stars'], [11, 'garden', 'petals'], [50, 'dunes', 'dust']]],
+	gen: [228, [[2, ['stars', 'galaxy'], 'stars'], [11, ['garden', 'tree'], 'petals'], [50, 'dunes', 'dust']]],
 	exo: [24, [[13, 'dunes', 'dust'], [15, 'waves', 'foam'], [40, 'mountains', 'embers']]],
 	lev: [40, 'temple', 'light'], num: [32, 'dunes', 'dust'], deu: [16, 'mountains', 'dust'],
-	jos: [14, 'city', 'dust'], jdg: [4, 'hills', 'embers'], rut: [44, 'fields', 'grain'],
+	jos: [14, 'city', 'dust'], jdg: [4, ['hills', 'tree'], 'embers'], rut: [44, 'fields', 'grain'],
 	'1sa': [140, 'hills', 'dust'], '2sa': [262, 'city', 'light'], '1ki': [48, 'temple', 'light'], '2ki': [0, 'city', 'embers'],
 	'1ch': [200, 'temple', 'light'], '2ch': [52, 'temple', 'embers'], ezr: [180, 'city', 'dust'], neh: [26, 'city', 'dust'], est: [300, 'city', 'sparkle'],
-	job: [210, ['storm', 'storm', 'clouds', 'galaxy'], 'rain'], psa: [190, [[150, ['rays', 'stars', 'hills', 'waves', 'clouds', 'aurora', 'galaxy', 'trees', 'fire'], 'light']]], pro: [42, ['scroll', 'trees'], 'light'],
-	ecc: [220, ['clouds', 'smoke'], 'dust'], sol: [332, 'garden', 'petals'],
-	isa: [250, ['rays', 'city', 'stars', 'mountains', 'galaxy', 'trees'], 'light'], jer: [10, ['city', 'smoke'], 'ash'], lam: [0, ['city', 'smoke'], 'ash'], eze: [170, ['aurora', 'storm', 'fire'], 'sparkle'], dan: [280, ['stars', 'aurora', 'city', 'galaxy', 'fire'], 'stars'],
-	hos: [340, 'hills', 'petals'], joe: [70, 'fields', 'dust'], amo: [35, 'hills', 'dust'], oba: [15, 'mountains', 'dust'], jon: [195, [[2, 'waves', 'foam'], [4, 'city', 'dust']]],
+	job: [210, ['storm', 'storm', 'clouds', 'galaxy'], 'rain'], psa: [190, [[150, ['rays', 'stars', 'hills', 'waves', 'clouds', 'aurora', 'galaxy', 'tree', 'fire'], 'light']]], pro: [42, ['scroll', 'tree'], 'light'],
+	ecc: [220, ['clouds', 'smoke'], 'dust'], sol: [332, ['garden', 'tree'], 'petals'],
+	isa: [250, ['rays', 'city', 'stars', 'mountains', 'galaxy', 'tree'], 'light'], jer: [10, ['city', 'smoke'], 'ash'], lam: [0, ['city', 'smoke'], 'ash'], eze: [170, ['aurora', 'storm', 'fire'], 'sparkle'], dan: [280, ['stars', 'aurora', 'city', 'galaxy', 'fire'], 'stars'],
+	hos: [340, ['hills', 'tree'], 'petals'], joe: [70, 'fields', 'dust'], amo: [35, 'hills', 'dust'], oba: [15, 'mountains', 'dust'], jon: [195, [[2, 'waves', 'foam'], [4, 'city', 'dust']]],
 	mic: [120, 'hills', 'light'], nah: [355, 'fire', 'embers'], hab: [45, 'mountains', 'dust'], zep: [5, 'fire', 'ash'], hag: [55, 'temple', 'dust'],
 	zec: [160, 'aurora', 'sparkle'], mal: [30, 'rays', 'embers'],
 	mat: [215, ['hills', 'city', 'rays'], 'light'], mar: [185, ['waves', 'hills'], 'foam'], luk: [35, ['hills', 'rays', 'city'], 'light'], joh: [48, ['rays', 'stars', 'waves', 'galaxy'], 'light'],
 	act: [195, [[26, ['city', 'hills', 'rays'], 'dust'], [28, 'waves', 'rain']]],
-	rom: [232, ['scroll', 'rays', 'trees'], 'light'], '1co': [280, ['scroll', 'galaxy'], 'sparkle'], '2co': [300, ['scroll', 'clouds'], 'light'], gal: [10, ['scroll', 'fire'], 'embers'], eph: [252, ['scroll', 'stars', 'galaxy'], 'stars'],
-	phi: [40, ['scroll', 'rays'], 'light'], col: [160, ['scroll', 'galaxy'], 'light'], '1th': [200, ['clouds', 'rays'], 'light'], '2th': [222, ['clouds', 'smoke'], 'ash'], '1ti': [120, ['scroll', 'trees'], 'dust'],
-	'2ti': [30, ['scroll', 'clouds'], 'dust'], tit: [180, 'waves', 'foam'], phm: [25, ['scroll', 'trees'], 'light'],
+	rom: [232, ['scroll', 'rays', 'tree'], 'light'], '1co': [280, ['scroll', 'galaxy'], 'sparkle'], '2co': [300, ['scroll', 'clouds'], 'light'], gal: [10, ['scroll', 'fire'], 'embers'], eph: [252, ['scroll', 'stars', 'galaxy'], 'stars'],
+	phi: [40, ['scroll', 'rays'], 'light'], col: [160, ['scroll', 'galaxy'], 'light'], '1th': [200, ['clouds', 'rays'], 'light'], '2th': [222, ['clouds', 'smoke'], 'ash'], '1ti': [120, ['scroll', 'tree'], 'dust'],
+	'2ti': [30, ['scroll', 'clouds'], 'dust'], tit: [180, 'waves', 'foam'], phm: [25, ['scroll', 'tree'], 'light'],
 	heb: [45, ['temple', 'rays', 'galaxy'], 'light'], jam: [100, 'fields', 'grain'], '1pe': [200, 'fire', 'embers'], '2pe': [262, ['stars', 'galaxy', 'fire'], 'stars'],
-	'1jo': [210, ['rays', 'galaxy'], 'light'], '2jo': [190, ['scroll', 'trees'], 'light'], '3jo': [170, ['scroll', 'clouds'], 'light'], jud: [10, 'storm', 'rain'],
+	'1jo': [210, ['rays', 'galaxy'], 'light'], '2jo': [190, ['scroll', 'tree'], 'light'], '3jo': [170, ['scroll', 'clouds'], 'light'], jud: [10, 'storm', 'rain'],
 	rev: [275, ['aurora', 'stars', 'fire', 'rays', 'city', 'galaxy', 'storm', 'waves'], 'sparkle'],
 };
 
@@ -116,6 +116,61 @@ SCENES.garden = (g, w, h, p, r) => {
 	SCENES.hills(g, w, h, p, r);
 	for (let i = 0; i < 60; i++) { g.fillStyle = hsl(p.h + 150 + r() * 80, 60, 55, .5); g.beginPath(); g.arc(r() * w, h * (.68 + r() * .32), 1.5 + r() * 3, 0, 7); g.fill() }
 };
+// One tree, near and in some detail: a trunk that forks again and again (a little differently each time), leaves
+// in clusters at its twigs, lit on the side toward the sun or moon; on a rise of grass. An oak, an olive, a cedar,
+// a tree in blossom or bare, from r()
+SCENES.tree = (g, w, h, p, r) => {
+	const m = base(g, w, h, p, r);
+	const kind = ['oak', 'olive', 'cedar', 'blossom', 'bare', 'oak'][Math.floor(r() * 6)];
+	ridge(g, w, h, h * .78, h * .02, 0, hsl(p.h - 40, 25, p.l * .7 + 3), r, true); // the hills behind
+	const gy = h * (.84 + r() * .04), x0 = w * (.3 + r() * .4), size = Math.min(h * .52, w * .8) * (.85 + r() * .25);
+	const lean = (r() - .5) * .25, bark = hsl(p.h - 40, 20, p.l * .35 + 2), lit = m.x > x0 ? 1 : -1;
+	const leafHue = kind === 'olive' ? 95 : kind === 'cedar' ? 140 : kind === 'blossom' ? p.h + 160 : 110 + (p.h - 110) * .3;
+	const spread = kind === 'cedar' ? .95 : kind === 'olive' ? .7 : .55, decay = kind === 'cedar' ? .7 : .74, depthMax = kind === 'olive' ? 8 : 9;
+	const tips = [];
+	// The trunk and the branches: each a tapering, slightly bent stroke, then two (sometimes three) branches
+	(function branch(x, y, len, ang, wid, d) {
+		const bend = (r() - .5) * .35, x1 = x + Math.sin(ang) * len, y1 = y - Math.cos(ang) * len * (kind === 'cedar' && d > 1 ? .35 : 1);
+		g.strokeStyle = bark; g.lineCap = 'round'; g.lineWidth = wid;
+		g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.sin(ang + bend) * len * .5, y - Math.cos(ang + bend) * len * .5, x1, y1); g.stroke();
+		if (wid > 3) { g.strokeStyle = hsl(p.h - 30, 20, p.l * .55 + 4, .5); g.lineWidth = wid * .25; g.beginPath(); g.moveTo(x + lit * wid * .3, y); g.lineTo(x1 + lit * wid * .2, y1); g.stroke() } // its lit side
+		if (d >= depthMax || len < 3) { tips.push([x1, y1, d]); return }
+		if (d >= depthMax - 4) tips.push([x1, y1, d]);
+		const n = d < 3 && r() < .4 ? 3 : 2; // (three-way only near the trunk: twigs enough)
+		for (let i = 0; i < n; i++) {
+			const a = ang + (n === 2 ? (i ? 1 : -1) : i - 1) * spread * (.6 + r() * .6) + (r() - .5) * .3;
+			branch(x1, y1, len * (decay + (r() - .5) * .15), kind === 'cedar' ? Math.max(-1.45, Math.min(1.45, a * 1.3)) : Math.max(-1.15, Math.min(1.15, a)), wid * .68, d + 1);
+		}
+	})(x0, gy, size * .32, lean, size * .085, 0);
+	// Roots flaring into the ground
+	g.fillStyle = bark;
+	for (const s of [-1, 1]) { g.beginPath(); g.moveTo(x0 - s * size * .04, gy - size * .06); g.quadraticCurveTo(x0 + s * size * .03, gy - size * .01, x0 + s * size * .13, gy + 2); g.lineTo(x0, gy + 2); g.fill() }
+	// The leaves: a clump at the end of each branch (a few round blobs), darker inside the crown, a lighter one
+	// toward the light; in five shades, dark first
+	if (kind !== 'bare') {
+		const shades = [[], [], [], [], []], rad = size * (kind === 'cedar' ? .11 : kind === 'olive' ? .09 : .11);
+		const blob = (pa, ...e) => pa.push(e);
+		for (const [x, y, d] of tips) {
+			if (d !== depthMax - 2 || r() < .12) continue;
+			const toLight = Math.max(0, Math.min(1, (x - x0) * lit / size + .5)), flat = kind === 'cedar' ? .45 : .85;
+			for (let i = 0; i < 3; i++) {
+				const L = Math.min(3, Math.floor(toLight * 2.2 + r() * 1.6)), rr = rad * (.55 + r() * .5);
+				blob(shades[L], x + (r() - .5) * rad, y + (r() - .5) * rad * flat, rr, rr * flat);
+			}
+			if (toLight > .4 && r() < .6) blob(shades[4], x + lit * rad * .35, y - rad * .3 * flat, rad * .4, rad * .4 * flat);
+		}
+		shades.forEach((pa, i) => {
+			g.fillStyle = hsl(leafHue + (i - 2) * 6, kind === 'olive' ? 18 : kind === 'blossom' ? 50 : 34, Math.min(44, p.l * .5 + 3 + i * 4 + (kind === 'blossom' ? 10 : 0)));
+			for (const [x, y, rx, ry] of pa) { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 6.2832); g.fill() }
+		});
+	}
+	// The ground: a rise of grass, blades along its edge
+	g.fillStyle = hsl(p.h - 50, 25, p.l * .4 + 2);
+	g.beginPath(); g.moveTo(0, h); g.lineTo(0, gy + h * .03);
+	g.quadraticCurveTo(x0, gy - h * .025, w, gy + h * .04); g.lineTo(w, h); g.fill();
+	g.strokeStyle = g.fillStyle; g.lineWidth = 1;
+	for (let i = 0; i < w / 2.5; i++) { const x = r() * w, t = x / w, y = (1 - t) * (1 - t) * (gy + h * .03) + 2 * t * (1 - t) * (gy - h * .025) + t * t * (gy + h * .04) + 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (r() - .5) * 5, y - 3 - r() * 7); g.stroke() }
+};
 SCENES.waves = (g, w, h, p, r) => {
 	const m = base(g, w, h, p, r), hor = h * (.5 + r() * .12);
 	for (let i = 0; i < 9; i++) {
@@ -204,7 +259,7 @@ SCENES.aurora = (g, w, h, p, r) => {
 	g.globalCompositeOperation = 'source-over';
 };
 // ---- Living scenes: fragment shaders, moving slowly (WebGL: one canvas on the screen, every frame drawn by the GPU
-// alone): the sea, fire, smoke, clouds, a storm, aurora, light through clouds, trees, dunes, mountains, the stars, a
+// alone): the sea, fire, smoke, clouds, a storm, aurora, light through clouds, dunes, mountains, the stars, a
 // galaxy. Named as the painted scenes they stand for (SCENES, when there's no WebGL); in the chapter's colors, dark
 // enough for white text; each chapter laid out by its own random numbers (A, B), and T (seconds) moves it ----
 const LIVE = (() => {
@@ -271,7 +326,7 @@ vec4 out4(vec3 c) {
 	gl_FragColor = out4(c); }`,
 		// Fire: flames rising from the bottom, flickering
 		fire: MAIN + `vec2 p = vec2(q.x * 3.5, uv.y * 1.6);
-	float n = fbm(p * vec2(1.4, .9) + vec2(0., -T * 1.1)) + .5 * fbm(p * vec2(3., 2.) + vec2(T * .2, -T * 2.));
+	float n = fbm(p * vec2(1.4, .9) + vec2(0., -T * .28)) + .5 * fbm(p * vec2(3., 2.) + vec2(T * .05, -T * .5));
 	float f = clamp((A.x - uv.y) * 1.8 + (n - .75) * 1.6, 0., 1.) * (.75 + .25 * sin(q.x * 9. + n * 4.));
 	f = min(1., f * (1.25 + .5 * (1. - uv.y)));
 	vec3 c = col(0., .4, .025) + mix(vec3(.25, .02, 0.), mix(vec3(.85, .28, .04), vec3(.7, .4, .07), smoothstep(.6, 1., f)), smoothstep(.15, .7, f)) * smoothstep(.0, .3, f);
@@ -316,20 +371,6 @@ vec4 out4(vec3 c) {
 	c += col(.1, .6, .55) * r * exp(-dist * 1.1) * 1.1 + col(.1, .7, .6) * exp(-dist * 4.) * .5;
 	c = mix(c, col(.02, .3, .1 + P.y * .5), smoothstep(.55, .8, fbm(vec2(q.x * 2. + T * .01, q.y * 4.) + 2.)) * smoothstep(.45, .9, uv.y) * .7);
 	gl_FragColor = out4(c); }`,
-		// Trees on hills, swaying, three rows fading into the haze; the sky behind them
-		trees: MAIN + `vec3 c = sky(uv, .35, vec2(A.x, .7 + A.y * .15));
-	for (int k = 2; k >= 0; k--) {
-		float fk = float(k), x = uv.x * asp * (2. + fk * 1.6) + fk * 13. + B.x;
-		float ground = .3 + fk * .1 + .05 * sin(x * .7 + fk) + .03 * fbm(vec2(x * .4, fk));
-		float tx = x * 3.5 + .02 * sin(T * (.5 + fk * .2) + x) * (1. + uv.y - ground) * 4., cell = floor(tx), h = hash(vec2(cell, fk)), f = fract(tx) - .5;
-		float hgt = (.07 + .09 * h) / (1. + fk * .4), y = (uv.y - ground) / hgt;
-		float w = h > .55 ? .48 * sqrt(max(0., 1. - pow(y * 1.9 - 1.1, 2.))) : .42 * clamp(1. - y, 0., 1.);
-		w *= .85 + .3 * fbm(vec2(tx * 4., uv.y * 40. + T * .2));
-		float tree = step(.18, h) * step(abs(f), w) * step(.12, y) + step(abs(f), .05) * step(y, .3) * step(.18, h);
-		vec3 tc = mix(col(.25, .35, .025), col(.15, .25, .1 + P.y * .5), fk * .45);
-		c = mix(c, tc, max(step(uv.y, ground), tree * step(0., y)));
-	}
-	gl_FragColor = out4(c); }`,
 		// Desert dunes under a hot sky, the air shimmering, sand blowing over their crests
 		dunes: MAIN + `vec2 s = vec2(A.x, .68 + A.y * .15), u = uv;
 	u.x += .0025 * sin(uv.y * 90. + T * 3.) * smoothstep(.65, .45, uv.y);
@@ -358,7 +399,6 @@ vec4 out4(vec3 c) {
 	}
 	gl_FragColor = out4(c); }`,
 	};
-	SRC.garden = SRC.hills = SRC.fields = SRC.trees;
 	// Each chapter's layout (from r(): its own random numbers)
 	const PARAMS = {
 		stars: r => [[r() * 9, r() * 9, 0, 0], [0, 0, 0, 0]],
@@ -370,11 +410,9 @@ vec4 out4(vec3 c) {
 		storm: r => [[r() * 99, 0, 0, 0], [0, 0, 0, 0]],
 		aurora: r => [[r(), .45 + r() * .2, 0, 0], [0, 0, 0, 0]],
 		rays: r => [[.25 + r() * .5, 0, 0, 0], [0, 0, 0, 0]],
-		trees: r => [[.2 + r() * .6, r(), 0, 0], [r() * 50, r(), 0, 0]],
 		dunes: r => [[.2 + r() * .6, r(), 0, 0], [r() * 50, 0, 0, 0]],
 		mountains: r => [[.2 + r() * .6, r(), 0, 0], [r() * 50, 0, 0, 0]],
 	};
-	PARAMS.garden = PARAMS.hills = PARAMS.fields = PARAMS.trees;
 	let cv = null, gl = null, cur = null, U = null;
 	const progs = {};
 	function prog(kind) {
@@ -471,7 +509,7 @@ const backdrop = (() => {
 		c.width = W * d; c.height = H * d;
 		const g = c.getContext('2d');
 		g.scale(d, d);
-		(SCENES[t.scene] || SCENES[{galaxy: 'stars', smoke: 'clouds', trees: 'garden'}[t.scene]] || SCENES.stars)(g, W, H, t.pal, seeded(t.seed + 'scene'));
+		(SCENES[t.scene] || SCENES[{galaxy: 'stars', smoke: 'clouds'}[t.scene]] || SCENES.stars)(g, W, H, t.pal, seeded(t.seed + 'scene'));
 		shade(g, W, H);
 		c.className = 'scene';
 		wrap.append(c);
