@@ -2,31 +2,32 @@
 // Each book's look: its colors, a scene drawn behind the text and mild particles over it. Every chapter is a
 // variation: its colors turned a little, another time of day, the scene laid out again (from the chapter's
 // number, so the same chapter always looks the same). Some books change scene with the story (Genesis:
-// the stars, the garden, the desert); some scenes are fractals, a shader drawn once (FRACTAL). Drawn on two canvases: #scene (once a chapter, faded in) and #fx (the
+// the stars, the garden, the desert). Most scenes move: a shader on a WebGL canvas (LIVE); the others (and every
+// one without WebGL) are painted once a chapter on a canvas (#scene, faded in); the particles on #fx (the
 // particles, each frame; none with reduced motion).
 
 // book: [hue, scene, particles] or [hue, [[up to chapter, scene, particles], ...]]; a scene list ['a', 'b']: by chapter
 const THEMES = {
-	gen: [228, [[2, ['stars', 'mandel', 'julia'], 'stars'], [11, 'garden', 'petals'], [50, 'dunes', 'dust']]],
+	gen: [228, [[2, ['stars', 'galaxy'], 'stars'], [11, 'garden', 'petals'], [50, 'dunes', 'dust']]],
 	exo: [24, [[13, 'dunes', 'dust'], [15, 'waves', 'foam'], [40, 'mountains', 'embers']]],
-	lev: [40, ['temple', 'kifs'], 'light'], num: [32, 'dunes', 'dust'], deu: [16, 'mountains', 'dust'],
+	lev: [40, 'temple', 'light'], num: [32, 'dunes', 'dust'], deu: [16, 'mountains', 'dust'],
 	jos: [14, 'city', 'dust'], jdg: [4, 'hills', 'embers'], rut: [44, 'fields', 'grain'],
-	'1sa': [140, 'hills', 'dust'], '2sa': [262, 'city', 'light'], '1ki': [48, ['temple', 'kifs'], 'light'], '2ki': [0, 'city', 'embers'],
-	'1ch': [200, ['temple', 'kifs'], 'light'], '2ch': [52, 'temple', 'embers'], ezr: [180, 'city', 'dust'], neh: [26, 'city', 'dust'], est: [300, 'city', 'sparkle'],
-	job: [210, ['storm', 'storm', 'warp'], 'rain'], psa: [190, [[150, ['rays', 'stars', 'hills', 'waves', 'clouds', 'aurora', 'julia', 'warp', 'apollo', 'kifs'], 'light']]], pro: [42, ['scroll', 'newton'], 'light'],
-	ecc: [220, ['clouds', 'warp'], 'dust'], sol: [332, 'garden', 'petals'],
-	isa: [250, ['rays', 'city', 'stars', 'mountains', 'julia', 'mandel'], 'light'], jer: [10, ['city', 'ship'], 'ash'], lam: [0, ['city', 'ship'], 'ash'], eze: [170, ['aurora', 'kifs', 'apollo'], 'sparkle'], dan: [280, ['stars', 'aurora', 'city', 'mandel', 'julia'], 'stars'],
+	'1sa': [140, 'hills', 'dust'], '2sa': [262, 'city', 'light'], '1ki': [48, 'temple', 'light'], '2ki': [0, 'city', 'embers'],
+	'1ch': [200, 'temple', 'light'], '2ch': [52, 'temple', 'embers'], ezr: [180, 'city', 'dust'], neh: [26, 'city', 'dust'], est: [300, 'city', 'sparkle'],
+	job: [210, ['storm', 'storm', 'clouds', 'galaxy'], 'rain'], psa: [190, [[150, ['rays', 'stars', 'hills', 'waves', 'clouds', 'aurora', 'galaxy', 'trees', 'fire'], 'light']]], pro: [42, ['scroll', 'trees'], 'light'],
+	ecc: [220, ['clouds', 'smoke'], 'dust'], sol: [332, 'garden', 'petals'],
+	isa: [250, ['rays', 'city', 'stars', 'mountains', 'galaxy', 'trees'], 'light'], jer: [10, ['city', 'smoke'], 'ash'], lam: [0, ['city', 'smoke'], 'ash'], eze: [170, ['aurora', 'storm', 'fire'], 'sparkle'], dan: [280, ['stars', 'aurora', 'city', 'galaxy', 'fire'], 'stars'],
 	hos: [340, 'hills', 'petals'], joe: [70, 'fields', 'dust'], amo: [35, 'hills', 'dust'], oba: [15, 'mountains', 'dust'], jon: [195, [[2, 'waves', 'foam'], [4, 'city', 'dust']]],
 	mic: [120, 'hills', 'light'], nah: [355, 'fire', 'embers'], hab: [45, 'mountains', 'dust'], zep: [5, 'fire', 'ash'], hag: [55, 'temple', 'dust'],
-	zec: [160, ['aurora', 'kifs'], 'sparkle'], mal: [30, 'rays', 'embers'],
-	mat: [215, ['hills', 'city', 'rays'], 'light'], mar: [185, ['waves', 'hills'], 'foam'], luk: [35, ['hills', 'rays', 'city'], 'light'], joh: [48, ['rays', 'stars', 'waves', 'mandel'], 'light'],
+	zec: [160, 'aurora', 'sparkle'], mal: [30, 'rays', 'embers'],
+	mat: [215, ['hills', 'city', 'rays'], 'light'], mar: [185, ['waves', 'hills'], 'foam'], luk: [35, ['hills', 'rays', 'city'], 'light'], joh: [48, ['rays', 'stars', 'waves', 'galaxy'], 'light'],
 	act: [195, [[26, ['city', 'hills', 'rays'], 'dust'], [28, 'waves', 'rain']]],
-	rom: [232, ['scroll', 'apollo', 'newton'], 'light'], '1co': [280, ['scroll', 'julia'], 'sparkle'], '2co': [300, ['scroll', 'warp'], 'light'], gal: [10, ['scroll', 'newton'], 'embers'], eph: [252, ['scroll', 'stars', 'kifs', 'julia'], 'stars'],
-	phi: [40, ['scroll', 'apollo'], 'light'], col: [160, ['scroll', 'mandel'], 'light'], '1th': [200, ['clouds', 'warp'], 'light'], '2th': [222, ['clouds', 'warp'], 'ash'], '1ti': [120, ['scroll', 'newton'], 'dust'],
-	'2ti': [30, ['scroll', 'warp'], 'dust'], tit: [180, 'waves', 'foam'], phm: [25, ['scroll', 'apollo'], 'light'],
-	heb: [45, ['temple', 'kifs', 'julia'], 'light'], jam: [100, 'fields', 'grain'], '1pe': [200, 'fire', 'embers'], '2pe': [262, ['stars', 'mandel'], 'stars'],
-	'1jo': [210, ['rays', 'julia'], 'light'], '2jo': [190, ['scroll', 'apollo'], 'light'], '3jo': [170, ['scroll', 'newton'], 'light'], jud: [10, 'storm', 'rain'],
-	rev: [275, ['aurora', 'stars', 'fire', 'rays', 'city', 'kifs', 'apollo', 'julia', 'mandel'], 'sparkle'],
+	rom: [232, ['scroll', 'rays', 'trees'], 'light'], '1co': [280, ['scroll', 'galaxy'], 'sparkle'], '2co': [300, ['scroll', 'clouds'], 'light'], gal: [10, ['scroll', 'fire'], 'embers'], eph: [252, ['scroll', 'stars', 'galaxy'], 'stars'],
+	phi: [40, ['scroll', 'rays'], 'light'], col: [160, ['scroll', 'galaxy'], 'light'], '1th': [200, ['clouds', 'rays'], 'light'], '2th': [222, ['clouds', 'smoke'], 'ash'], '1ti': [120, ['scroll', 'trees'], 'dust'],
+	'2ti': [30, ['scroll', 'clouds'], 'dust'], tit: [180, 'waves', 'foam'], phm: [25, ['scroll', 'trees'], 'light'],
+	heb: [45, ['temple', 'rays', 'galaxy'], 'light'], jam: [100, 'fields', 'grain'], '1pe': [200, 'fire', 'embers'], '2pe': [262, ['stars', 'galaxy', 'fire'], 'stars'],
+	'1jo': [210, ['rays', 'galaxy'], 'light'], '2jo': [190, ['scroll', 'trees'], 'light'], '3jo': [170, ['scroll', 'clouds'], 'light'], jud: [10, 'storm', 'rain'],
+	rev: [275, ['aurora', 'stars', 'fire', 'rays', 'city', 'galaxy', 'storm', 'waves'], 'sparkle'],
 };
 
 // A chapter's random numbers: the same every time
@@ -202,111 +203,178 @@ SCENES.aurora = (g, w, h, p, r) => {
 	}
 	g.globalCompositeOperation = 'source-over';
 };
-// ---- Fractal scenes: fragment shaders, moving slowly (WebGL: one canvas on the screen, every frame drawn by the
-// GPU alone), in the chapter's colors and dark enough for white text. Each chapter its own spot, zoom and turn, from
-// its seed; T (seconds) moves it: a Julia set changes shape, the Mandelbrot breathes, the ship's fire flickers, the
-// rose window turns, the noise flows ----
-const FRACTAL = (() => {
+// ---- Living scenes: fragment shaders, moving slowly (WebGL: one canvas on the screen, every frame drawn by the GPU
+// alone): the sea, fire, smoke, clouds, a storm, aurora, light through clouds, trees, dunes, mountains, the stars, a
+// galaxy. Named as the painted scenes they stand for (SCENES, when there's no WebGL); in the chapter's colors, dark
+// enough for white text; each chapter laid out by its own random numbers (A, B), and T (seconds) moves it ----
+const LIVE = (() => {
 	const HEAD = `precision highp float;
 uniform vec2 R; uniform vec3 P; uniform vec4 A, B; uniform float T;
-#define JW .006 /* (how far a Julia set's c wanders toward 0: further, and it breaks up into dust) */
 vec3 hsl(float h, float s, float l) { vec3 k = mod(vec3(0., 8., 4.) + fract(h) * 12., 12.); return l - s * min(l, 1. - l) * clamp(min(k - 3., 9. - k), -1., 1.); }
-// t: along the chapter's hues (0..1), g: how bright (0 dark .. 1 its brightest, still under white text)
-vec3 tone(float t, float g) { return hsl(P.x + (t - .5) * .28, P.z, mix(.025, P.y + .24, clamp(g, 0., 1.))); }
+// the chapter's hue turned by dh, at saturation s and lightness l
+vec3 col(float dh, float s, float l) { return hsl(P.x + dh, s, l); }
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
-vec2 pos(float turn) { return rot(B.w + turn) * (gl_FragCoord.xy - .5 * R) / R.y; }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+	return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1.)), f.x), f.y); }
+float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = rot(.5) * p * 2.02 + 7.; a *= .5; } return v; }
+// stars: one in some cells of a grid (n across the height), twinkling
+float stars(vec2 f, float n, float k) {
+	vec2 g = f * n, id = floor(g); float h = hash(id + k);
+	if (h < .82) return 0.;
+	vec2 o = vec2(hash(id + 3.1), hash(id + 7.7)) * .6 + .2;
+	float d = length(fract(g) - o);
+	return (smoothstep(.12, 0., d) + .35 * smoothstep(.35, 0., d)) * (.5 + .5 * sin(T * (.7 + h * 2.) + h * 60.)) * (.4 + (h - .82) * 7.);
+}
+// a sky: dark at the top, lighter toward the horizon at y = hz, with a glow (sun or moon) at s
+vec3 sky(vec2 uv, float hz, vec2 s) {
+	vec3 c = mix(col(.06, .45, .04 + P.y * .5), col(-.04, .5, .07 + P.y * 1.3), clamp(1. - (uv.y - hz) / (1. - hz), 0., 1.));
+	vec2 d = (uv - s) * vec2(R.x / R.y, 1.);
+	return c + col(.11, .7, .5) * (.25 * exp(-length(d) * 5.) + .5 * smoothstep(.03, .02, length(d)));
+}
 // (as shade() does the painted scenes: darker toward the edges and the bottom; and a little noise against banding)
 vec4 out4(vec3 c) {
 	vec2 f = gl_FragCoord.xy / R;
 	float e = .45 * clamp((length((f - vec2(.5, .55)) * R) - .3 * min(R.x, R.y)) / (.75 * max(R.x, R.y) - .3 * min(R.x, R.y)), 0., 1.);
 	float b = .5 * clamp((.4 - f.y) / .4, 0., 1.);
-	return vec4(c * (1. - e) * (1. - b) * .88 + (hash(gl_FragCoord.xy) - .5) / 160., 1.);
+	return vec4(min(c, vec3(.62)) * (1. - e) * (1. - b) * .88 + (hash(gl_FragCoord.xy) - .5) / 160., 1.);
 }
 `;
-	// The escape-time ones: z -> z^2 + c (julia: c fixed, and wandering; mandel/ship: c the point), smooth count, glow at the edge
-	const ESCAPE = kind => `void main() {
-	float zoom = A.z * ${kind === 'mandel' ? 'exp(sin(T * .05) * .7)' : kind === 'ship' ? '(1. + .08 * sin(T * .07))' : '1.'};
-	vec2 p = pos(T * ${kind === 'mandel' ? '.02' : '.006'}) * zoom + A.xy, z = ${kind === 'julia' ? 'p' : 'vec2(0.)'};
-	vec2 c = ${kind === 'julia' ? 'B.xy * (1. - JW * (1. - cos(T * .11)))' : 'p'};
-	float n = 0., trap = 1e9;
-	for (int i = 0; i < 220; i++) {
-		${kind === 'ship' ? 'z = abs(z);' : ''}
-		z = vec2(z.x * z.x - z.y * z.y, 2. * z.x * z.y) + c;
-		trap = min(trap, abs(length(z) - .7));
-		if (dot(z, z) > 256.) break;
-		n += 1.;
-	}
-	if (n > 219.) { gl_FragColor = out4(tone(.2 + trap, .18 * exp(-trap * 5.))); return; }
-	float sm = n - log2(log2(dot(z, z))) + 4., g = pow(clamp(sm / 70., 0., 1.), 1.6);
-	${kind === 'ship' ? 'g *= .8 + .25 * sin(T * 2.3 + sm * .7) * sin(T * 1.7 + gl_FragCoord.x * .01);' : ''}
-	gl_FragColor = out4(tone(fract(log(sm + 1.) * .45 + B.z - T * .01), g));
-}`;
+	const MAIN = 'void main() { vec2 uv = gl_FragCoord.xy / R, q = (gl_FragCoord.xy - .5 * R) / R.y; float asp = R.x / R.y;\n';
 	const SRC = {
-		julia: ESCAPE('julia'), mandel: ESCAPE('mandel'), ship: ESCAPE('ship'),
-		// Newton's method on z^3 - 1: which root a point goes to (its hue), how long it takes (bright at the borders)
-		newton: `void main() {
-	vec2 z = pos(T * .015) * A.z + A.xy; float n = 0.;
-	for (int i = 0; i < 40; i++) {
-		vec2 z2 = vec2(z.x * z.x - z.y * z.y, 2. * z.x * z.y), z3 = vec2(z2.x * z.x - z2.y * z.y, z2.x * z.y + z2.y * z.x) - vec2(1., 0.);
-		vec2 d = 3. * z2; z -= vec2(z3.x * d.x + z3.y * d.y, z3.y * d.x - z3.x * d.y) / dot(d, d);
-		if (dot(z3, z3) < 1e-6) break;
-		n += 1.;
+		// The night sky: stars twinkling, a faint nebula drifting
+		stars: MAIN + `vec3 c = mix(col(.05, .5, .02), col(-.04, .5, .07 + P.y * .4), 1. - uv.y);
+	float n = fbm(q * 1.6 + A.xy + T * vec2(.006, .002)), m = fbm(q * 3. - A.yx - T * .004);
+	c += col(n * .3 - .1, .6, .3) * smoothstep(.35, .8, n * (.6 + m)) * .9;
+	c += vec3(stars(q, 70., 1.) + .6 * stars(q, 140., 2.) + .4 * stars(q, 260., 3.));
+	gl_FragColor = out4(c); }`,
+		// A spiral galaxy, tilted, turning slowly, in a field of stars
+		galaxy: MAIN + `vec2 p = rot(B.w) * (q - A.xy * .15); p.y /= B.y; p = rot(T * .012) * p * A.z;
+	float r = length(p), a = atan(p.y, p.x);
+	float arm = pow(.5 + .5 * cos(B.x * (a - log(r + .001) * 2.4)), 3.);
+	float dust = fbm(rot(T * .012) * p * 5. + 3.), dens = exp(-r * 2.3) * (.25 + arm * (.5 + dust));
+	vec3 c = col(.05, .5, .02) + col(-.08, .65, .42) * dens * (1. - .6 * smoothstep(.6, .8, dust) * arm) + col(.12, .6, .6) * exp(-r * 9.) * .9;
+	c += vec3(stars(q, 90., 4.) + .5 * stars(q, 200., 5.));
+	gl_FragColor = out4(c); }`,
+		// The sea under the moon (or the sun): waves in perspective, a path of light glinting on them
+		waves: MAIN + `float hz = A.y; vec2 s = vec2(A.x, hz + .12);
+	vec3 c = sky(uv, hz, s);
+	if (uv.y < hz) {
+		float z = 1. / (hz - uv.y + .02), x = (uv.x - .5) * asp * z;
+		float w = fbm(vec2(x * .7, z * 1.6 - T * .35)) + .5 * fbm(vec2(x * 1.9 + T * .1, z * 3.5 - T * .6));
+		vec3 deep = col(-.05, .5, .03 + P.y * .5), lit = col(0., .5, .09 + P.y * .8);
+		c = mix(deep, lit, smoothstep(.5, 1.2, w) * clamp(z * .15, 0., 1.));
+		float path = exp(-abs(uv.x - s.x) * asp * (3. + z * .35));
+		c += col(.11, .6, .62) * smoothstep(.95, 1.3, w + .25 * noise(vec2(x * 9., z * 6. - T))) * path * 1.4;
+		c = mix(c, sky(uv, hz, s) * .7, exp(-(hz - uv.y) * 40.));
 	}
-	float root = atan(z.y, z.x) / 6.2832 + .5;
-	gl_FragColor = out4(tone(root * .9 + B.z + T * .008, pow(clamp(n / 22., 0., 1.), 1.3)));
-}`,
-		// A rose window: n-fold mirror symmetry, then p -> |p| / p.p - c again and again (Kali's set), lit where the
-		// orbit passes near the axes and a circle; it turns, and c wanders
-		kifs: `void main() {
-	vec2 p = pos(T * .02) * A.z;
-	float n = A.x, a = atan(p.y, p.x), r = length(p);
-	a = abs(mod(a, 6.2832 / n) - 3.1416 / n); p = r * vec2(cos(a), sin(a));
-	vec2 c = B.xy + .02 * vec2(sin(T * .09), cos(T * .07));
-	float tl = 1e9, tc = 1e9;
-	for (int i = 0; i < 9; i++) {
-		p = abs(p) / max(dot(p, p), 1e-4) - c;
-		tl = min(tl, min(abs(p.x), abs(p.y))); tc = min(tc, abs(length(p) - B.z));
+	gl_FragColor = out4(c); }`,
+		// Fire: flames rising from the bottom, flickering
+		fire: MAIN + `vec2 p = vec2(q.x * 3.5, uv.y * 1.6);
+	float n = fbm(p * vec2(1.4, .9) + vec2(0., -T * 1.1)) + .5 * fbm(p * vec2(3., 2.) + vec2(T * .2, -T * 2.));
+	float f = clamp((A.x - uv.y) * 1.8 + (n - .75) * 1.6, 0., 1.) * (.75 + .25 * sin(q.x * 9. + n * 4.));
+	f = min(1., f * (1.25 + .5 * (1. - uv.y)));
+	vec3 c = col(0., .4, .025) + mix(vec3(.25, .02, 0.), mix(vec3(.85, .28, .04), vec3(.7, .4, .07), smoothstep(.6, 1., f)), smoothstep(.15, .7, f)) * smoothstep(.0, .3, f);
+	gl_FragColor = out4(mix(c, c * col(.05, .8, .55) * 2., .25)); }`,
+		// Smoke rising and curling
+		smoke: MAIN + `vec2 p = q * A.z + A.xy; p.y -= T * .07;
+	vec2 w = vec2(fbm(p * 1.3 + T * .03), fbm(p * 1.3 + 5. - T * .02));
+	float f = fbm(p + w * 1.8), dens = smoothstep(.3, .75, f) * (.6 + .4 * (1. - uv.y));
+	vec3 c = mix(col(0., .3, .03), col(.03, .1, .3 + P.y * .5), dens) + col(.03, .12, .12) * smoothstep(.55, .8, f) * .5;
+	c += col(.08, .8, .45) * pow(1. - uv.y, 3.) * (.2 + .3 * B.x);
+	gl_FragColor = out4(c); }`,
+		// Clouds drifting across the sky
+		clouds: MAIN + `vec2 s = vec2(A.x, A.y);
+	vec3 c = sky(uv, 0., s);
+	for (int k = 0; k < 2; k++) {
+		float fk = float(k), sc = 1.5 + fk * 1.2;
+		float n = fbm(vec2(q.x * sc + T * (.012 + fk * .01) + fk * 9., q.y * sc * 2.2 + fk * 3.)), cl = smoothstep(.45, .78, n);
+		vec3 cc = mix(col(.02, .25, .12 + P.y * .9), col(.08, .35, .28 + P.y), smoothstep(.5, .9, n) * (1. - fk * .3));
+		c = mix(c, cc, cl * (.6 + .3 * fk));
 	}
-	float g = .35 * exp(-tl * 45.) + .45 * exp(-tc * 7.);
-	gl_FragColor = out4(tone(fract(tc * 1.5 + A.y + T * .01), g * smoothstep(0., .25, r)));
-}`,
-		// An Apollonian gasket (circles in circles: inversion), drifting
-		apollo: `void main() {
-	vec2 p = pos(T * .01) * A.z + A.xy + T * vec2(.011, .007); float s = 1., orb = 1e9, k0 = B.x + .04 * sin(T * .06);
-	for (int i = 0; i < 9; i++) {
-		p = -1. + 2. * fract(.5 * p + .5);
-		float r2 = dot(p, p); orb = min(orb, r2);
-		float k = k0 / r2; p *= k; s *= k;
+	gl_FragColor = out4(c); }`,
+		// A storm: low clouds churning, lightning lighting them now and then
+		storm: MAIN + `float n = fbm(vec2(q.x * 1.8 + T * .05, q.y * 3. - T * .02)) + .5 * fbm(q * 4. - T * .08);
+	float k = floor(T * 1.3), fl = step(.93, hash(vec2(k, A.x))) * exp(-fract(T * 1.3) * 7.) * (.5 + .5 * noise(vec2(T * 40., 0.)));
+	vec3 c = mix(col(0., .25, .05), col(.03, .2, .3 + P.y * .6), smoothstep(.4, 1.1, n) * smoothstep(-.1, .45, uv.y));
+	c = mix(c, col(-.03, .3, .1), smoothstep(.8, .3, uv.y) * .35);
+	c += vec3(.55, .6, .75) * fl * smoothstep(.6, 1.3, n) * smoothstep(0., .7, uv.y);
+	gl_FragColor = out4(c); }`,
+		// Aurora: curtains of light waving over the stars
+		aurora: MAIN + `vec3 c = mix(col(.05, .5, .02), col(-.02, .5, .06), 1. - uv.y) + vec3(.7 * stars(q, 90., 6.));
+	for (int k = 0; k < 3; k++) {
+		float fk = float(k), y = A.y + fk * .08 + .12 * (fbm(vec2(uv.x * 1.4 + fk * 4., T * .04 + fk)) - .5);
+		float ray = noise(vec2(uv.x * 40. * asp + fk * 9. + .3 * T, T * .2 + fk)), a = smoothstep(y - .01, y + .015, uv.y) * exp(-(uv.y - y) * (2.2 + fk)) * (.15 + .85 * ray * ray);
+		c += col(.3 + fk * .12 + A.x * .2, .8, .45) * a * (.6 - fk * .12) + col(.32, .8, .5) * exp(-abs(uv.y - y) * 90.) * .25 * ray;
 	}
-	float d = .25 * abs(p.y) / s, g = .85 * exp(-d * 260. / A.z) + .25 * (1. - sqrt(orb));
-	gl_FragColor = out4(tone(fract(orb * 1.3 + B.z), g));
-}`,
-		// Fractal noise warped by itself (clouds, smoke, nebulae), flowing
-		warp: `float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-	return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1.)), f.x), f.y); }
-float fbm(vec2 p) { float v = 0., a = .5; for (int i = 0; i < 6; i++) { v += a * noise(p); p = rot(.6) * p * 2.03 + 17.; a *= .5; } return v; }
-void main() {
-	vec2 p = pos(0.) * A.z + A.xy, t = vec2(T * .025, -T * .018);
-	vec2 q = vec2(fbm(p + t), fbm(p + 5.2 - t)), w = vec2(fbm(p + 4. * q + vec2(1.7, 9.2) + t * 1.4), fbm(p + 4. * q + vec2(8.3, 2.8)));
-	float f = fbm(p + B.x * w);
-	gl_FragColor = out4(tone(fract(length(q) * .8 + B.z), pow(f, 2.2) * 1.5 + .25 * w.x * w.x));
-}`,
+	gl_FragColor = out4(c); }`,
+		// Light pouring through clouds: rays from above, slowly turning, motes in them
+		rays: MAIN + `vec2 L = vec2((A.x - .5) * asp, .62), d = q - L;
+	float ang = atan(d.x, -d.y), dist = length(d);
+	float r = pow(noise(vec2(ang * 9. + T * .03, T * .02)) * noise(vec2(ang * 23. - T * .05, 1.)), 1.3);
+	vec3 c = mix(col(.04, .45, .03 + P.y * .4), col(-.03, .45, .08 + P.y * .9), 1. - uv.y);
+	c += col(.1, .6, .55) * r * exp(-dist * 1.1) * 1.1 + col(.1, .7, .6) * exp(-dist * 4.) * .5;
+	c = mix(c, col(.02, .3, .1 + P.y * .5), smoothstep(.55, .8, fbm(vec2(q.x * 2. + T * .01, q.y * 4.) + 2.)) * smoothstep(.45, .9, uv.y) * .7);
+	gl_FragColor = out4(c); }`,
+		// Trees on hills, swaying, three rows fading into the haze; the sky behind them
+		trees: MAIN + `vec3 c = sky(uv, .35, vec2(A.x, .7 + A.y * .15));
+	for (int k = 2; k >= 0; k--) {
+		float fk = float(k), x = uv.x * asp * (2. + fk * 1.6) + fk * 13. + B.x;
+		float ground = .3 + fk * .1 + .05 * sin(x * .7 + fk) + .03 * fbm(vec2(x * .4, fk));
+		float tx = x * 3.5 + .02 * sin(T * (.5 + fk * .2) + x) * (1. + uv.y - ground) * 4., cell = floor(tx), h = hash(vec2(cell, fk)), f = fract(tx) - .5;
+		float hgt = (.07 + .09 * h) / (1. + fk * .4), y = (uv.y - ground) / hgt;
+		float w = h > .55 ? .48 * sqrt(max(0., 1. - pow(y * 1.9 - 1.1, 2.))) : .42 * clamp(1. - y, 0., 1.);
+		w *= .85 + .3 * fbm(vec2(tx * 4., uv.y * 40. + T * .2));
+		float tree = step(.18, h) * step(abs(f), w) * step(.12, y) + step(abs(f), .05) * step(y, .3) * step(.18, h);
+		vec3 tc = mix(col(.25, .35, .025), col(.15, .25, .1 + P.y * .5), fk * .45);
+		c = mix(c, tc, max(step(uv.y, ground), tree * step(0., y)));
+	}
+	gl_FragColor = out4(c); }`,
+		// Desert dunes under a hot sky, the air shimmering, sand blowing over their crests
+		dunes: MAIN + `vec2 s = vec2(A.x, .68 + A.y * .15), u = uv;
+	u.x += .0025 * sin(uv.y * 90. + T * 3.) * smoothstep(.65, .45, uv.y);
+	vec3 c = sky(u, .45, s);
+	for (int k = 0; k < 4; k++) {
+		float fk = float(k), x = u.x * asp * (1. + fk * .6) + fk * 7. + B.x;
+		float top = .5 - fk * .11 + .06 * sin(x * 1.3 + fk * 2.) + .03 * sin(x * 3.1 + fk);
+		float slope = cos(x * 1.3 + fk * 2.) * .08 + cos(x * 3.1 + fk) * .09;
+		vec3 dc = col(.09 - P.x * 0. + (.08 - P.x) * .0, .45, .1 + P.y * .5 + fk * .03 + slope * .4);
+		dc *= .97 + .03 * sin((u.x * 60. + u.y * 160.) / (1. + fk * .5) + noise(u * 9.) * 6.);
+		float m = smoothstep(top + .002, top - .002, u.y);
+		c = mix(c, dc, m);
+		c += col(.1, .5, .4) * .12 * exp(-abs(u.y - top) * 300.) * noise(vec2(x * 30. - T * 2., fk)) * step(u.y, top + .02);
+	}
+	gl_FragColor = out4(c); }`,
+		// Mountains, ridge behind ridge in the haze, mist drifting through the valleys
+		mountains: MAIN + `vec3 c = sky(uv, .4, vec2(A.x, .72 + A.y * .12));
+	for (int k = 0; k < 4; k++) {
+		float fk = float(k), x = uv.x * asp * (1.2 + fk * .7) + fk * 11. + B.x;
+		float rn = 1. - abs(noise(vec2(x * 1.3, fk)) * 2. - 1.), rn2 = 1. - abs(noise(vec2(x * 4., fk + 3.)) * 2. - 1.);
+		float top = .62 - fk * .12 + .16 * rn * rn + .04 * rn2;
+		vec3 mc = col(-.04 - fk * .02, .25, .2 + P.y * .5 - fk * .045);
+		c = mix(c, mc, smoothstep(top + .002, top - .002, uv.y));
+		float mist = fbm(vec2(x * .8 + T * .02 * (fk + 1.), uv.y * 6.)) * smoothstep(top, top - .12, uv.y) * smoothstep(top - .25, top - .1, uv.y);
+		c = mix(c, col(0., .2, .3 + P.y * .5), mist * .35);
+	}
+	gl_FragColor = out4(c); }`,
 	};
-	// Each chapter's spot in it (from r(): its own random numbers)
-	const pick = (r, xs) => xs[Math.floor(r() * xs.length)];
+	SRC.garden = SRC.hills = SRC.fields = SRC.trees;
+	// Each chapter's layout (from r(): its own random numbers)
 	const PARAMS = {
-		julia: r => { const c = pick(r, [[-.8, .156], [.285, .01], [-.75, .11], [-.4, .6], [-.54, .54], [.355, .355], [.37, .1], [-.79, .15]]);
-			return [[(r() - .5) * .2, (r() - .5) * .2, 1.4 + r() * .8, 0], [c[0] + (r() - .5) * .01, c[1] + (r() - .5) * .01, r(), r() * 6.3]] },
-		mandel: r => { const c = pick(r, [[-.745, .113], [-.7453, .1127], [.2549, .0005], [-1.2507, .0201], [-.1592, 1.0317], [-.7615, -.0848], [.3245, .0449], [-1.7685, .0017]]);
-			return [[c[0], c[1], .012 + r() * .05, 0], [0, 0, r(), r() * 6.3]] },
-		ship: r => { const c = pick(r, [[-1.755, -.03, .07], [-1.77, -.04, .12], [-1.62, -.01, .2], [-.45, -.55, 1.1], [-1.86, -.003, .03]]);
-			return [[c[0], c[1], c[2] * (.8 + r() * .5), 0], [0, 0, r(), Math.PI + (r() - .5) * .4]] },
-		newton: r => [[(r() - .5) * .8, (r() - .5) * .8, .5 + r() * 1.2, 0], [0, 0, r(), r() * 6.3]],
-		kifs: r => [[5 + Math.floor(r() * 5), r(), .9 + r() * 1.1, 0], [.45 + r() * .4, .35 + r() * .5, .3 + r() * .5, r() * 6.3]],
-		apollo: r => [[r() * 2, r() * 2, 1.3 + r() * 1.2, 0], [1.05 + r() * .25, 0, r(), r() * 6.3]],
-		warp: r => [[r() * 9, r() * 9, 2 + r() * 2.5, 0], [2.5 + r() * 2.5, 0, r(), r() * 6.3]],
+		stars: r => [[r() * 9, r() * 9, 0, 0], [0, 0, 0, 0]],
+		galaxy: r => [[(r() - .5) * 2, (r() - .5) * 2, 1.4 + r() * 1.2, 0], [2 + Math.floor(r() * 3), .35 + r() * .45, 0, r() * 6.3]],
+		waves: r => [[.25 + r() * .5, .45 + r() * .15, 0, 0], [0, 0, 0, 0]],
+		fire: r => [[.5 + r() * .15, 0, 0, 0], [0, 0, 0, 0]],
+		smoke: r => [[r() * 9, r() * 9, 1.4 + r(), 0], [r(), 0, 0, 0]],
+		clouds: r => [[.2 + r() * .6, .6 + r() * .3, 0, 0], [0, 0, 0, 0]],
+		storm: r => [[r() * 99, 0, 0, 0], [0, 0, 0, 0]],
+		aurora: r => [[r(), .45 + r() * .2, 0, 0], [0, 0, 0, 0]],
+		rays: r => [[.25 + r() * .5, 0, 0, 0], [0, 0, 0, 0]],
+		trees: r => [[.2 + r() * .6, r(), 0, 0], [r() * 50, r(), 0, 0]],
+		dunes: r => [[.2 + r() * .6, r(), 0, 0], [r() * 50, 0, 0, 0]],
+		mountains: r => [[.2 + r() * .6, r(), 0, 0], [r() * 50, 0, 0, 0]],
 	};
+	PARAMS.garden = PARAMS.hills = PARAMS.fields = PARAMS.trees;
 	let cv = null, gl = null, cur = null, U = null;
 	const progs = {};
 	function prog(kind) {
@@ -343,7 +411,7 @@ void main() {
 				gl.uniform4fv(U('A'), a); gl.uniform4fv(U('B'), b);
 				cur = {t0: r() * 300}; // (where in its motion it starts: its own)
 				return true;
-			} catch (e) { console.warn('fractal', t.scene, e); return false }
+			} catch (e) { console.warn('shader', t.scene, e); return false }
 		},
 		// A frame at time ms, w x h pixels (CSS) at scale d
 		draw(ms, w, h, d) {
@@ -384,7 +452,7 @@ const backdrop = (() => {
 	const wrap = document.getElementById('bg'), fx = document.getElementById('fx');
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	let theme = null, parts = [], kind = null, kindName = '', raf = 0, W = 0, H = 0;
-	// A fractal chapter: the shader's canvas on the screen, a frame at most every 33 ms, at a scale that keeps up
+	// A live scene: the shader's canvas on the screen, a frame at most every 33 ms, at a scale that keeps up
 	// (budget: pixels a frame, less while frames come slow; still, with reduced motion: one frame, sharp)
 	let live = false, lastGL = -1e9, budget = 3.2e5, slow = 0, lastT = 0;
 	const dpr = () => Math.min(devicePixelRatio || 1, 2);
@@ -403,28 +471,28 @@ const backdrop = (() => {
 		c.width = W * d; c.height = H * d;
 		const g = c.getContext('2d');
 		g.scale(d, d);
-		(SCENES[t.scene] || SCENES.stars)(g, W, H, t.pal, seeded(t.seed + 'scene'));
+		(SCENES[t.scene] || SCENES[{galaxy: 'stars', smoke: 'clouds', trees: 'garden'}[t.scene]] || SCENES.stars)(g, W, H, t.pal, seeded(t.seed + 'scene'));
 		shade(g, W, H);
 		c.className = 'scene';
 		wrap.append(c);
 		fadeIn(c);
 		clear();
-		if (live) { live = false; setTimeout(() => { if (!live) FRACTAL.canvas?.classList.remove('on') }, 900) }
+		if (live) { live = false; setTimeout(() => { if (!live) LIVE.canvas?.classList.remove('on') }, 900) }
 	}
-	// A fractal chapter: its shader on the live canvas, faded in over what was there (a fractal before it: a still of
+	// A live scene: its shader on the live canvas, faded in over what was there (another live scene before it: a still of
 	// its last frame under it, so it fades from that)
 	function shader(t) {
 		W = innerWidth; H = innerHeight;
-		const lc = FRACTAL.canvas;
+		const lc = LIVE.canvas;
 		if (live && lc?.width) {
 			const c = document.createElement('canvas'); c.width = lc.width; c.height = lc.height;
 			c.getContext('2d').drawImage(lc, 0, 0); c.className = 'scene on';
 			wrap.append(c);
 		}
-		if (!FRACTAL.use(t)) return false;
-		const cv = FRACTAL.canvas;
+		if (!LIVE.use(t)) return false;
+		const cv = LIVE.canvas;
 		cv.style.transition = 'none'; cv.classList.remove('on'); wrap.append(cv); cv.offsetWidth; cv.style.transition = ''; // (hidden at once, then faded in)
-		FRACTAL.draw(performance.now(), W, H, scale());
+		LIVE.draw(performance.now(), W, H, scale());
 		lastGL = performance.now();
 		live = true;
 		fadeIn(cv);
@@ -451,7 +519,7 @@ const backdrop = (() => {
 			// (frames coming more than 50 ms apart, several in a row: fewer pixels; quick again: back up, slowly)
 			const gap = time - lastT;
 			if (lastT && gap < 1000) { slow = gap > 50 ? slow + 1 : Math.max(0, slow - 1); if (slow > 8) { budget = Math.max(6e4, budget * .7); slow = 0 } else if (gap < 36 && budget < 3.2e5) budget *= 1.01 }
-			FRACTAL.draw(time, W, H, scale()); lastGL = time;
+			LIVE.draw(time, W, H, scale()); lastGL = time;
 		}
 		lastT = time;
 		if (!still.matches && !document.hidden) raf = requestAnimationFrame(frame);
@@ -459,13 +527,13 @@ const backdrop = (() => {
 	const run = () => { lastT = 0; if (!raf) raf = requestAnimationFrame(frame) };
 	document.addEventListener('visibilitychange', run);
 	let resized;
-	addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (theme) { if (live) { W = innerWidth; H = innerHeight; FRACTAL.draw(performance.now(), W, H, scale()) } else paint(theme); sprinkle(theme); run() } }, 250) });
+	addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (theme) { if (live) { W = innerWidth; H = innerHeight; LIVE.draw(performance.now(), W, H, scale()) } else paint(theme); sprinkle(theme); run() } }, 250) });
 	return {
 		set(t) {
 			if (theme?.key === t.key) return;
 			const book = theme?.b !== t.b;
 			theme = t;
-			if (!(FRACTAL.has(t.scene) && shader(t))) paint(t);
+			if (!(LIVE.has(t.scene) && shader(t))) paint(t);
 			colors(t);
 			if (book || t.particles !== kindName) sprinkle(t);
 			run();
