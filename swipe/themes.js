@@ -14,7 +14,7 @@ const THEMES = {
 	jos: [14, 'city', 'dust'], jdg: [4, ['hills', 'tree'], 'embers'], rut: [44, 'fields', 'grain'],
 	'1sa': [140, 'hills', 'dust'], '2sa': [262, 'city', 'light'], '1ki': [48, 'temple', 'light'], '2ki': [0, 'city', 'embers'],
 	'1ch': [200, 'temple', 'light'], '2ch': [52, 'temple', 'embers'], ezr: [180, 'city', 'dust'], neh: [26, 'city', 'dust'], est: [300, 'city', 'sparkle'],
-	job: [210, ['storm', 'storm', 'clouds', 'galaxy'], 'rain'], psa: [190, [[150, ['rays', 'stars', 'hills', 'waves', 'clouds', 'aurora', 'galaxy', 'tree', 'fire'], 'light']]], pro: [42, ['scroll', 'tree'], 'light'],
+	job: [210, ['storm', 'storm', 'clouds', 'galaxy'], 'rain'], psa: [190, 'flow', 'light'], pro: [42, 'flow', 'light'],
 	ecc: [220, ['clouds', 'smoke'], 'dust'], sol: [332, ['garden', 'tree'], 'petals'],
 	isa: [250, ['rays', 'city', 'stars', 'mountains', 'galaxy', 'tree'], 'light'], jer: [10, ['city', 'smoke'], 'ash'], lam: [0, ['city', 'smoke'], 'ash'], eze: [170, ['aurora', 'storm', 'fire'], 'sparkle'], dan: [280, ['stars', 'aurora', 'city', 'galaxy', 'fire'], 'stars'],
 	hos: [340, ['hills', 'tree'], 'petals'], joe: [70, 'fields', 'dust'], amo: [35, 'hills', 'dust'], oba: [15, 'mountains', 'dust'], jon: [195, [[2, 'waves', 'foam'], [4, 'city', 'dust']]],
@@ -260,7 +260,7 @@ SCENES.aurora = (g, w, h, p, r) => {
 };
 // ---- Living scenes: fragment shaders, moving slowly (WebGL: one canvas on the screen, every frame drawn by the GPU
 // alone): the sea, fire, smoke, clouds, a storm, aurora, light through clouds, dunes, mountains, the stars, a
-// galaxy. Named as the painted scenes they stand for (SCENES, when there's no WebGL); in the chapter's colors, dark
+// galaxy, smoke in water. Named as the painted scenes they stand for (SCENES, when there's no WebGL); in the chapter's colors, dark
 // enough for white text; each chapter laid out by its own random numbers (A, B), and T (seconds) moves it ----
 const LIVE = (() => {
 	const HEAD = `precision highp float;
@@ -303,12 +303,14 @@ vec4 out4(vec3 c) {
 	c += col(n * .3 - .1, .6, .3) * smoothstep(.35, .8, n * (.6 + m)) * .9;
 	c += vec3(stars(q, 70., 1.) + .6 * stars(q, 140., 2.) + .4 * stars(q, 260., 3.));
 	gl_FragColor = out4(c); }`,
-		// A spiral galaxy, tilted, turning slowly, in a field of stars
-		galaxy: MAIN + `vec2 p = rot(B.w) * (q - A.xy * .15); p.y /= B.y; p = rot(T * .012) * p * A.z;
+		// A spiral galaxy, tilted, turning (a turn in about three minutes), its dust drifting through the arms, clusters
+		// twinkling along them, the core glowing brighter and dimmer, in a field of stars
+		galaxy: MAIN + `vec2 p = rot(B.w) * (q - A.xy * .15); p.y /= B.y; p = rot(T * .035) * p * A.z;
 	float r = length(p), a = atan(p.y, p.x);
 	float arm = pow(.5 + .5 * cos(B.x * (a - log(r + .001) * 2.4)), 3.);
-	float dust = fbm(rot(T * .012) * p * 5. + 3.), dens = exp(-r * 2.3) * (.25 + arm * (.5 + dust));
-	vec3 c = col(.05, .5, .02) + col(-.08, .65, .42) * dens * (1. - .6 * smoothstep(.6, .8, dust) * arm) + col(.12, .6, .6) * exp(-r * 9.) * .9;
+	float dust = fbm(rot(T * .025) * p * 5. + 3. + T * vec2(.02, -.015)), dens = exp(-r * 2.3) * (.25 + arm * (.5 + dust));
+	vec3 c = col(.05, .5, .02) + col(-.08, .65, .42) * dens * (1. - .6 * smoothstep(.6, .8, dust) * arm) + col(.12, .6, .6) * exp(-r * 9.) * (.8 + .2 * sin(T * .6));
+	c += col(.15, .5, .75) * stars(p * .6, 40., 7.) * arm * exp(-r * 1.2) * 1.5;
 	c += vec3(stars(q, 90., 4.) + .5 * stars(q, 200., 5.));
 	gl_FragColor = out4(c); }`,
 		// The sea under the moon (or the sun): waves in perspective, a path of light glinting on them
@@ -337,6 +339,17 @@ vec4 out4(vec3 c) {
 	float f = fbm(p + w * 1.8), dens = smoothstep(.3, .75, f) * (.6 + .4 * (1. - uv.y));
 	vec3 c = mix(col(0., .3, .03), col(.03, .1, .3 + P.y * .5), dens) + col(.03, .12, .12) * smoothstep(.55, .8, f) * .5;
 	c += col(.08, .8, .45) * pow(1. - uv.y, 3.) * (.2 + .3 * B.x);
+	gl_FragColor = out4(c); }`,
+		// Smoke in water: ink curling and folding into itself (a fractal warped by itself, twice), flowing slowly, its
+		// edges lit, fine threads where it folds
+		flow: MAIN + `vec2 p = q * A.z + A.xy;
+	vec2 o = vec2(fbm(p + T * .02), fbm(p + vec2(5.2, 1.3) - T * .017));
+	vec2 n = vec2(fbm(p + 3.5 * o + vec2(1.7, 9.2) + T * .035), fbm(p + 3.5 * o + vec2(8.3, 2.8) - T * .03));
+	float f = fbm(p + 3.5 * n);
+	vec3 c = mix(col(-.06, .55, .025), col(0., .55, .1 + P.y * .5), clamp(f * f * 2.2, 0., 1.));
+	c = mix(c, col(B.x * .3 - .15, .6, .2 + P.y * .4), clamp(length(o) * .7 - .2, 0., 1.) * .6);
+	c = mix(c, col(.1, .35, .34 + P.y * .4), smoothstep(.55, .9, n.x * f * 1.6) * .7);
+	c += col(.12, .5, .5) * smoothstep(.025, 0., abs(f - .5 - .08 * B.y)) * .18;
 	gl_FragColor = out4(c); }`,
 		// Clouds drifting across the sky
 		clouds: MAIN + `vec2 s = vec2(A.x, A.y);
@@ -406,6 +419,7 @@ vec4 out4(vec3 c) {
 		waves: r => [[.25 + r() * .5, .45 + r() * .15, 0, 0], [0, 0, 0, 0]],
 		fire: r => [[.5 + r() * .15, 0, 0, 0], [0, 0, 0, 0]],
 		smoke: r => [[r() * 9, r() * 9, 1.4 + r(), 0], [r(), 0, 0, 0]],
+		flow: r => [[r() * 9, r() * 9, 1.1 + r() * .8, 0], [r(), r() - .5, 0, 0]],
 		clouds: r => [[.2 + r() * .6, .6 + r() * .3, 0, 0], [0, 0, 0, 0]],
 		storm: r => [[r() * 99, 0, 0, 0], [0, 0, 0, 0]],
 		aurora: r => [[r(), .45 + r() * .2, 0, 0], [0, 0, 0, 0]],
@@ -509,7 +523,7 @@ const backdrop = (() => {
 		c.width = W * d; c.height = H * d;
 		const g = c.getContext('2d');
 		g.scale(d, d);
-		(SCENES[t.scene] || SCENES[{galaxy: 'stars', smoke: 'clouds'}[t.scene]] || SCENES.stars)(g, W, H, t.pal, seeded(t.seed + 'scene'));
+		(SCENES[t.scene] || SCENES[{galaxy: 'stars', smoke: 'clouds', flow: 'clouds'}[t.scene]] || SCENES.stars)(g, W, H, t.pal, seeded(t.seed + 'scene'));
 		shade(g, W, H);
 		c.className = 'scene';
 		wrap.append(c);
