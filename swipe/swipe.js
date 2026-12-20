@@ -54,7 +54,7 @@ const NOTE_NAMES = {
 };
 // The Treasury of Scripture Knowledge: not shown, its cross references only pick passages (suggest)
 const TSK = 'english/bible/notes/en-tsk.peak.m77';
-const DEFAULT_TRS = ['english/bible/text/en-ult.peak.m77']; // (the ULT: literal, aligned word by word to the Hebrew and Greek)
+const DEFAULT_TRS = ['english/bible/text/en-bsb.peak.m77']; // (the BSB: plain modern English, and the one the audio Bible reads)
 const HEAVY_NOTES = ['english/bible/notes/en-mhc.peak.m77']; // 10 MB: off until chosen
 
 // ---- What's saved ----
@@ -2579,7 +2579,7 @@ async function langOfPath() {
 	const f = await engine.files, ab = f.abbr || {}, dir = Object.keys(ab).find(d => d === pathLang || ab[d][0] === pathLang);
 	if (!dir) return;
 	S.ui = ab[dir][0];
-	const b = firstTime && f.dicts.map(d => d[0]).find(p => p.startsWith(dir + '/bible/text/'));
+	const b = firstTime && [...DEFAULT_TRS, ...f.dicts.map(d => d[0])].find(p => p.startsWith(dir + '/bible/text/')); // (the default, if it's in that language)
 	if (b) S.trs = [b];
 	persist();
 }
