@@ -580,16 +580,17 @@ async function readOn(card) {
 	if (S.track !== 'tag') markRead(b, card.c, card.v1, card.v2);
 	const nx = after(b, card.c, card.v2);
 	if (nx) S.pos[b] = nx; else delete S.pos[b];
-	if (!nx) { // The book's end: all read, a celebration, then the book you're most into; else on in the plan
+	if (!nx) { // The book's end: all read, a celebration, then the book you're most into; else back to what you haven't read in it
 		if (isDone(b)) {
 			const next = await favouriteNext(b);
 			await celebrate(b, next.b);
 			S.mode = next.b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? next.b : null;
 			return next;
 		}
-		const seq = order().filter(has), nb = seq[seq.indexOf(b) + 1] || seq[0];
-		S.mode = nb === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? nb : null;
-		return passageCard(nb, nb === journeyBook() ? 'Your journey' : `On to ${bookName(nb)}`, [chaptersOf(nb)[0], versesOf(nb, chaptersOf(nb)[0])[0]]);
+		const at = firstUnread(b);
+		S.pos[b] = at;
+		if (!wasJourney) { S.mode = 'detour'; S.detour = b }
+		return passageCard(b, `Back to what you haven’t read of ${bookName(b)}`, at, {side: !wasJourney});
 	}
 	if (wasJourney) { S.mode = 'journey'; return passageCard(b, 'Your journey', nx) }
 	S.mode = 'detour'; S.detour = b;
@@ -692,12 +693,11 @@ async function favouriteNext(from) {
 	return passageCard(journeyBook(), 'Your journey');
 }
 
-// Read before: on to the first verse after it you haven't read (in this book; else another book)
+// Read before: on to the first verse after it you haven't read (in this book; past its end, its first
+// unread verse; else another book)
 async function readNew(card) {
 	if (busy) return;
-	let at = [card.c, card.v2];
-	const read = (c, v) => new Set(expand(S.read[card.b]?.[c])).has(v);
-	while ((at = after(card.b, ...at)) && read(...at));
+	const nx = after(card.b, card.c, card.v2), at = (nx && unreadFrom(card.b, ...nx)) || firstUnread(card.b);
 	if (at) { S.pos[card.b] = at; return show(passageCard(card.b, 'Something new', at, {side: card.side}), 'in-up') }
 	toast(`You’ve read the rest of ${bookName(card.b)}`);
 	go('away');
