@@ -1,8 +1,8 @@
 "use strict";
 // PeakSlab Swipe: the Bible a passage a screen, like reels. Swipe up for the next passage, down to go back,
-// right to save it (it comes back now and then, spaced out), left for another book. The plan is every book
-// in (roughly) chronological order: wherever you wander it keeps your place in each book and brings you
-// back to your journey. When you go to another book it tries a passage from inside one, and watches what
+// right to save it (it comes back now and then, spaced out), left for another book (always somewhere you
+// haven't read yet). The plan is every book in Bible order (or, in Settings, roughly chronological):
+// wherever you wander it keeps your place in each book and brings you back to your journey. When you go to another book it tries a passage from inside one, and watches what
 // you do with it (how long you stay, whether you read on, save it or swipe it away) to learn which books
 // to bring you more of. Every book has its own look (themes.js). Read with the PeakSlab engine
 // (/peakworker.js, the same .peak.m77 files as the rest of the site, cached offline by /sw.js). Comments
@@ -59,12 +59,13 @@ const HEAVY_NOTES = ['english/bible/notes/en-mhc.peak.m77']; // 10 MB: off until
 
 // ---- What's saved ----
 const S = Object.assign({
-	trs: DEFAULT_TRS, notes: null, layout: 'stack', size: 18, order: 'chrono', name: '', server: '',
+	trs: DEFAULT_TRS, notes: null, layout: 'stack', size: 18, order: 'canon', name: '', server: '',
 	pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], liked: {}, device: '', helped: false, edits: {}, auth: null, again: {}, days: {}, hl: {}, hlColor: 'y',
 }, load(KEY, {}));
 for (const k in S.hl) if (typeof S.hl[k] === 'string') S.hl[k] = {y: S.hl[k]}; // (highlights from before colours: yellow)
 S.device ||= (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
 const persist = () => save(KEY, S);
+if (!S.canon) { S.order = 'canon'; S.canon = 1 } // (Bible order became the default: chronological was everyone's before)
 const order = () => S.order === 'canon' ? CANON : CHRONO;
 
 // ---- The engine (peakworker.js): load a file, its headwords, its entries ----
@@ -355,8 +356,14 @@ const isDone = (b, st = S) => { const t = totalVerses(b); return t > 0 && readCo
 const pct = b => { const t = totalVerses(b); return t ? Math.floor(readCount(b) * 100 / t) : 0 };
 const bibleTotal = (st = S) => { let r = 0, t = 0; for (const b of order()) if (has(b)) { r += readCount(b, st); t += totalVerses(b) } return t ? r * 100 / t : 0 };
 const firstUnread = b => { for (const c of chaptersOf(b)) { const read = new Set(expand(S.read[b]?.[c])); const v = versesOf(b, c).find(v => !read.has(v)); if (v) return [c, v] } return null };
-// Where you were in b: after the last passage you read there (else its first unread verse)
-const posOf = b => S.pos[b] || firstUnread(b) || [chaptersOf(b)[0] || 1, 1];
+// The first verse at or after (c, v) you haven't read; null if you've read the rest of the book
+function unreadFrom(b, c, v) {
+	for (let at = [c, versesOf(b, c).find(x => x >= v) ?? v]; at; at = after(b, ...at)) if (!new Set(expand(S.read[b]?.[at[0]])).has(at[1]) && versesOf(b, at[0]).includes(at[1])) return at;
+	return null;
+}
+// Where you were in b: the first verse you haven't read from after the last passage you read there (else
+// its first unread verse)
+const posOf = b => (S.pos[b] && unreadFrom(b, ...S.pos[b])) || firstUnread(b) || [chaptersOf(b)[0] || 1, 1];
 // The journey's book: the first unfinished one, in the plan's order
 const journeyBook = () => order().find(b => has(b) && !isDone(b)) || order().find(has);
 // The verse after (b, c, v), across chapters; null at the book's end
@@ -467,10 +474,12 @@ async function suggest(from) {
 		if (BOOK[b].genre !== BOOK[from]?.genre) w *= 1.4;
 		return w;
 	}));
-	const cs = chaptersOf(b), c = cs[Math.floor(Math.random() * cs.length)];
-	const ch = await primary(b).chapter(b, c), vs = versesOf(b, c);
-	const starts = vs.filter(v => ch.get(v)?.para && v < vs.at(-1) - 1);
-	const v = starts.length ? starts[Math.floor(Math.random() * starts.length)] : vs[Math.floor(Math.random() * Math.max(1, vs.length - 2))];
+	// (a chapter with verses you haven't read, a paragraph's start among them)
+	const unread = c => { const r = new Set(expand(S.read[b]?.[c])); return versesOf(b, c).filter(v => !r.has(v)) };
+	const cs = chaptersOf(b).filter(c => unread(c).length), c = cs[Math.floor(Math.random() * cs.length)];
+	const ch = await primary(b).chapter(b, c), vs = unread(c);
+	const starts = vs.filter(v => ch.get(v)?.para);
+	const v = starts.length ? starts[Math.floor(Math.random() * starts.length)] : vs[Math.floor(Math.random() * vs.length)];
 	return passageCard(b, `A taste of ${bookName(b)}`, [c, v], {probe: true, side: true});
 }
 
@@ -485,7 +494,7 @@ async function fromSaved(from) {
 	for (const n of await tsk.on(x.b, x.c, x.v1, x.v2))
 		for (const m of n.html.matchAll(/<p-a>([1-3]?[A-Z][a-z]{2}) (\d+)\.(\d+)/g)) {
 			const b = m[1].toLowerCase(), c = +m[2], v = +m[3];
-			if (BOOK[b] && has(b) && b !== from && !(b === x.b && c === x.c && v >= x.v1 && v <= x.v2) && versesOf(b, c).includes(v)) refs.push([b, c, v]);
+			if (BOOK[b] && has(b) && b !== from && !(b === x.b && c === x.c && v >= x.v1 && v <= x.v2) && versesOf(b, c).includes(v) && !timesRead(b, c, v)) refs.push([b, c, v]);
 		}
 	if (!refs.length) return null;
 	const [b, c, v] = refs[Math.floor(Math.random() * refs.length)];
@@ -2323,22 +2332,56 @@ function openSaved() {
 		: '<div class="empty">Swipe right (or double tap) on a passage to save it.</div>');
 	s.querySelectorAll('.saved-item').forEach(bt => bt.onclick = () => { s.close(); const x = xs[+bt.dataset.i]; S.view = 'read'; tabs(); show({kind: 'passage', b: x.b, c: x.c, v1: x.v1, v2: x.v2, fixed: true, reason: 'Saved'}, 'in-book') });
 }
-// A book's chapters, each filled as far as you've read it; tap one to read it (from its start)
-function openChapters(b, here) {
-	const cs = chaptersOf(b), T = tally(), pc = T.word === 'read' ? posOf(b)[0] : null, n = T.count(b), all = totalVerses(b);
-	const s = sheet(`${esc(bookName(b))}${bookName(b) !== BOOK[b].en ? ` · ${esc(BOOK[b].en)}` : ''}`, `
-		<p class="legend">${all ? Math.floor(n * 100 / all) : 0}% ${T.word} · ${n.toLocaleString()} of ${all.toLocaleString()} verses · <a href="#" class="to-books">Other books</a></p>
-		<div class="chapters" style="${themeVars(b)}">${cs.map(c => { const f = T.chap(b, c); return `<button data-c="${c}" class="${c === here ? 'here' : ''} ${c === pc && n < all ? 'at' : ''} ${f >= 1 ? 'done' : ''}" style="--f:${f * 100}%">${c}</button>` }).join('')}</div>
-		<p class="legend">Filled: how much of each chapter you’ve ${T.word}.${pc ? ' Outlined: where you were.' : ''}</p>`);
-	s.querySelectorAll('.chapters button').forEach(bt => bt.onclick = () => { s.close(); pick(b, +bt.dataset.c) });
-	s.querySelector('.to-books').onclick = e => { e.preventDefault(); s.close(); openShelf() };
-}
-function openShelf() {
-	const T = tally(), R = T.word !== 'read', jb = R ? null : journeyBook(), seq = T.books, sum = bs => bs.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]), [r, t] = sum(seq);
-	const s = sheet(`Books · <a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a>`, `<p class="legend">${R ? `Recording ${esc(label(rec.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} ${R ? 'Tap one for its chapters.' : 'The ring is how much you’ve read; tap one for its chapters. Your journey keeps its place.'}</p>
-		<div class="shelf">${seq.map(b => `<button data-b="${b}" class="${b === jb ? 'here' : ''} ${T.count(b) >= totalVerses(b) ? 'done' : ''}">${avatar(b)}${esc(bookName(b))}</button>`).join('')}</div>`);
-	s.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { s.close(); openChapters(bt.dataset.b) });
-	s.querySelector('.to-prog').onclick = e => { e.preventDefault(); s.close(); openProgress() };
+// Go to a book, a chapter, a verse: one sheet, a step at a time (Books › Genesis › 3), each filled as far as
+// you've read it; or type a reference (john 3:16, 1 co 13, rev), the books narrowing as you type
+const norm = x => String(x).toLowerCase().replace(/[\s.]/g, '');
+const bookMatch = (q, bs) => { q = norm(q); return q ? bs.filter(b => [bookName(b), BOOK[b].en, b].some(n => norm(n).startsWith(q))) : bs };
+function openChapters(b, here) { openGoto(b, null, here) }
+function openShelf() { openGoto() }
+function openGoto(b0 = null, c0 = null, here = null) {
+	const T = tally(), R = T.word !== 'read', jb = R ? null : journeyBook(), [r, t] = T.books.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]);
+	const s = sheet('', `<input class="goto-q" type="search" placeholder="Type a reference: John 3:16" autocomplete="off" enterkeyhint="go"><div class="goto"></div>`);
+	const h = s.querySelector('h3'), box = s.querySelector('.goto'), q = s.querySelector('.goto-q');
+	let b = b0, c = c0;
+	const crumb = () => `<a href="#" data-to="books">Books</a>${b ? ` › <a href="#" data-to="book">${esc(bookName(b))}</a>` : ''}${c ? ` › ${c}` : ''}`;
+	function draw() {
+		h.innerHTML = crumb();
+		if (!b) { // The books
+			const bs = bookMatch(q.value.replace(/\s*\d+([:.]\d*)?\s*$/, ''), T.books);
+			box.innerHTML = `<p class="legend"><a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a> · ${R ? `Recording ${esc(label(rec.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve ${T.word}.</p>
+				<div class="shelf">${bs.map(x => `<button data-b="${x}" class="${x === jb ? 'here' : ''} ${T.count(x) >= totalVerses(x) ? 'done' : ''}">${avatar(x)}${esc(bookName(x))}</button>`).join('')}</div>`;
+			box.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { b = bt.dataset.b; q.value = ''; draw() });
+			box.querySelector('.to-prog').onclick = e => { e.preventDefault(); s.close(); openProgress() };
+		} else if (!c) { // Its chapters
+			const pc = R ? null : posOf(b)[0], n = T.count(b), all = totalVerses(b);
+			box.innerHTML = `<p class="legend">${bookName(b) !== BOOK[b].en ? `${esc(BOOK[b].en)} · ` : ''}${all ? Math.floor(n * 100 / all) : 0}% ${T.word} · ${n.toLocaleString()} of ${all.toLocaleString()} verses · <a href="#" class="go">Read on where you were</a></p>
+				<div class="chapters" style="${themeVars(b)}">${chaptersOf(b).map(x => { const f = T.chap(b, x); return `<button data-c="${x}" class="${x === here ? 'here' : ''} ${x === pc && n < all ? 'at' : ''} ${f >= 1 ? 'done' : ''}" style="--f:${f * 100}%">${x}</button>` }).join('')}</div>
+				<p class="legend">Filled: how much of each chapter you’ve ${T.word}.${pc ? ' Outlined: where you were.' : ''} Tap one for its verses.</p>`;
+			box.querySelectorAll('.chapters button').forEach(bt => bt.onclick = () => { c = +bt.dataset.c; draw() });
+			box.querySelector('.go').onclick = e => { e.preventDefault(); s.close(); pick(b) };
+		} else { // Its verses
+			const read = new Set(R ? versesOf(b, c).filter(v => rec.mine.has(`${b} ${c}:${v}`)) : expand(S.read[b]?.[c]));
+			box.innerHTML = `<p class="legend"><a href="#" class="go">Read from the start of chapter ${c}</a></p>
+				<div class="chapters" style="${themeVars(b)}">${versesOf(b, c).map(v => `<button data-v="${v}" class="${read.has(v) ? 'done' : ''}" style="--f:0%">${v}</button>`).join('')}</div>
+				<p class="legend">Filled: the verses you’ve ${T.word}.</p>`;
+			box.querySelectorAll('.chapters button').forEach(bt => bt.onclick = () => { s.close(); pick(b, c, +bt.dataset.v) });
+			box.querySelector('.go').onclick = e => { e.preventDefault(); s.close(); pick(b, c) };
+		}
+	}
+	h.onclick = e => { const to = e.target.closest('a')?.dataset.to; if (!to) return; e.preventDefault(); if (to === 'books') b = null; c = null; draw() };
+	q.oninput = () => { b = c = null; draw() };
+	// Enter: a book alone, its chapters; with a chapter (and a verse), read there
+	q.onkeydown = e => {
+		if (e.key !== 'Enter') return;
+		const m = /^\s*(.*?)\s*(?:(\d+)(?:\s*[:.]\s*(\d+))?)?\s*$/.exec(q.value), name = m[1] || '', bs = bookMatch(name, T.books.filter(has));
+		const x = bs.find(x => norm(x) === norm(name)) || bs[0];
+		if (!x || !name) return toast('No book by that name');
+		const cs = chaptersOf(x), ch = m[2] && cs.includes(+m[2]) ? +m[2] : null;
+		if (!ch) { b = x; c = null; q.value = ''; q.blur(); return draw() }
+		s.close(); pick(x, ch, m[3] ? +m[3] : null);
+	};
+	draw();
+	if (!b && matchMedia('(pointer: fine)').matches) q.focus();
 }
 // Progress: the whole Bible, each Testament, every book (tap one to read it)
 function openProgress() {
@@ -2359,14 +2402,14 @@ function openProgress() {
 	s.querySelectorAll('.prow').forEach(bt => bt.onclick = () => { document.querySelectorAll('.sheet-bg').forEach(x => x.close?.()); openChapters(bt.dataset.b) });
 }
 // A book picked: read it now (where you were in it); the journey keeps its place
-async function pick(b, c) {
+async function pick(b, c, v) {
 	if (S.view === 'record') {
-		const i = rec.list.findIndex(([x, y]) => x === b && (!c || y === c));
+		const i = rec.list.findIndex(([x, y, z]) => x === b && (!c || y === c) && (!v || z >= v));
 		return i < 0 ? toast(`Nothing left to record there${S.recGoal === 'all' ? '' : ' (by your goal)'}`) : show(recordCard(i), 'in-book');
 	}
-	if (isDone(b)) { delete S.read[b]; delete S.pos[b] } // (again, from the start)
+	if (isDone(b) && !c) { delete S.read[b]; delete S.pos[b] } // (again, from the start)
 	S.mode = b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? b : null; S.streak = S.bored = 0; S.patience = 10;
-	show(passageCard(b, b === journeyBook() ? 'Your journey' : 'You picked it', c ? [c, versesOf(b, c)[0] || 1] : undefined), 'in-book');
+	show(passageCard(b, b === journeyBook() ? 'Your journey' : 'You picked it', c ? [c, v || versesOf(b, c)[0] || 1] : undefined), 'in-book');
 }
 function help() {
 	const h = document.createElement('div');
@@ -2377,7 +2420,7 @@ function help() {
 		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span>
 		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span>
 		<b>🖍</b><span>Highlight (on the right): pick a colour, then touch a word or drag over words. Hold a word for its Strong’s entry; tap one to hear it</span><b>👥</b><span>Friends: see how far they’ve read; tap one for their comments, recordings and taggings</span></div>
-		<p class="hint">Your journey is every book in about the order it happened. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
+		<p class="hint">Your journey is every book in Bible order (or in about the order it happened: Settings). Swiping left takes you somewhere you haven’t read yet; tap the reference at the top to go to any book, chapter and verse. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist(); askNotes() };
 	document.body.append(h);
 }
@@ -2491,7 +2534,7 @@ async function openSettings() {
 			${ns.length ? `<div class="sub">Commentaries (downloaded once, then offline)</div><div class="chips">${ns.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>` : ''}</details>` }).join('')}</details>
 		<h4>Reading</h4>
 		<div class="chips"><button class="chip lay" data-v="stack">Verse by verse</button><button class="chip lay" data-v="cols">Side by side</button></div>
-		<div class="chips" style="margin-top:6px"><button class="chip ord-c" data-v="chrono">Chronological</button><button class="chip ord-c" data-v="canon">Bible order</button></div>
+		<div class="chips" style="margin-top:6px"><button class="chip ord-c" data-v="canon">Bible order</button><button class="chip ord-c" data-v="chrono">Chronological</button></div>
 		<div class="row"><button class="btn" id="szm">A−</button><span id="szv">${S.size}px</span><button class="btn" id="szp">A+</button></div>
 		<p class="legend">Listening (its speed, translation, whose voice, a sleep timer): hold Listen on a card.</p>
 		<h4>You</h4>
