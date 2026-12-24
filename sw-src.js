@@ -12,6 +12,8 @@
  * - files.json is re-checked in the background (throttled, conditional)
  *   after navigations and when the app comes back to the foreground, and a
  *   changed one is applied to the current cache in place (checkFiles).
+ * - A page can ask for its files to be kept ('keep': Swipe asks for everything
+ *   it can use), and they're downloaded then, not when first requested.
  * - manifest.json is generated for whatever directory asks for it.
  * - An HTML request for anything files.json doesn't list gets 404.html, the
  *   app's one page.
@@ -51,6 +53,7 @@ self.addEventListener('activate', e => e.waitUntil(activate()));
 self.addEventListener('message', e => {
   if (e.data?.type === 'getstatus') e.waitUntil(sendStatus(e.source));
   if (e.data?.type === 'checkupdate') e.waitUntil(checkFiles()); // The app back in the foreground
+  if (e.data?.type === 'keep') e.waitUntil(keep(e.data.paths)); // A page's files, all of them offline (Swipe's)
 });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
@@ -195,6 +198,26 @@ async function tagged(res, ts) {
   const headers = new Headers(res.headers);
   headers.set('x-peak-timestamp', String(ts));
   return new Response(await res.arrayBuffer(), {status: res.status, statusText: res.statusText, headers});
+}
+
+// These files cached now (those listed that aren't, or are older than listed),
+// two at a time, in the order given: a page that's to work offline whatever it's
+// asked for. One that fails waits for the next time.
+let keeping = null;
+async function keep(paths) {
+  await keeping;
+  await ensureFiles();
+  const name = await currentCache();
+  if (!name || !files.size) return;
+  const cache = await caches.open(name);
+  const jobs = [];
+  for (const p of new Set(paths.map(slash))) {
+    if (!files.has(p)) continue;
+    const r = await cache.match(p);
+    if (!r || tsOf(r) < files.get(p)) jobs.push(p);
+  }
+  const worker = async () => { for (let p; (p = jobs.shift());) await fetchInto(p, files.get(p), cache); };
+  await (keeping = Promise.all([worker(), worker()]).finally(() => { keeping = null; }));
 }
 
 // files.json updates without a new service worker (the browser only

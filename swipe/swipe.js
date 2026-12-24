@@ -649,7 +649,7 @@ async function loadRecorded() {
 	const tr = activeTr(), t = texts.get(tr), k = noteKey(tr), any = new Set(), mine = new Set(), others = new Set();
 	const add = (b, c, v1, v2, me, n = 1) => { for (let v = v1; v <= v2; v++) { const x = `${b} ${c}:${v}`; any.add(x); if (me) mine.add(x); if (n > (me ? 1 : 0)) others.add(x) } };
 	if (social.shared()) {
-		const r = await fetch(`${server()}/v1/recorded?tr=${encodeURIComponent(k)}&d=${S.device}`, {headers: authed()});
+		const r = await net(`${server()}/v1/recorded?tr=${encodeURIComponent(k)}&d=${S.device}`, {headers: authed()});
 		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
 		for (const [b, c, v1, v2, me, n] of await r.json()) add(b, c, v1, v2, me, n);
 	} else for (const x of local.get().recordings || []) if (x.tr === k) add(x.b, x.c, x.v1, x.v2, true);
@@ -676,10 +676,10 @@ function recordCard(i) {
 let edList = [];
 async function loadEdits() {
 	const trs = activeTexts().map(t => noteKey(t.path)).join(',');
-	const r = await fetch(`${server()}/v1/review?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
+	const r = await net(`${server()}/v1/review?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
 	const j = await r.json().catch(() => ({}));
 	if (!r.ok) throw new Error(j.error || r.status);
-	const tr = await fetch(`${server()}/v1/tagreview?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
+	const tr = await net(`${server()}/v1/tagreview?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
 	const tj = tr.ok ? await tr.json() : [];
 	edList = [...tj.map(x => ({...x, tag: true})), ...j].filter(e => activeTexts().some(t => noteKey(t.path) === e.tr && t.books.has(e.b)));
 }
@@ -752,6 +752,21 @@ function previousCard(card) {
 // ---- Likes and comments ----
 // The server's API (utils/swipe-server/worker.js), or the same kept in this browser
 const server = () => (S.server || COMMENTS_SERVER).replace(/\/+$/, '');
+// The comments server, offline too: what it last answered (a GET's) is kept and given when there's no connection
+// (or it doesn't answer in 10 seconds); what you send without one waits in the outbox (social.post)
+const NET = 'swipe-net';
+async function net(url, opts = {}) {
+	const get = !opts.method || opts.method === 'GET';
+	try {
+		const r = await fetch(url, {...opts, signal: AbortSignal.timeout(get ? 10e3 : 60e3)});
+		if (get && r.ok) { const copy = r.clone(); caches.open(NET).then(c => c.put(url, copy)).catch(() => {}) }
+		return r;
+	} catch (e) {
+		const hit = get && await caches.open(NET).then(c => c.match(url, {ignoreVary: true})).catch(() => null);
+		if (hit) return hit;
+		throw Object.assign(e, {offline: true});
+	}
+}
 const local = {
 	get: () => load('swipe-social', {comments: [], likes: [], clikes: []}),
 	put: v => save('swipe-social', v),
@@ -804,7 +819,8 @@ const blobs = (() => {
 		r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 	}))).transaction('a', mode).objectStore('a');
 	const req = q => new Promise((res, rej) => { q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error) });
-	return {put: async (k, v) => req((await store('readwrite')).put(v, k)), get: async k => req((await store('readonly')).get(k)), del: async k => req((await store('readwrite')).delete(k))};
+	return {put: async (k, v) => req((await store('readwrite')).put(v, k)), get: async k => req((await store('readonly')).get(k)), del: async k => req((await store('readwrite')).delete(k)),
+		keys: async () => req((await store('readonly')).getAllKeys())};
 })();
 // A recording's address to play: the comments server's or this device's; a tnefar (what's posted now) decoded to a
 // WAV here first, only it fetched (its Opus master stays on the server). The last few decoded are kept
@@ -817,7 +833,7 @@ async function audioSrc(key) {
 	if (!here && !tn) return audioUrl(key); // (an older recording: Opus, played as it is)
 	if (!objectUrls.has(key)) {
 		objectUrls.set(key, (async () => {
-			const b = here ? await blobs.get(key) : await fetch(audioUrl(key)).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() });
+			const b = here ? await blobs.get(key) : await net(audioUrl(key)).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() });
 			if (!b) throw new Error('it isn’t on this device');
 			return URL.createObjectURL(tn || b.type === TNEFAR_TYPE ? await bibleAudio.wav(new Uint8Array(await b.arrayBuffer())) : b);
 		})().catch(err => { objectUrls.delete(key); throw err }));
@@ -825,6 +841,37 @@ async function audioSrc(key) {
 	}
 	return objectUrls.get(key);
 }
+// ---- The outbox: what you send while there's no connection (likes, comments, recordings, edits, taggings, views),
+// in IndexedDB (a recording's sound too), sent in order once there is one. A comment, recording or tagging waiting
+// shows as yours meanwhile ----
+const outbox = (() => {
+	let n = 0, sending = null;
+	const all = async () => { const ks = (await blobs.keys()).filter(k => String(k).startsWith('out:')).sort(); return Promise.all(ks.map(async key => ({key, ...await blobs.get(key)}))) };
+	async function add(path, body) {
+		const key = `out:${String(Date.now()).padStart(15, '0')}:${n++}`;
+		if (body.audio instanceof Blob) await blobs.put(key.replace('out:', 'idb:out') + 'a', body.audio); // (played from here meanwhile)
+		await blobs.put(key, {path, body, ts: Date.now()});
+	}
+	const drop = async key => { await blobs.del(key); await blobs.del(key.replace('out:', 'idb:out') + 'a').catch(() => {}) };
+	// Sent in order; stopped at the first that can't get through (tried again later); one the server refuses is dropped
+	const send = () => sending ||= (async () => {
+		let sent = 0;
+		try {
+			for (const x of await all()) {
+				try { await social.send(x.path, x.body) } catch (e) {
+					if (e.offline || e.status === 401) break;
+					toast(`Couldn’t send it: ${e.message}`);
+				}
+				await drop(x.key); sent++;
+			}
+		} finally { sending = null }
+		if (sent) { social.reset(); if (current?.kind === 'passage') fillCounts(deck.querySelector('.card:last-child'), current) }
+	})();
+	addEventListener('online', () => send());
+	document.addEventListener('visibilitychange', () => document.hidden || send());
+	setInterval(() => send(), 60e3);
+	return {add, all, drop, send};
+})();
 const social = {
 	cache: new Map(),
 	shared: () => !!server(),
@@ -832,33 +879,52 @@ const social = {
 		const k = b + ' ' + c;
 		if (fresh || !this.cache.has(k)) this.cache.set(k, (async () => {
 			if (!server()) return local.chapter(b, c);
+			let d;
 			try {
-				const r = await fetch(`${server()}/v1/chapter?b=${b}&c=${c}&d=${encodeURIComponent(S.device)}`, {headers: authed()});
+				const r = await net(`${server()}/v1/chapter?b=${b}&c=${c}&d=${encodeURIComponent(S.device)}`, {headers: authed()});
 				if (!r.ok) throw new Error(r.status);
-				return await r.json();
-			} catch (e) { this.cache.delete(k); return {comments: [], likes: [], offline: true} }
+				d = await r.json();
+			} catch (e) { this.cache.delete(k); d = {comments: [], likes: [], offline: true} }
+			// (yours still in the outbox: as if sent)
+			for (const {key, path, body: x, ts} of await outbox.all().catch(() => [])) {
+				if (x.b !== b || x.c !== c) continue;
+				const it = {...x, id: key, ts, mine: true, pending: true, likes: 0, name: x.name || myName(), ...(x.audio instanceof Blob && {audio: key.replace('out:', 'idb:out') + 'a'})};
+				if (path === 'comment') d.comments = [...d.comments, it];
+				if (path === 'recording') d.recordings = [...(d.recordings || []).filter(r => !(r.mine && r.tr === x.tr && r.v1 === x.v1 && r.v2 === x.v2)), it];
+			}
+			return d;
 		})());
 		return this.cache.get(k);
 	},
 	// like, comment, recording, edit; with a recording (audio: a Blob), as a form
-	async post(path, body) {
+	// (no connection, or others waiting before it: into the outbox, sent when there is one)
+	async post(path, body, opts) {
 		if (!server()) { await local[path](body); return true }
+		if (path === 'delete' && String(body.comment || body.recording).startsWith('out:')) { await outbox.drop(body.comment || body.recording); this.reset(); return true } // (not sent yet: just not)
+		if (!(await outbox.all()).length) try { return await this.send(path, body, opts) } catch (e) { if (!e.offline) throw e }
+		await outbox.add(path, body);
+		if (path !== 'views') toast('No connection: it’s sent when there is one');
+		this.reset();
+		outbox.send();
+		return 'queued';
+	},
+	async send(path, body, opts) {
 		const x = {...body, d: S.device}, f = new FormData();
 		if (x.audio instanceof Blob) for (const k in x) f.append(k, x[k]);
-		const r = await fetch(`${server()}/v1/${path}`, {method: 'POST', ...(x.audio instanceof Blob ? {body: f, headers: authed()} : {headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify(x)})});
+		const r = await net(`${server()}/v1/${path}`, {method: 'POST', ...opts, ...(x.audio instanceof Blob ? {body: f, headers: authed()} : {headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify(x)})});
 		if (r.status === 401 && S.auth) signOut(); // (its token expired: signed in again next time)
-		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+		if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => ({}))).error || r.status), {status: r.status});
 		return true;
 	},
 	// The server's settings: {google: its Google client id (signing in), or null}
 	config() {
-		return this._config ||= server() ? fetch(`${server()}/v1/config`).then(r => r.json()).catch(() => { this._config = null; return {} }) : Promise.resolve({});
+		return this._config ||= server() ? net(`${server()}/v1/config`).then(r => r.json()).catch(() => { this._config = null; return {} }) : Promise.resolve({});
 	},
 	reset() { this.cache.clear(); this._config = null; bookLikes = null },
 	// Likes by book: {b: n}
 	async books() {
 		if (!server()) { const n = {}; for (const l of local.get().likes) n[l.b] = (n[l.b] || 0) + 1; return n }
-		const r = await fetch(`${server()}/v1/books`);
+		const r = await net(`${server()}/v1/books`);
 		if (!r.ok) throw new Error(r.status);
 		return r.json();
 	},
@@ -964,7 +1030,7 @@ function signIn() {
 		const box = s.querySelector('.gbtn');
 		signIn.done = async ({credential}) => { // (Google calls it: set up once, it's this sheet's)
 			try {
-				const r = await fetch(`${server()}/v1/login`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({credential})}), j = await r.json();
+				const r = await net(`${server()}/v1/login`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({credential})}), j = await r.json();
 				if (!r.ok) throw new Error(j.error || r.status);
 				S.auth = {token: j.token, ...j.user}; persist(); social.reset();
 				done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
@@ -1113,8 +1179,10 @@ const tagCache = new Map();
 async function tagsOf(tr, b, c, fresh) {
 	const k = `${noteKey(tr)} ${b} ${c}`;
 	if (!social.shared()) return Object.entries(S.tagsHere || {}).filter(([x]) => x.startsWith(k + ':')).map(([x, links]) => ({v: +x.split(':')[1], links, mine: true}));
-	if (fresh || !tagCache.has(k)) tagCache.set(k, fetch(`${server()}/v1/tags?tr=${encodeURIComponent(noteKey(tr))}&b=${b}&c=${c}&d=${S.device}`, {headers: authed()}).then(r => r.ok ? r.json() : []).catch(() => []));
-	return tagCache.get(k);
+	if (fresh || !tagCache.has(k)) tagCache.set(k, net(`${server()}/v1/tags?tr=${encodeURIComponent(noteKey(tr))}&b=${b}&c=${c}&d=${S.device}`, {headers: authed()}).then(r => r.ok ? r.json() : []).catch(() => []));
+	// (yours still in the outbox: as if sent)
+	const out = (await outbox.all().catch(() => [])).filter(x => x.path === 'tag' && x.body.tr === noteKey(tr) && x.body.b === b && x.body.c === c);
+	return [...(await tagCache.get(k)).filter(t => !(t.mine && out.some(x => x.body.v === t.v))), ...out.map(x => ({...x.body, id: x.key, ts: x.ts, mine: true, pending: true}))];
 }
 // Your tagging kept: everyone's to see; or your change to another's, for them; the verse done (tagging's progress)
 async function saveTag(card) {
@@ -1339,7 +1407,7 @@ async function notesFor(card) {
 const views = (() => {
 	const q = [];
 	let timer = null;
-	const flush = keepalive => { clearTimeout(timer); if (q.length && server()) fetch(`${server()}/v1/views`, {method: 'POST', keepalive, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({views: q.splice(0), d: S.device})}).catch(() => {}) };
+	const flush = keepalive => { clearTimeout(timer); if (q.length && server()) social.post('views', {views: q.splice(0)}, {keepalive}).catch(() => {}) };
 	addEventListener('visibilitychange', () => document.hidden && flush(true));
 	// (yours counted here at once: the chapter's counts, as the server will have them)
 	return card => setTimeout(async () => {
@@ -1373,8 +1441,9 @@ function progress() {
 }
 const sendProgress = (() => {
 	let t = null;
-	const send = keepalive => { clearTimeout(t); t = null; return S.auth && server() ? fetch(`${server()}/v1/progress`, {method: 'POST', keepalive, headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({progress: progress(), d: S.device})}).catch(() => {}) : Promise.resolve() };
+	const send = keepalive => { clearTimeout(t); t = null; return S.auth && server() ? net(`${server()}/v1/progress`, {method: 'POST', keepalive, headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({progress: progress(), d: S.device})}).catch(() => {}) : Promise.resolve() };
 	addEventListener('visibilitychange', () => document.hidden && t && send(true));
+	addEventListener('online', () => send(false));
 	return {soon: () => { t ||= setTimeout(send, 20000) }, now: () => send(false)};
 })();
 // You and your friends, ranked: this week's verses, days in a row, or how much of the Bible; add one by their code
@@ -1393,7 +1462,7 @@ async function openFriends(add) {
 		await sendProgress.now();
 		if (add) { const code = add; add = null; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { toast(e.message) } }
 		let j;
-		try { const r = await fetch(`${server()}/v1/friends`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
+		try { const r = await net(`${server()}/v1/friends`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
 		catch (e) { body.innerHTML = `<div class="empty">Couldn’t load your friends: ${esc(e.message)}</div>`; return }
 		const by = RANK[S.friendsBy] ? S.friendsBy : 'all', [, val, fmt] = RANK[by];
 		const all = [...(j.me ? [{...j.me, me: true}] : []), ...j.friends].sort((x, y) => val(y) - val(x));
@@ -1428,7 +1497,7 @@ const KINDS = {comment: ['💬', 'Comments', 'Comment'], recording: ['🎙', 'Re
 async function openActivity(code, name, me) {
 	const s = sheet(esc(me ? 'What you’ve posted' : name), '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	let xs;
-	try { const r = await fetch(`${server()}/v1/activity?code=${encodeURIComponent(code)}`, {headers: authed()}); xs = await r.json(); if (!r.ok) throw new Error(xs.error || r.status) }
+	try { const r = await net(`${server()}/v1/activity?code=${encodeURIComponent(code)}`, {headers: authed()}); xs = await r.json(); if (!r.ok) throw new Error(xs.error || r.status) }
 	catch (e) { body.innerHTML = `<div class="empty">Couldn’t load it: ${esc(e.message)}</div>`; return }
 	let only = null;
 	const draw = () => {
@@ -2632,6 +2701,18 @@ async function openSettings() {
 	s.onclick = e => { if (e.target === s) s.close() };
 	s.querySelector('.x').onclick = s.close;
 }
+// Everything the app needs, kept on this device (the service worker downloads what it hasn't got, and keeps it up to
+// date): the app, your translations and commentaries, the Hebrew and Greek with their lexicons and Strong's, and
+// your translations' audio Bibles with the voice that plays them
+async function keepOffline() {
+	const f = await engine.files, ds = f.dicts.map(d => d[0]), langs = [...new Set([...S.trs.map(langOf), S.ui || 'en', 'en'])], trs = S.trs.flatMap(filesOf);
+	const paths = [...f.core.map(c => c[0]).filter(p => !p.startsWith('workbench/')),
+		...trs, ...(S.notes || []), TSK, ORIG.ot, ORIG.nt, 'biblical-hebrew/bible/dict/hbo-tbesh.peak.m77', 'ancient-greek/bible/dict/grc-tbesg.peak.m77',
+		...ds.filter(p => langs.some(l => p.endsWith(`/bible/dict/${l}-strongs.peak.m77`))),
+		...ds.filter(p => trs.some(t => p.startsWith(`${t.split('/')[0]}/bible/audio/${noteKey(t)}-`))), ...ds.filter(p => p.startsWith('tnefar/aux/tnefar-'))];
+	if ('serviceWorker' in navigator) (await navigator.serviceWorker.ready).active?.postMessage({type: 'keep', paths: [...new Set(paths)]});
+}
+addEventListener('online', () => keepOffline().catch(() => {}));
 function status(msg) { const m = $('#loadMsg'); if (m) m.textContent = msg }
 async function loadTexts() {
 	await Promise.all(S.trs.map(p => openText(p).catch(e => { console.warn(p, e); return null })));
@@ -2643,6 +2724,7 @@ async function apply(reload) {
 	persist();
 	document.documentElement.style.setProperty('--size', S.size + 'px');
 	if (reload) { await loadTexts() }
+	keepOffline().catch(() => {});
 	const c = current && has(current.b) ? current : passageCard(journeyBook(), 'Your journey');
 	show(c, 'in-book');
 }
@@ -2784,6 +2866,8 @@ setTimeout(() => {
 		if (!S.helped) help(); else askNotes();
 		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
+		keepOffline().catch(e => console.warn('Keeping it offline:', e));
+		if (server()) outbox.send();
 	} catch (e) {
 		console.error(e);
 		status("Couldn't open the Bible: " + e.message + '. Check your connection and reload.');
