@@ -55,6 +55,11 @@ const NOTE_NAMES = {
 // The Treasury of Scripture Knowledge: not shown, its cross references only pick passages (suggest)
 const TSK = 'english/bible/notes/en-tsk.peak.m77';
 const DEFAULT_TRS = ['english/bible/text/en-bsb.peak.m77']; // (the BSB: plain modern English, and the one the audio Bible reads)
+// The Hebrew Old Testament and the Greek New (STEPBible's, word by word with Strong's numbers), and both as one
+// translation: Original languages
+const ORIG = {ot: 'biblical-hebrew/bible/text/hbo-tahot.peak.m77', nt: 'ancient-greek/bible/text/grc-tagnt.peak.m77'};
+const ORIGINAL = 'original';
+const filesOf = p => p === ORIGINAL ? [ORIG.ot, ORIG.nt] : [p];
 const HEAVY_NOTES = ['english/bible/notes/en-mhc.peak.m77']; // 10 MB: off until chosen
 
 // ---- What's saved ----
@@ -70,7 +75,7 @@ const order = () => S.order === 'canon' ? CANON : CHRONO;
 
 // ---- The engine (peakworker.js): load a file, its headwords, its entries ----
 const engine = (() => {
-	const worker = new Worker('/peakworker.js', {name: JSON.stringify(S.trs)}); // (its name: what to read from the cache early)
+	const worker = new Worker('/peakworker.js', {name: JSON.stringify(S.trs.flatMap(filesOf))}); // (its name: what to read from the cache early)
 	const files = fetch('/files.json', {cache: 'no-cache'}).then(r => r.json());
 	const entry = async path => (await files).dicts.find(d => d[0] === path);
 	const ts = async path => { const f = await files; return ((f.dicts.find(d => d[0] === path) || f.core.find(c => c[0] === path)) || [])[1] || 0 };
@@ -126,7 +131,7 @@ const engine = (() => {
 	};
 })();
 
-const label = path => path.split('/').pop().replace(/\.peak(\.m77)?$/, '').toUpperCase();
+const label = path => path === ORIGINAL ? 'Original languages' : path.split('/').pop().replace(/\.peak(\.m77)?$/, '').toUpperCase();
 const noteKey = path => path.split('/').pop().replace(/\.peak(\.m77)?$/, '');
 const stripTags = s => String(s || '').replace(/<[^>]*>/g, '');
 const REF = /^([0-9a-z]{3}) (\d+)\.(\d+)/;
@@ -170,10 +175,20 @@ class Text {
 		return this.cache.get(k);
 	}
 }
+// Both originals as one translation: the Hebrew's books, then the Greek's
+class Merged {
+	constructor(path, parts) {
+		this.path = path; this.parts = parts; this.books = new Map(); this.chapters = new Map(); this.names = {};
+		for (const t of parts) { for (const [b, cs] of t.books) this.books.set(b, cs); for (const [k, vs] of t.chapters) this.chapters.set(k, vs); Object.assign(this.names, t.names) }
+	}
+	chapter(b, c) { return this.parts.find(t => t.books.has(b)).chapter(b, c) }
+}
 // A verse's text: the markup (word tags, Strong's) out
 const plain = raw => stripTags(raw).replace(/¶/g, '').replace(/\s+/g, ' ').trim();
 // ...and where its Strong's numbers were (<p-w s=G3056>word</p-w>): {text (as plain's), strongs: [[from, to, 'G3056']]}
 function parseVerse(raw) {
+	// (word by word, the Hebrew's and Greek's: word|transliteration|gloss|Strong's|grammar ¦ ...: each word with its Strong's)
+	if (/<p-il\b/.test(raw)) raw = stripTags(raw).split(' ¦ ').map(w => { const [x, , , sn] = w.split('|'), n = /[GH]\d+/.exec(sn || '')?.[0]; return x && (n ? `<p-w s=${n}>${x.trim()}</p-w>` : x.trim()) }).filter(Boolean).join(' ').replace(/־ /g, '־');
 	let text = '', gap = false;
 	const strongs = [];
 	for (const [, s, inner, other] of String(raw).matchAll(/<p-w s="?([^">\s]+)"?>([^<]*)<\/p-w>|([^<]+|<[^>]*>)/g)) {
@@ -262,6 +277,10 @@ class Notes {
 // ---- What's loaded ----
 const texts = new Map(), notes = new Map();
 async function openText(path) {
+	if (path === ORIGINAL) {
+		if (!texts.has(path)) { const ts = (await Promise.all(filesOf(path).map(openText))).filter(Boolean); if (!ts.length) return null; texts.set(path, new Merged(path, ts)) }
+		return texts.get(path);
+	}
 	const did = await engine.open(path); if (did == null) return null;
 	if (!texts.has(path)) { const t = new Text(path, did, await engine.heads(did)); await t.loadNames().catch(() => {}); texts.set(path, t) }
 	return texts.get(path);
@@ -981,7 +1000,7 @@ function verseBlock(ts, chs, b, c, v, cols, para) {
 	const multi = ts.length > 1;
 	const lines = ts.map((t, i) => {
 		const x = verseIn(t, chs[i], b, c, v);
-		return `<span class="tr t${i}${x?.edited ? ' edited' : ''}" data-p="${esc(t.path)}">${i || cols ? '' : `<span class="vn">${v}</span>`}${multi ? `<span class="tl">${esc(label(t.path))}</span>` : ''}${x ? verseHtml(x.text, langOf(t.path), hlOf(t.path, b, c, v), x.strongs) : '<span class="missing">—</span>'}</span>`;
+		return `<span class="tr t${i}${x?.edited ? ' edited' : ''}" data-p="${esc(t.path)}"${/[\u0590-\u05ff]/.test(x?.text) ? ' dir="rtl"' : ''}>${i || cols ? '' : `<span class="vn">${v}</span>`}${multi ? `<span class="tl">${esc(label(t.path))}</span>` : ''}${x ? verseHtml(x.text, langOf(t.path), hlOf(t.path, b, c, v), x.strongs) : '<span class="missing">—</span>'}</span>`;
 	});
 	const a = `data-v="${v}"${para ? ' data-para="1"' : ''}`;
 	return cols ? `<div class="verse" ${a} style="--n:${ts.length}"><div class="vn-row"><span class="vn">${v}</span></div>${lines.join('')}</div>` : `<p class="verse" ${a}>${lines.join('')}</p>`;
@@ -1068,7 +1087,6 @@ function recordHere(el, card) {
 // ---- Tagging: a verse's words linked to the Hebrew (OT) or Greek (NT) they translate, from STEPBible's tagged
 // texts. Tap a Hebrew or Greek word, then the words above that translate it; again, and it's unlinked. Kept
 // when you move on (yours: everyone sees it; your change to a friend's: theirs to take, in their Review). ----
-const ORIG = {ot: 'biblical-hebrew/bible/text/hbo-tahot.peak.m77', nt: 'ancient-greek/bible/text/grc-tagnt.peak.m77'};
 const origOf = b => CANON.indexOf(b) >= CANON.indexOf('mat') ? ORIG.nt : ORIG.ot;
 // The original's words: [{w: word, tr: transliteration, g: gloss, s: Strong's}]
 async function origWords(b, c, v) {
@@ -2530,6 +2548,7 @@ async function openSettings() {
 		<div class="chips" id="picked"></div>
 		<p class="legend">Shown together, in the order you tap them. Commentaries show in each verse’s comments.</p>
 		<details class="lang"><summary>Change translations and commentaries</summary>
+		<div class="chips" style="margin:8px 0 4px 12px"><button class="chip tr-chip" data-p="${ORIGINAL}" title="The Hebrew Old Testament and the Greek New, word by word: tap a word for its entry">${label(ORIGINAL)}</button></div>
 		${[...langs.filter(l => [...trs, ...nts].some(p => dir(p) === l)), ...langs.filter(l => ![...trs, ...nts].some(p => dir(p) === l))].map(l => { const ns = nps.filter(d => dir(d[0]) === l); return `<details class="lang" style="margin-left:12px"${[...trs, ...nts].some(p => dir(p) === l) ? ' open' : ''}><summary>${title(l)}</summary><div class="chips">${bibles.filter(d => dir(d[0]) === l).map(d => `<button class="chip tr-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(label(d[0]))}</button>`).join('')}</div>
 			${ns.length ? `<div class="sub">Commentaries (downloaded once, then offline)</div><div class="chips">${ns.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>` : ''}</details>` }).join('')}</details>
 		<h4>Reading</h4>

@@ -118,6 +118,10 @@ $(STEP_TSV) &: $(wildcard dict_src/stepbible/*.txt) utils/stepbibletotsv.py
 dict_src/english/bible/text/en-kjvs.tsv: $(wildcard dict_src/ebible/eng-kjv2006/*.usfm) utils/usfmstrongstotsv.py
 	python3 utils/usfmstrongstotsv.py $@ 'King James Version (1769) with Strong’s numbers: tap a word for its Greek or Hebrew. Public domain, from <a href="https://ebible.org/find/details.php?id=eng-kjv2006">eBible</a>' $(sort $(wildcard dict_src/ebible/eng-kjv2006/*.usfm))
 
+# The World English Bible (its Protestant canon, WEBP) with Strong's numbers, from eBible's engwebp USFM (dict_src/ebible/eng-webp)
+dict_src/english/bible/text/en-webp.tsv: $(wildcard dict_src/ebible/eng-webp/*.usfm) utils/usfmstrongstotsv.py
+	python3 utils/usfmstrongstotsv.py --para $@ 'World English Bible with Strong’s numbers: tap a word for its Greek or Hebrew (the numbers are eBible’s, matched to the words by machine: some are off). Public domain, from <a href="https://ebible.org/find/details.php?id=engwebp">eBible</a>' $(sort $(wildcard dict_src/ebible/eng-webp/*.usfm))
+
 meta:
 	mkdir -p meta
 # Its misa77 compressor (level 13), the portable C++ path, so peakgen.wasm's is the same
