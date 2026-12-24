@@ -63,6 +63,8 @@ button { font: inherit; color: inherit; cursor: pointer }
 .verse .vn { font: 700 11px/1 system-ui, sans-serif; color: var(--theme-glow); vertical-align: super; margin-right: 5px; opacity: .9 }
 .tr { display: block }
 .tr + .tr { margin-top: 4px }
+.gloss .tr [data-g] { display: inline-block; text-align: center; vertical-align: top; line-height: 1.25; margin-bottom: .3em }
+.gloss .tr [data-g]::after { content: attr(data-g); display: block; font: 500 .48em/1.2 system-ui, sans-serif; color: #fffc; letter-spacing: 0; direction: ltr; max-width: 9em; margin: 1px auto 0 }
 .tr .tl { font: 700 9px/1 system-ui, sans-serif; letter-spacing: .08em; color: #fffc; background: #fff2; border-radius: 4px; padding: 2px 4px; margin-right: 6px; vertical-align: 3px; text-shadow: none }
 .tr.t1, .tr.t2 { color: #fffffff0; font-size: .94em }
 .tr i { color: #fffa }

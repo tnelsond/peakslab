@@ -70,6 +70,8 @@ const S = Object.assign({
 for (const k in S.hl) if (typeof S.hl[k] === 'string') S.hl[k] = {y: S.hl[k]}; // (highlights from before colours: yellow)
 S.device ||= (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
 const persist = () => save(KEY, S);
+const glosses = () => document.documentElement.classList.toggle('gloss', !!S.gloss); // (Settings: each Hebrew and Greek word's gloss under it)
+glosses();
 if (!S.canon) { S.order = 'canon'; S.canon = 1 } // (Bible order became the default: chronological was everyone's before)
 const order = () => S.order === 'canon' ? CANON : CHRONO;
 
@@ -187,8 +189,19 @@ class Merged {
 const plain = raw => stripTags(raw).replace(/¶/g, '').replace(/\s+/g, ' ').trim();
 // ...and where its Strong's numbers were (<p-w s=G3056>word</p-w>): {text (as plain's), strongs: [[from, to, 'G3056']]}
 function parseVerse(raw) {
-	// (word by word, the Hebrew's and Greek's: word|transliteration|gloss|Strong's|grammar ¦ ...: each word with its Strong's)
-	if (/<p-il\b/.test(raw)) raw = stripTags(raw).split(' ¦ ').map(w => { const [x, , , sn] = w.split('|'), n = /[GH]\d+/.exec(sn || '')?.[0]; return x && (n ? `<p-w s=${n}>${x.trim()}</p-w>` : x.trim()) }).filter(Boolean).join(' ').replace(/־ /g, '־');
+	// (word by word, the Hebrew's and Greek's: word|transliteration|gloss|Strong's|grammar ¦ ...: each word with its
+	// Strong's number and its gloss, [from, to, 'H430', 'God'])
+	if (/<p-il\b/.test(raw)) {
+		let text = '';
+		const strongs = [];
+		for (const w of stripTags(raw).split(' ¦ ')) {
+			const [x = '', , g = '', sn] = w.split('|').map(f => f.replace(/¶/g, '').trim());
+			if (!x) continue;
+			if (text && !text.endsWith('־')) text += ' '; // (joined by a maqaf: one)
+			strongs.push([text.length, (text += x).length, /[GH]\d+/.exec(sn || '')?.[0] || '', g]);
+		}
+		return {text, strongs};
+	}
 	let text = '', gap = false;
 	const strongs = [];
 	for (const [, s, inner, other] of String(raw).matchAll(/<p-w s="?([^">\s]+)"?>([^<]*)<\/p-w>|([^<]+|<[^>]*>)/g)) {
@@ -227,8 +240,8 @@ const langOf = path => noteKey(path).split('-')[0];
 function verseHtml(text, lang = 'en', marks, strongs, cut) {
 	const xs = wordsOf(text, lang, cut);
 	return xs.map((x, i) => {
-		const sn = x.w != null && strongs?.find(([a, z]) => x.at >= a && x.at < z)?.[2];
-		if (x.w != null) return `<span data-w="${x.w}"${sn ? ` data-s="${esc(sn)}"` : ''}${marks?.has(x.w) ? ` data-hl="${marks.get(x.w)}"` : ''}>${esc(x.s)}</span>`;
+		const st = x.w != null && strongs?.find(([a, z]) => x.at >= a && x.at < z), sn = st?.[2], gl = st?.[3] && st[0] === x.at && st[3]; // (a gloss: under the original's word, Glosses on)
+		if (x.w != null) return `<span data-w="${x.w}"${sn ? ` data-s="${esc(sn)}"` : ''}${gl ? ` data-g="${esc(gl)}"` : ''}${marks?.has(x.w) ? ` data-hl="${marks.get(x.w)}"` : ''}>${esc(x.s)}</span>`;
 		const h = esc(x.s).replace(/\{/g, '<i>').replace(/\}/g, '</i>'), c = marks?.get(xs[i - 1]?.w);
 		return c && c === marks.get(xs[i + 1]?.w) && /^\s+$/.test(x.s) ? `<span data-hl="${c}">${h}</span>` : h;
 	}).join('');
@@ -2553,6 +2566,7 @@ async function openSettings() {
 			${ns.length ? `<div class="sub">Commentaries (downloaded once, then offline)</div><div class="chips">${ns.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>` : ''}</details>` }).join('')}</details>
 		<h4>Reading</h4>
 		<div class="chips"><button class="chip lay" data-v="stack">Verse by verse</button><button class="chip lay" data-v="cols">Side by side</button></div>
+		<div class="chips" style="margin-top:6px"><button class="chip gl-c" title="Each Hebrew and Greek word’s meaning in English, under it">Glosses under the Hebrew and Greek</button></div>
 		<div class="chips" style="margin-top:6px"><button class="chip ord-c" data-v="canon">Bible order</button><button class="chip ord-c" data-v="chrono">Chronological</button></div>
 		<div class="row"><button class="btn" id="szm">A−</button><span id="szv">${S.size}px</span><button class="btn" id="szp">A+</button></div>
 		<p class="legend">Listening (its speed, translation, whose voice, a sleep timer): hold Listen on a card.</p>
@@ -2573,11 +2587,13 @@ async function openSettings() {
 		s.querySelector('#picked').innerHTML = trs.map((p, i) => `<span class="chip on"><span class="ord">${i + 1}</span>${esc(label(p))}</span>`).join('') || '<span class="legend">Pick at least one</span>';
 		s.querySelectorAll('.nt-chip').forEach(c => c.classList.toggle('on', nts.includes(c.dataset.p)));
 		s.querySelectorAll('.lay').forEach(c => c.classList.toggle('on', c.dataset.v === S.layout));
+		s.querySelector('.gl-c').classList.toggle('on', !!S.gloss);
 		s.querySelectorAll('.ord-c').forEach(c => c.classList.toggle('on', c.dataset.v === S.order));
 	};
 	s.querySelectorAll('.tr-chip').forEach(c => c.onclick = () => { const i = trs.indexOf(c.dataset.p); i >= 0 ? trs.splice(i, 1) : trs.push(c.dataset.p); drawChips() });
 	s.querySelectorAll('.nt-chip').forEach(c => c.onclick = () => { const i = nts.indexOf(c.dataset.p); i >= 0 ? nts.splice(i, 1) : nts.push(c.dataset.p); drawChips() });
 	s.querySelectorAll('.lay').forEach(c => c.onclick = () => { S.layout = c.dataset.v; drawChips() });
+	s.querySelector('.gl-c').onclick = () => { S.gloss = !S.gloss; glosses(); drawChips() };
 	s.querySelectorAll('.ord-c').forEach(c => c.onclick = () => { S.order = c.dataset.v; drawChips() });
 	const size = d => { S.size = Math.max(13, Math.min(28, S.size + d)); s.querySelector('#szv').textContent = S.size + 'px'; document.documentElement.style.setProperty('--size', S.size + 'px') };
 	s.querySelector('#szm').onclick = () => size(-1);
@@ -2601,7 +2617,7 @@ async function openSettings() {
 		a.querySelector('#in')?.addEventListener('click', async () => { await signIn(); drawAcct() });
 	};
 	drawAcct();
-	const close = s.close, was = () => JSON.stringify([S.layout, S.size, S.order, S.notes, S.server]), before = was();
+	const close = s.close, was = () => JSON.stringify([S.layout, S.size, S.order, S.notes, S.server, S.gloss]), before = was();
 	s.close = () => {
 		close();
 		S.name = s.querySelector('#nm').value.trim().slice(0, 40);
