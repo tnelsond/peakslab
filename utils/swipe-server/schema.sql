@@ -63,6 +63,10 @@ CREATE TABLE IF NOT EXISTS views ( -- verses looked at (once a day a device)
 	b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL, n INTEGER NOT NULL,
 	PRIMARY KEY (b, c, v)
 );
+CREATE TABLE IF NOT EXISTS viewed ( -- who has seen which verse (signed in: their id; else the device): each counted once from them for what they've read
+	who TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL,
+	PRIMARY KEY (who, b, c, v)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS progress ( -- a signed-in person's friend code, and how far they've read (the app's numbers, JSON)
 	id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, data TEXT NOT NULL, ts INTEGER NOT NULL
 );

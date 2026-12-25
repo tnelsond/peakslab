@@ -19,7 +19,7 @@
 //   POST /v1/delete  {comment or recording: id, d}: yours, gone (its recording too)
 //   POST /v1/flag    {comment or recording: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
 //   POST /v1/views   {views: [[b, c, v], ...], fill, d}: verses looked at (the app sends each once a day a device); the chapter has them: views {v: n}
-//                                     (fill: [[b, c, v], ...], up to 2000: verses read before views were counted, one view each if they have none)
+//                                     (fill: [[b, c, v], ...], up to 2000: verses you've read, a view each you aren't counted in yet)
 //   POST /v1/progress {progress} (signed in): how far you've read, for your friends (the app's own numbers: pct, week, streak, ...)
 //   GET  /v1/state (signed in) -> {data, ts}: what you've read, on every device (the app's own: it merges it with
 //                                     its own and sends it back); data null and ts 0, none yet
@@ -59,6 +59,7 @@
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
 const LIMIT = {comments: 20, recordings: 120, edits: 200, tags: 600, per: 3600e3}; // At most these an hour from a device (and from an address)
 const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
+const EACH = "json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')"; // (a [b, c, v] of a json_each)
 const ONLINE = 150e3; // Online: the app open (/v1/here) in the last 2½ minutes
 const ASKS = 30; // At most these friend requests a day from a person
 const FLAGS = 3; // Reported by this many people: hidden, until a moderator looks (README)
@@ -319,10 +320,16 @@ export default {
 			const now = Date.now();
 			if (url.pathname === '/v1/views') { // Verses looked at: counted
 				const vs = (Array.isArray(p.views) ? p.views : []).slice(0, 100).filter(([b, c, v]) => BOOKS.has(b) && int(c) && int(v));
-				if (vs.length) await db.batch(vs.map(([b, c, v]) => db.prepare('INSERT INTO views (b, c, v, n) VALUES (?, ?, ?, 1) ON CONFLICT (b, c, v) DO UPDATE SET n = n + 1').bind(b, c, v)));
-				// fill: verses read before views were counted: one view each, if they have none (any number of times: still one)
-				const fill = (Array.isArray(p.fill) ? p.fill : []).slice(0, 2000).filter(x => Array.isArray(x) && BOOKS.has(x[0]) && int(x[1]) && int(x[2]));
-				if (fill.length) await db.prepare("INSERT INTO views (b, c, v, n) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), 1 FROM json_each(?) WHERE true ON CONFLICT (b, c, v) DO NOTHING").bind(JSON.stringify(fill)).run();
+				// (and who has seen each: viewed, so the verses you read are each counted once from you, whatever else)
+				const mark = list => db.prepare(`INSERT OR IGNORE INTO viewed (who, b, c, v) SELECT ?2, ${EACH} FROM json_each(?1)`).bind(JSON.stringify(list), d);
+				if (vs.length) await db.batch([...vs.map(([b, c, v]) => db.prepare('INSERT INTO views (b, c, v, n) VALUES (?, ?, ?, 1) ON CONFLICT (b, c, v) DO UPDATE SET n = n + 1').bind(b, c, v)), mark(vs)]);
+				// fill: verses you've read: a view each that you aren't counted in yet (read before views were counted, or swiped past)
+				const fill = [...new Map((Array.isArray(p.fill) ? p.fill : []).slice(0, 2000).filter(x => Array.isArray(x) && BOOKS.has(x[0]) && int(x[1]) && int(x[2])).map(x => [x.join(' '), x.slice(0, 3)])).values()];
+				if (fill.length) await db.batch([
+					db.prepare(`INSERT INTO views (b, c, v, n) SELECT ${EACH}, 1 FROM json_each(?1)
+						WHERE NOT EXISTS (SELECT 1 FROM viewed x WHERE x.who = ?2 AND x.b = json_extract(value, '$[0]') AND x.c = json_extract(value, '$[1]') AND x.v = json_extract(value, '$[2]'))
+						ON CONFLICT (b, c, v) DO UPDATE SET n = n + 1`).bind(JSON.stringify(fill), d),
+					mark(fill)]);
 				return json(req, {ok: true, filled: fill.length});
 			}
 			if (url.pathname === '/v1/progress') {

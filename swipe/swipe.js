@@ -1063,7 +1063,7 @@ function signIn() {
 			try {
 				const r = await net(`${server()}/v1/login`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({credential})}), j = await r.json();
 				if (!r.ok) throw new Error(j.error || r.status);
-				S.auth = {token: j.token, ...j.user}; persist(); social.reset(); here.check(); sync();
+				S.auth = {token: j.token, ...j.user}; persist(); social.reset(); here.check(); sync().then(fillViews);
 				done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
 			} catch (e) { toast('Couldn’t sign in: ' + e.message) }
 		};
@@ -1472,17 +1472,18 @@ const views = (() => {
 	}, 2000);
 	return Object.assign(shown, {add});
 })();
-// The verses you'd read before views were counted (or that weren't seen long enough): a view each if they have
-// none, once (the server takes them only where there are none, so other devices doing it too count nothing more)
+// The verses you've read: a view each that you aren't counted in yet (read before views were counted), once for
+// each of you (signed in, or this device); the server knows whose views it has, so other devices count nothing more
 async function fillViews() {
-	if (S.viewsFilled || !server()) return;
+	const who = S.auth?.id || S.device;
+	if (S.viewsFilled === who || !server()) return;
 	const all = [];
 	for (const [b, cs] of Object.entries(trackOf('read').read || {})) for (const [c, r] of Object.entries(cs)) for (const v of expand(r)) all.push([b, +c, v]);
 	for (let i = 0; i < all.length; i += 2000) {
-		const r = await net(`${server()}/v1/views`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({views: [], fill: all.slice(i, i + 2000), d: S.device})});
+		const r = await net(`${server()}/v1/views`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({views: [], fill: all.slice(i, i + 2000), d: S.device})});
 		if (!r.ok || (await r.json()).filled == null) return; // (a server from before fill: next time)
 	}
-	S.viewsFilled = 1; persist(); social.reset();
+	S.viewsFilled = who; persist(); social.reset();
 }
 
 // ---- Friends: how far you've read (the Bible, this week, today, days in a row, books finished, where), sent
