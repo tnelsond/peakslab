@@ -1240,9 +1240,19 @@ async function tagEl(card) {
 	const R = card.kind === 'tagrev', path = card.path ||= activeTr(), {b, c, v1: v} = card, t = texts.get(path) || await openText(path), lang = langOf(path);
 	const [ch, ow, all] = await Promise.all([t.chapter(b, c), origWords(b, c, v), R ? [] : tagsOf(path, b, c)]);
 	const text = ch.get(v)?.text || '', mine = all.find(x => x.v === v && x.mine), others = all.filter(x => x.v === v && !x.mine);
-	if (!card.cut) Object.assign(card, unpackTag(R ? card.links : mine?.links));
+	// A translation with its own Strong's numbers (BSB, KJVS, ULT...) comes tagged: its words linked by them, shown, nothing to do
+	const own = R ? [] : (ch.get(v)?.strongs || []).filter(x => x[2]), built = own.length > 0;
+	if (built) {
+		const nums = x => [...String(x).matchAll(/([GH])0*(\d+)/g)].map(m => m[1] + m[2]), ws = wordsOf(text, lang).filter(x => x.word), links = {};
+		ow.forEach((o, i) => {
+			const want = new Set(nums(o.s));
+			const hit = ws.filter(w => own.some(([f, z, sn]) => w.at < z && f < w.at + w.s.length && nums(sn).some(n => want.has(n)))).map(w => w.w);
+			if (hit.length) links[i] = hit;
+		});
+		Object.assign(card, {links, cut: []});
+	} else if (!card.cut) Object.assign(card, unpackTag(R ? card.links : mine?.links));
 	const was = R && card.was && unpackTag(card.was).links; // (a change to yours: what yours is)
-	let sel = null, edit = !R, view = card, cutting = false; // (view: whose you see: yours, or someone else's)
+	let sel = null, edit = !R && !built, view = card, cutting = false; // (view: whose you see: yours, or someone else's)
 	const el = document.createElement('div');
 	el.className = 'card tagcard' + (R ? ' rev' : '');
 	const heb = origOf(b) === ORIG.ot, name = bookName(b);
@@ -1250,8 +1260,9 @@ async function tagEl(card) {
 			<button class="refbtn">${avatar(b)}<span><b>${esc(name)} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(path))}</small></span></button></div>
 		<div class="card-body scroll">
 			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
+			${built ? `<div class="ed-who">✓ <b>${esc(label(path))}</b> is tagged already: its words come linked to the ${heb ? 'Hebrew' : 'Greek'} by its own Strong’s numbers. Nothing to tag here. To tag, read a translation without them (Settings → Bibles).</div>` : ''}
 			<div class="tg-verse"></div>
-			<div class="tg-tools"><button class="cutbtn">✂ Split a word</button>${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
+			<div class="tg-tools"${built ? ' hidden' : ''}><button class="cutbtn">✂ Split a word</button>${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
 			<div class="tg-orig" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
 		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="metarow"><div class="meta"></div></div></div>
@@ -1273,7 +1284,7 @@ async function tagEl(card) {
 		el.classList.toggle('cutting', cutting);
 		el.querySelector('.cutbtn').classList.toggle('on', cutting);
 		const n = Object.values(view.links).filter(ws => ws.length).length;
-		el.querySelector('.meta').textContent = R ? `${n} of ${ow.length} words linked${was ? ' · changed ones marked' : ''}`
+		el.querySelector('.meta').textContent = built ? `${n} of ${ow.length} ${heb ? 'Hebrew' : 'Greek'} words linked · tap one to see its words` : R ? `${n} of ${ow.length} words linked${was ? ' · changed ones marked' : ''}`
 			: `${n} of ${ow.length} ${heb ? 'Hebrew' : 'Greek'} words linked · you’ve tagged ${(n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`)(Object.keys(trackOf('tag').read).reduce((m, x) => m + readCount(x, trackOf('tag')), 0))}${others.length ? ` · ${others.length} other${others.length === 1 ? '' : 's'} tagged it` : ''}`;
 	};
 	const editing = () => edit && view === card;
@@ -1296,7 +1307,7 @@ async function tagEl(card) {
 		s.querySelector('.post').onclick = () => s.close();
 		draw();
 	};
-	chips.forEach(ch => ch.onclick = () => { if (!editing()) return; cutting = false; sel = sel === +ch.dataset.i ? null : +ch.dataset.i; paint() });
+	chips.forEach(ch => ch.onclick = () => { if (!editing() && !built) return; cutting = false; sel = sel === +ch.dataset.i ? null : +ch.dataset.i; paint() });
 	vEl.addEventListener('click', e => {
 		const w = e.target.closest('[data-w]'); if (!w || !editing()) return;
 		const x = +w.dataset.w;
@@ -2576,7 +2587,7 @@ function openGoto(b0 = null, c0 = null, here = null) {
 		if (!b) { // The books
 			const bs = bookMatch(q.value.replace(/\s*\d+([:.]\d*)?\s*$/, ''), T.books);
 			box.innerHTML = `<p class="legend"><a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a> · ${R ? `Recording ${esc(label(rec.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve ${T.word}.</p>
-				<div class="shelf">${bs.map(x => `<button data-b="${x}" class="${x === jb ? 'here' : ''} ${T.count(x) >= totalVerses(x) ? 'done' : ''}">${avatar(x)}${esc(bookName(x))}</button>`).join('')}</div>`;
+				<div class="shelf">${bs.map(x => `<button data-b="${x}" class="${x === jb ? 'here' : ''} ${T.count(x) >= totalVerses(x) ? 'done' : ''}">${avatar(x)}${esc(bookName(x))}${x === jb ? '<small class="now">Your journey</small>' : ''}</button>`).join('')}</div>`;
 			box.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { b = bt.dataset.b; q.value = ''; draw() });
 			box.querySelector('.to-prog').onclick = e => { e.preventDefault(); s.close(); openProgress() };
 		} else if (!c) { // Its chapters
