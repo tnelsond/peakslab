@@ -379,6 +379,7 @@ function markRead(b, c, v1, v2, count = true, st = S) {
 			const k = `${b} ${c}:${v}`, d = today();
 			if (set.has(v)) st.again[k] = (st.again[k] || 0) + 1;
 			st.days[d] = (st.days[d] || 0) + 1;
+			if (st === S && (S.track || 'read') === 'read') views.add(b, c, v); // (read: a view, however quickly)
 		}
 		set.add(v);
 	}
@@ -1432,7 +1433,8 @@ async function fillCounts(el, card) {
 		bindAud(el.querySelector('.voices'));
 		return;
 	}
-	el.querySelector('.meta').textContent = social.shared() ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}` : ''; // (comments: the button's)
+	const n = Math.min(...versesOf(card.b, card.c).filter(v => v >= card.v1 && v <= card.v2).map(v => timesRead(card.b, card.c, v)), Infinity);
+	el.querySelector('.meta').textContent = [n && n < Infinity ? `You’ve read it ${n === 1 ? 'once' : `${n} times`}` : '', social.shared() ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '); // (comments: the button's)
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
 async function notesFor(card) {
@@ -1450,22 +1452,38 @@ const views = (() => {
 	let timer = null;
 	const flush = keepalive => { clearTimeout(timer); if (q.length && server()) social.post('views', {views: q.splice(0)}, {keepalive}).catch(() => {}) };
 	addEventListener('visibilitychange', () => document.hidden && flush(true));
-	// (yours counted here at once: the chapter's counts, as the server will have them)
-	return card => setTimeout(async () => {
-		if (current !== card || !server()) return;
+	// A verse seen (once a day a device): counted, here at once too (the chapter's counts, as the server will have them)
+	const add = (b, c, v) => {
+		if (!server()) return;
 		if (S.viewed?.day !== today()) S.viewed = {day: today(), k: []};
-		const d = await social.chapter(card.b, card.c);
-		for (let v = card.v1; v <= card.v2; v++) {
-			const k = `${card.b} ${card.c}:${v}`;
-			if (S.viewed.k.includes(k)) continue;
-			S.viewed.k.push(k); q.push([card.b, card.c, v]);
-			if (d.views) d.views[v] = (d.views[v] || 0) + 1;
-		}
-		persist();
-		if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
+		const k = `${b} ${c}:${v}`;
+		if (S.viewed.k.includes(k)) return;
+		S.viewed.k.push(k); q.push([b, c, v]);
+		social.chapter(b, c).then(d => { if (d.views) d.views[v] = (d.views[v] || 0) + 1 }).catch(() => {});
 		clearTimeout(timer); timer = setTimeout(flush, 15000);
+	};
+	// A card looked at (2 seconds): its verses seen. (A verse marked read is seen too: markRead)
+	const shown = card => setTimeout(async () => {
+		if (current !== card || !server()) return;
+		for (let v = card.v1; v <= card.v2; v++) add(card.b, card.c, v);
+		persist();
+		await social.chapter(card.b, card.c).catch(() => {});
+		if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
 	}, 2000);
+	return Object.assign(shown, {add});
 })();
+// The verses you'd read before views were counted (or that weren't seen long enough): a view each if they have
+// none, once (the server takes them only where there are none, so other devices doing it too count nothing more)
+async function fillViews() {
+	if (S.viewsFilled || !server()) return;
+	const all = [];
+	for (const [b, cs] of Object.entries(trackOf('read').read || {})) for (const [c, r] of Object.entries(cs)) for (const v of expand(r)) all.push([b, +c, v]);
+	for (let i = 0; i < all.length; i += 2000) {
+		const r = await net(`${server()}/v1/views`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({views: [], fill: all.slice(i, i + 2000), d: S.device})});
+		if (!r.ok || (await r.json()).filled == null) return; // (a server from before fill: next time)
+	}
+	S.viewsFilled = 1; persist(); social.reset();
+}
 
 // ---- Friends: how far you've read (the Bible, this week, today, days in a row, books finished, where), sent
 // to the comments server when you're signed in, for the people who follow you ----
@@ -3076,7 +3094,7 @@ setTimeout(() => {
 		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 		keepOffline().catch(e => console.warn('Keeping it offline:', e));
-		if (server()) { outbox.send(); sync() }
+		if (server()) { outbox.send(); sync().then(fillViews).catch(() => {}) }
 	} catch (e) {
 		console.error(e);
 		status("Couldn't open the Bible: " + e.message + '. Check your connection and reload.');

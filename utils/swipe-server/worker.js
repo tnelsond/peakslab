@@ -18,7 +18,8 @@
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
 //   POST /v1/delete  {comment or recording: id, d}: yours, gone (its recording too)
 //   POST /v1/flag    {comment or recording: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
-//   POST /v1/views   {views: [[b, c, v], ...], d}: verses looked at (the app sends each once a day a device); the chapter has them: views {v: n}
+//   POST /v1/views   {views: [[b, c, v], ...], fill, d}: verses looked at (the app sends each once a day a device); the chapter has them: views {v: n}
+//                                     (fill: [[b, c, v], ...], up to 2000: verses read before views were counted, one view each if they have none)
 //   POST /v1/progress {progress} (signed in): how far you've read, for your friends (the app's own numbers: pct, week, streak, ...)
 //   GET  /v1/state (signed in) -> {data, ts}: what you've read, on every device (the app's own: it merges it with
 //                                     its own and sends it back); data null and ts 0, none yet
@@ -319,7 +320,10 @@ export default {
 			if (url.pathname === '/v1/views') { // Verses looked at: counted
 				const vs = (Array.isArray(p.views) ? p.views : []).slice(0, 100).filter(([b, c, v]) => BOOKS.has(b) && int(c) && int(v));
 				if (vs.length) await db.batch(vs.map(([b, c, v]) => db.prepare('INSERT INTO views (b, c, v, n) VALUES (?, ?, ?, 1) ON CONFLICT (b, c, v) DO UPDATE SET n = n + 1').bind(b, c, v)));
-				return json(req, {ok: true});
+				// fill: verses read before views were counted: one view each, if they have none (any number of times: still one)
+				const fill = (Array.isArray(p.fill) ? p.fill : []).slice(0, 2000).filter(x => Array.isArray(x) && BOOKS.has(x[0]) && int(x[1]) && int(x[2]));
+				if (fill.length) await db.prepare("INSERT INTO views (b, c, v, n) SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), 1 FROM json_each(?) WHERE true ON CONFLICT (b, c, v) DO NOTHING").bind(JSON.stringify(fill)).run();
+				return json(req, {ok: true, filled: fill.length});
 			}
 			if (url.pathname === '/v1/progress') {
 				const data = JSON.stringify(p.progress || {});
