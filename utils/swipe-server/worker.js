@@ -18,7 +18,8 @@
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
 //   POST /v1/delete  {comment or recording: id, d}: yours, gone (its recording too)
 //   POST /v1/flag    {comment or recording: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
-//   POST /v1/views   {views: [[b, c, v], ...], fill, d}: verses looked at (the app sends each once a day a device); the chapter has them: views {v: n}
+//   POST /v1/views   {views: [[b, c, v], ...], review, fill, day, d}: verses looked at, counted once a day a person (day: the app's,
+//                                     YYYY-MM-DD); review: looked at in the review, counted each time; the chapter has them: views {v: n}
 //                                     (fill: [[b, c, v], ...], up to 2000: verses you've read, a view each you aren't counted in yet)
 //   POST /v1/progress {progress} (signed in): how far you've read, for your friends (the app's own numbers: pct, week, streak, ...)
 //   GET  /v1/state (signed in) -> {data, ts}: what you've read, on every device (the app's own: it merges it with
@@ -318,18 +319,19 @@ export default {
 			if (user && await db.prepare('SELECT 1 FROM users WHERE id = ? AND banned = 1').bind(user.id).first()) return bad(req, 'You can’t post here', 403);
 			if (user) p.name = user.name;
 			const now = Date.now();
-			if (url.pathname === '/v1/views') { // Verses looked at: counted
-				const vs = (Array.isArray(p.views) ? p.views : []).slice(0, 100).filter(([b, c, v]) => BOOKS.has(b) && int(c) && int(v));
-				// (and who has seen each: viewed, so the verses you read are each counted once from you, whatever else)
-				const mark = list => db.prepare(`INSERT OR IGNORE INTO viewed (who, b, c, v) SELECT ?2, ${EACH} FROM json_each(?1)`).bind(JSON.stringify(list), d);
-				if (vs.length) await db.batch([...vs.map(([b, c, v]) => db.prepare('INSERT INTO views (b, c, v, n) VALUES (?, ?, ?, 1) ON CONFLICT (b, c, v) DO UPDATE SET n = n + 1').bind(b, c, v)), mark(vs)]);
-				// fill: verses you've read: a view each that you aren't counted in yet (read before views were counted, or swiped past)
-				const fill = [...new Map((Array.isArray(p.fill) ? p.fill : []).slice(0, 2000).filter(x => Array.isArray(x) && BOOKS.has(x[0]) && int(x[1]) && int(x[2])).map(x => [x.join(' '), x.slice(0, 3)])).values()];
-				if (fill.length) await db.batch([
-					db.prepare(`INSERT INTO views (b, c, v, n) SELECT ${EACH}, 1 FROM json_each(?1)
-						WHERE NOT EXISTS (SELECT 1 FROM viewed x WHERE x.who = ?2 AND x.b = json_extract(value, '$[0]') AND x.c = json_extract(value, '$[1]') AND x.v = json_extract(value, '$[2]'))
-						ON CONFLICT (b, c, v) DO UPDATE SET n = n + 1`).bind(JSON.stringify(fill), d),
-					mark(fill)]);
+			if (url.pathname === '/v1/views') { // Verses looked at: counted, once a day a person (in the review: each time)
+				const list = (x, max) => [...new Map((Array.isArray(x) ? x : []).slice(0, max).filter(x => Array.isArray(x) && BOOKS.has(x[0]) && int(x[1]) && int(x[2])).map(x => [x.slice(0, 3).join(' '), x.slice(0, 3)])).values()];
+				const vs = list(p.views, 300), rv = list(p.review, 300), fill = list(p.fill, 2000), day = /^\d{4}-\d\d-\d\d$/.test(p.day) ? p.day : new Date().toISOString().slice(0, 10);
+				const yet = `NOT EXISTS (SELECT 1 FROM viewed x WHERE x.who = ?2 AND x.b = json_extract(value, '$[0]') AND x.c = json_extract(value, '$[1]') AND x.v = json_extract(value, '$[2]')`; // (…AND what)
+				const count = (xs, when, ...more) => db.prepare(`INSERT INTO views (b, c, v, n) SELECT ${EACH}, 1 FROM json_each(?1) WHERE ${when} ON CONFLICT (b, c, v) DO UPDATE SET n = n + 1`).bind(JSON.stringify(xs), ...more);
+				// (who has seen each, and the day they last did: viewed; the verses read before views were counted (fill): no day)
+				const mark = (xs, dated) => db.prepare(`INSERT INTO viewed (who, b, c, v, day) SELECT ?2, ${EACH}, ${dated ? '?3' : 'NULL'} FROM json_each(?1) WHERE true
+					ON CONFLICT (who, b, c, v) DO UPDATE SET day = COALESCE(excluded.day, day)`).bind(JSON.stringify(xs), d, ...(dated ? [day] : []));
+				const st = [];
+				if (vs.length) st.push(count(vs, `${yet} AND x.day IS ?3)`, d, day), mark(vs, true)); // (seen today already: not again)
+				if (rv.length) st.push(count(rv, 'true'), mark(rv, true)); // (the review's: each time)
+				if (fill.length) st.push(count(fill, `${yet})`, d), mark(fill, false)); // (not counted from you at all yet: once)
+				if (st.length) await db.batch(st);
 				return json(req, {ok: true, filled: fill.length});
 			}
 			if (url.pathname === '/v1/progress') {

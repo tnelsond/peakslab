@@ -912,7 +912,8 @@ const social = {
 			} catch (e) { this.cache.delete(k); d = {comments: [], likes: [], offline: true} }
 			// (yours still in the outbox: as if sent)
 			// (views not sent yet, or in the outbox: counted, as they will be)
-			if (d.views) for (const v of [...views.waiting(b, c), ...(await outbox.all().catch(() => [])).filter(o => o.path === 'views').flatMap(o => o.body.views.filter(x => x[0] === b && x[1] === c).map(x => x[2]))]) d.views[v] = (d.views[v] || 0) + 1;
+			views.unsent(d, b, c);
+			if (d.views) for (const [, , v] of (await outbox.all().catch(() => [])).filter(o => o.path === 'views').flatMap(o => [...o.body.views, ...(o.body.review || [])].filter(x => x[0] === b && x[1] === c))) d.views[v] = (d.views[v] || 0) + 1;
 			for (const {key, path, body: x, ts} of await outbox.all().catch(() => [])) {
 				if (x.b !== b || x.c !== c) continue;
 				const it = {...x, id: key, ts, mine: true, pending: true, likes: 0, name: x.name || myName(), ...(x.audio instanceof Blob && {audio: key.replace('out:', 'idb:out') + 'a'})};
@@ -1452,27 +1453,37 @@ async function notesFor(card) {
 const views = (() => {
 	const q = [];
 	let timer = null;
-	const flush = keepalive => { clearTimeout(timer); timer = null; if (q.length && server()) social.post('views', {views: q.splice(0)}, {keepalive}).catch(() => {}) };
+	const flush = keepalive => {
+		clearTimeout(timer); timer = null;
+		if (!q.length || !server()) return;
+		const xs = q.splice(0);
+		social.post('views', {views: xs.filter(x => !x[3]).map(x => x.slice(0, 3)), review: xs.filter(x => x[3]).map(x => x.slice(0, 3)), day: today()}, {keepalive}).catch(() => {});
+	};
 	addEventListener('visibilitychange', () => document.hidden && flush(true));
-	// A verse seen (once a day a device): counted, here at once too (the chapter's counts, as the server will have them)
-	const add = (b, c, v) => {
+	// A verse seen: counted once a day (the server: once a day a person, whatever the device), in the review each time;
+	// here at once too (the chapter's counts, as the server will have them)
+	const add = (b, c, v, review = false) => {
 		if (!server()) return;
 		if (S.viewed?.day !== today()) S.viewed = {day: today(), k: []};
 		const k = `${b} ${c}:${v}`;
-		if (S.viewed.k.includes(k)) return;
-		S.viewed.k.push(k); q.push([b, c, v]);
-		social.chapter(b, c).then(d => { if (d.views) d.views[v] = (d.views[v] || 0) + 1 }).catch(() => {});
+		if (!review && S.viewed.k.includes(k)) return;
+		if (!S.viewed.k.includes(k)) S.viewed.k.push(k);
+		const x = [b, c, v, review];
+		q.push(x);
+		social.chapter(b, c).then(d => count(d, x)).catch(() => {});
 		timer ||= setTimeout(flush, 15000); // (sent 15 seconds after the first, however many come meanwhile)
 	};
 	// A card looked at (2 seconds): its verses seen. (A verse marked read is seen too: markRead)
 	const shown = card => setTimeout(async () => {
 		if (current !== card || !server()) return;
-		for (let v = card.v1; v <= card.v2; v++) add(card.b, card.c, v);
+		for (let v = card.v1; v <= card.v2; v++) add(card.b, card.c, v, !!card.review || card.kind === 'tagrev');
 		persist();
 		await social.chapter(card.b, card.c).catch(() => {});
-		if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
+		if (current === card && card.kind === 'passage') fillCounts(deck.querySelector('.card:last-child'), card);
 	}, 2000);
-	return Object.assign(shown, {add, waiting: (b, c) => q.filter(x => x[0] === b && x[1] === c).map(x => x[2])});
+	// (one not sent yet counted in a chapter's counts: once, whether here or when they're fetched)
+	const count = (d, x) => { if (d.views && x.in !== d) { d.views[x[2]] = (d.views[x[2]] || 0) + 1; x.in = d } };
+	return Object.assign(shown, {add, unsent: (d, b, c) => q.filter(x => x[0] === b && x[1] === c).forEach(x => count(d, x))});
 })();
 // The verses you've read: a view each that you aren't counted in yet (read before views were counted), once for
 // each of you (signed in, or this device); the server knows whose views it has, so other devices count nothing more
@@ -1687,7 +1698,7 @@ async function show(card, enter = 'in-up') {
 	card.t0 = performance.now();
 	if (card.kind === 'passage' && !card.review) seen(card.b);
 	if (card.kind === 'passage' && !card.review && !card.ad && !inList()) { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
-	if (card.kind === 'passage' && !card.rec && S.view !== 'tag') views(card);
+	if ((card.kind === 'passage' && !card.rec && S.view !== 'tag') || card.kind === 'edit' || card.kind === 'tagrev') views(card); // (Review's: each time)
 	if (card.kind === 'passage' && !inList()) S.readAt = {at: Date.now(), b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
 	persist();
 	if (card.kind === 'empty') { speech.stop(); return showEmpty() }

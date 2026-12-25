@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS views ( -- verses looked at (once a day a device)
 	PRIMARY KEY (b, c, v)
 );
 CREATE TABLE IF NOT EXISTS viewed ( -- who has seen which verse (signed in: their id; else the device): each counted once from them for what they've read
-	who TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL,
+	who TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL, day TEXT, -- day: when they last saw it (theirs, YYYY-MM-DD)
 	PRIMARY KEY (who, b, c, v)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS progress ( -- a signed-in person's friend code, and how far they've read (the app's numbers, JSON)
@@ -101,5 +101,7 @@ CREATE TABLE IF NOT EXISTS tag_votes ( -- a friend's tagging approved (ok 1) or 
 	PRIMARY KEY (tag, device)
 );
 
+-- A database made before viewed's day (December 2026): add it, once
+--   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE viewed ADD COLUMN day TEXT"
 -- A database made before the masters (tnefar recordings, December 2026): add them, once
 --   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE recordings ADD COLUMN master TEXT; ALTER TABLE comments ADD COLUMN master TEXT"
