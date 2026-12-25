@@ -1436,8 +1436,26 @@ async function fillCounts(el, card) {
 		bindAud(el.querySelector('.voices'));
 		return;
 	}
-	const n = Math.min(...versesOf(card.b, card.c).filter(v => v >= card.v1 && v <= card.v2).map(v => timesRead(card.b, card.c, v)), Infinity);
-	el.querySelector('.meta').textContent = [n && n < Infinity ? `You’ve read it ${n === 1 ? 'once' : `${n} times`}` : '', social.shared() && s.views != null ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '); // (comments: the button's)
+	const m = el.querySelector('.meta'); // (just the views; tapped: how many times you've read it, which friends have seen it)
+	m.innerHTML = social.shared() && s.views != null ? `<button class="vw">${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}</button>` : '';
+	m.querySelector('.vw')?.addEventListener('click', () => openViews(card, s.views));
+}
+// A passage's views: how many, how many times you've read it, and which of your friends have seen it (and when)
+async function openViews(card, n) {
+	const {b, c, v1, v2} = card, t = Math.min(...versesOf(b, c).filter(v => v >= v1 && v <= v2).map(v => timesRead(b, c, v)), Infinity);
+	const s = sheet(`Views · ${esc(bookName(b))} ${refText(b, c, v1, v2)}`, `<div class="set">
+		<p><b>${n.toLocaleString()}</b> view${n === 1 ? '' : 's'}, everyone’s (each person once a day; in the review, each time)</p>
+		<p>${t && t < Infinity ? `You’ve read it <b>${t === 1 ? 'once' : `${t} times`}</b>` : 'You haven’t read it yet'}</p>
+		<h4>Your friends who’ve seen it</h4><div class="rows" id="vwho"><p class="legend">Loading…</p></div></div>`);
+	const box = s.querySelector('#vwho');
+	if (!S.auth) return box.innerHTML = '<p class="legend">Sign in (Settings) to see which of your friends have.</p>';
+	try {
+		const r = await net(`${server()}/v1/viewers?b=${b}&c=${c}&v1=${v1}&v2=${v2}`, {headers: authed()});
+		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+		const fs = await r.json(), day = d => !d ? 'before views were counted' : d === today() ? 'today' : d === today(1) ? 'yesterday' : new Date(d + 'T12:00').toLocaleDateString();
+		box.innerHTML = fs.map(f => `<div class="trrow">${f.picture ? `<img class="me" src="${esc(f.picture)}" alt="" referrerpolicy="no-referrer">` : `<span class="av" style="background:hsl(${hue(f.name)} 55% 48%)">${esc((f.name || '?')[0].toUpperCase())}</span>`}<span class="nm"><b>${esc(f.name || 'Anonymous')}</b><small>${day(f.day)}</small></span></div>`).join('')
+			|| '<p class="legend">None of your friends yet</p>';
+	} catch (e) { box.innerHTML = `<p class="legend">Couldn’t load them${e.offline ? ': no connection' : ''}</p>` }
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
 async function notesFor(card) {

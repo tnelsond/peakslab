@@ -45,6 +45,8 @@
 //   GET  /v1/tagreview?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, links, name, ts, base, was}]: your friends' taggings you
 //                                     haven't judged, and changes to yours (base: yours; was: its links now)
 //   POST /v1/tagreview {tag, ok} (signed in): a friend's tagging approved or not; a change to yours taken (yours becomes it) or not
+//   GET  /v1/viewers?b=gen&c=1&v1=1&v2=1 (signed in) -> [{name, picture, day}]: which of your friends have seen it (day: when
+//                                     they last did, theirs; null: read before views were counted)
 //   GET  /v1/collabs -> [{id, name, lang, base, by, ts, verses, mine}]: the translations made together (the newest
 //                                     first): each verse anyone's translation of it, as a correction (POST /v1/edit, tr: its id), the
 //                                     most approved shown; base: the translation it's made from (its file, the app's)
@@ -235,6 +237,14 @@ export default {
 					UNION ALL SELECT 'edit', id, tr, b, c, v, v, text, NULL, NULL, ts FROM edits WHERE device = ?1 AND hidden = 0
 				) ORDER BY ts DESC LIMIT 300`).bind(who).all();
 				return json(req, r.results.map(x => ({...x, id: String(x.id)})));
+			}
+			if (req.method === 'GET' && url.pathname === '/v1/viewers') { // Which of your friends have seen a passage, the day each last did
+				if (!user) return bad(req, 'Sign in first', 401);
+				const b = url.searchParams.get('b'), c = +url.searchParams.get('c'), v1 = +url.searchParams.get('v1'), v2 = +url.searchParams.get('v2') || v1;
+				if (!BOOKS.has(b) || !int(c) || !int(v1) || !int(v2) || v2 < v1) return bad(req, 'Which verses?');
+				const r = await db.prepare(`SELECT u.name, u.picture, MAX(x.day) AS day FROM viewed x JOIN follows f ON f.who = ?1 AND f.whom = x.who JOIN users u ON u.id = x.who
+					WHERE x.b = ?2 AND x.c = ?3 AND x.v BETWEEN ?4 AND ?5 GROUP BY x.who ORDER BY day DESC LIMIT 200`).bind(user.id, b, c, v1, v2).all();
+				return json(req, r.results);
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/collabs') { // The translations made together
 				const r = await db.prepare(`SELECT x.id, x.name, x.lang, x.base, x.ts, u.name AS by, x.owner = ? AS mine,
