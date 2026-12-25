@@ -19,7 +19,8 @@
 	--card: #fff; --soft: #f6f2ec; --text: #1d1915; --muted: #7a6e62; --line: #e9e0d4; --accent: #ff3d6e;
 	--theme: #f0b45a; --theme-glow: #ffd27a;
 	--font: Battambang, "Khmer OS", "Noto Sans Khmer", system-ui, -apple-system, "Segoe UI", sans-serif;
-	--size: 18px; --top: calc(env(safe-area-inset-top) + 58px); --bottom: calc(env(safe-area-inset-bottom) + 104px);
+	--dock: 38px; /* (the friends button, under everything) */
+	--size: 18px; --top: calc(env(safe-area-inset-top) + 58px); --bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 104px);
 	color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) { :root { --card: #1d1a1f; --soft: #262229; --text: #f1e9de; --muted: #a89c90; --line: #39333d } }
@@ -53,6 +54,14 @@ button { font: inherit; color: inherit; cursor: pointer }
 @media (max-width: 400px) { #top .logo { display: none } }
 .icon-btn { flex: none; border: 0; background: none; padding: 5px; border-radius: 10px; display: grid; place-items: center; color: #fff }
 .icon-btn svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 3px #0009) }
+
+/* Friends, at the bottom: how many are online, how many have asked */
+#friendsBtn { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 8px); transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 5px 14px; border: 0; border-radius: 999px; background: #0006; backdrop-filter: blur(6px); color: #fff; font: 700 13px/1 system-ui, var(--font); white-space: nowrap }
+#friendsBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+#friendsBtn .on { display: flex; align-items: center; gap: 5px; font-weight: 600; opacity: .9 }
+#friendsBtn .on::before, .friend .dot { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #35c56a }
+#friendsBtn .on.none::before { background: #fff6 }
+#friendsBtn .n { min-width: 18px; padding: 3px 5px; border-radius: 9px; background: var(--accent); font-size: 11px; text-align: center }
 
 /* A passage: the whole screen */
 #deck { position: fixed; inset: 0; z-index: 2 }
@@ -97,7 +106,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 .chapters button.here { box-shadow: 0 0 0 4px color-mix(in srgb, var(--g2) 40%, transparent) }
 .prow .strip { grid-column: 2 / 4; height: 7px; display: flex; gap: 1px; border-radius: 3px; overflow: hidden }
 .prow .strip i { flex: 1; background: color-mix(in srgb, var(--g1) calc(var(--f) * 100%), var(--line)) }
-.caption { position: absolute; left: 16px; right: 80px; bottom: calc(env(safe-area-inset-bottom) + 18px); text-shadow: 0 1px 4px #000c }
+.caption { position: absolute; left: 16px; right: 80px; bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 18px); text-shadow: 0 1px 4px #000c }
 .caption .why { display: inline-block; margin-top: 6px; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #fff2; backdrop-filter: blur(6px); text-shadow: none }
 .caption .meta { font-size: 13px; opacity: .85; margin-top: 5px }
 .caption .why.ad { background: #fffd; color: #222; text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; font-weight: 800 } /* a psalm break, like an ad */
@@ -105,7 +114,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 .caption .meta b.saved { color: var(--accent) }
 
 /* The buttons on the right (only what no swipe does) */
-.rail { position: absolute; right: 8px; bottom: calc(env(safe-area-inset-bottom) + 24px); display: flex; flex-direction: column; align-items: center; gap: 13px }
+.rail { position: absolute; right: 8px; bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 24px); display: flex; flex-direction: column; align-items: center; gap: 13px }
 .rail button { border: 0; background: none; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 2px; font: 600 12px/1.1 system-ui, sans-serif; text-shadow: 0 1px 3px #000c; padding: 0 }
 .rail .lk.on svg { fill: var(--accent); stroke: var(--accent) }
 .card { -webkit-touch-callout: none }
@@ -133,6 +142,11 @@ button { font: inherit; color: inherit; cursor: pointer }
 .friend .who small { color: var(--muted); font-size: 12px }
 .friend .score { font: 800 15px/1 system-ui, sans-serif; white-space: nowrap }
 .friend { cursor: pointer }
+.friend .dot { display: inline-block; margin-left: 6px; vertical-align: 1px }
+.friend.ask { grid-template-columns: 40px 1fr auto; cursor: default }
+.friend.ask .btns { display: flex; gap: 6px; align-items: center }
+.friend.ask .btn { padding: 8px 14px }
+.friend.ask .btn:disabled { opacity: .55; cursor: default }
 .act { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer }
 .act .ic { font-size: 18px; text-align: center }
 .act .what { min-width: 0; display: flex; flex-direction: column; gap: 3px; align-items: flex-start }
@@ -262,16 +276,16 @@ button { font: inherit; color: inherit; cursor: pointer }
 .recbar.onCard .mic-btn { width: 64px; height: 64px; box-shadow: 0 4px 18px #0008 }
 .recbar.onCard .rec-t { color: #fffc }
 .recbar.onCard .post { border: 0; border-radius: 999px; padding: 10px 20px; background: var(--accent); color: #fff; font: 700 15px system-ui, sans-serif }
-.editcard .card-body { top: calc(env(safe-area-inset-top) + 150px); bottom: calc(env(safe-area-inset-bottom) + 96px); right: 20px; font-size: 21px; gap: 4px }
+.editcard .card-body { top: calc(env(safe-area-inset-top) + 150px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 96px); right: 20px; font-size: 21px; gap: 4px }
 .editcard .prog small { margin-left: 8px; opacity: .8 }
 .editcard .sec { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; opacity: .75; margin-top: 12px; text-shadow: none }
 .ed-who { font-size: 14px; opacity: .9 }
 .diff { line-height: 1.55 }
 .diff del { background: #ff4d6d66; text-decoration: line-through; text-decoration-color: #ffb3c1; border-radius: 3px }
 .diff ins { background: #3ddc8466; text-decoration: none; border-radius: 3px }
-.tagcard .card-body { top: calc(env(safe-area-inset-top) + 130px); bottom: calc(env(safe-area-inset-bottom) + 80px); right: 20px; gap: 14px }
-.tagcard.rev .card-body { top: calc(env(safe-area-inset-top) + 150px); bottom: calc(env(safe-area-inset-bottom) + 130px) }
-.tagcard.rev .caption { bottom: calc(env(safe-area-inset-bottom) + 80px) }
+.tagcard .card-body { top: calc(env(safe-area-inset-top) + 130px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 80px); right: 20px; gap: 14px }
+.tagcard.rev .card-body { top: calc(env(safe-area-inset-top) + 150px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 130px) }
+.tagcard.rev .caption { bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 80px) }
 .tg-verse { font-size: calc(var(--size) * 1.15); line-height: 1.7 }
 .tg-verse [data-w] { border-radius: 4px; padding: 1px 0; cursor: pointer }
 .tg-verse [data-w].sel { text-decoration: underline 3px #fff; text-underline-offset: 7px; text-decoration-skip-ink: none }
@@ -297,7 +311,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 .og.on i { color: #fff }
 .og.changed::after { content: '✎'; position: absolute; margin: -8px 0 0 44px; font-size: 12px }
 .tagcard.rev:not(.editing) .og { pointer-events: none }
-.judge { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 22px); display: flex; gap: 10px }
+.judge { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 22px); display: flex; gap: 10px }
 .judge button { flex: 1; border: 0; border-radius: 999px; padding: 13px 0; font: 700 15px system-ui, sans-serif; background: #fff2; color: #fff; backdrop-filter: blur(6px) }
 .judge .yes { background: #2fb36d } .judge .no { background: #d6455d }
 .edit textarea { width: 100%; resize: vertical; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 16px; line-height: 1.5; background: var(--soft); color: var(--text) }
@@ -374,6 +388,7 @@ details.lang .chips { padding: 6px 0 4px }
 @keyframes count { to { stroke-dashoffset: 0 } }
 #match .tap { margin: 18px 0 0; font-size: 13px; opacity: .65 }
 @media (min-width: 760px) { .card-body { left: max(24px, calc(50% - 340px)); right: max(90px, calc(50% - 340px)) } .caption { left: max(16px, calc(50% - 340px)) } .rail { right: max(10px, calc(50% - 420px)) } }
+@media (max-height: 640px) { .rail { gap: 7px } .rail svg { width: 26px; height: 26px } }
 @media (prefers-reduced-motion: reduce) { .card.in-up, .card.in-down, .card.in-book, .card.in-save { animation-duration: .01s } #bg canvas.scene { transition: opacity .3s } }
 </style>
 </head>
@@ -383,11 +398,10 @@ details.lang .chips { padding: 6px 0 4px }
 <header id="top">
 	<div class="logo"><img src="/peakslab.svg" alt="PeakSlab Swipe"></div>
 	<nav id="modes"><button data-m="read" class="on">Read</button><button data-m="review">Saved <span class="n"></span></button><button data-m="tag">Tag</button><button data-m="record">Record</button><button data-m="edits">Review</button></nav>
-	<button class="icon-btn" id="friendsBtn" title="Friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button>
-	<button class="icon-btn" id="shelfBtn" title="Books and progress"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
 	<button class="icon-btn" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
 </header>
 <main id="deck"></main>
+<button id="friendsBtn" title="Friends"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg><span>Friends</span><span class="on" hidden></span><b class="n" hidden></b></button>
 <div id="loading"><div><div class="spin"></div><div id="loadMsg">Opening the Bible…</div></div></div>
 <div id="toast" hidden></div>
 <script src="/swipe/themes.js"></script>

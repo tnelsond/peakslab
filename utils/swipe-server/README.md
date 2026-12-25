@@ -13,7 +13,8 @@ It's a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with a D1
   Listen plays them in place of the phone's speech.
 - corrections: a verse's text as someone thinks it should be, in a translation (one per device a verse)
 - views: how many times each verse has been looked at
-- friends (added by friend code, both ways), and how far each signed-in person has read
+- friends (both ways: added by friend code, or asked, from the suggestions or by email, and accepted), how far each
+  signed-in person has read, and when they last had the app open (who's online)
 
 A recording is two files: what's played, its tnefar (made in the app from the take: 700 bps, about 90 bytes a second,
 1 KB a verse), and its master, the take as recorded, Opus at 16 kbps, mono (where there's no Opus, AAC at 32 kbps): 2 KB
@@ -26,9 +27,13 @@ recording: only Opus, at 24 kbps). A database made before the masters needs thei
 People sign in with Google to comment, record and correct (liking needs no account). Signed in, you're your Google
 account on every device: your Google name is on what you post, and your likes, recordings and corrections are yours
 wherever you sign in. Google's ID token is checked once against Google's keys (`/v1/login`); the server then gives
-its own token, signed with `SESSION_KEY`, good for 180 days. Emails are kept (in `users`) only for moderation.
+its own token, signed with `SESSION_KEY`, good for 180 days. Emails are kept (in `users`) for moderation and so
+friends who know yours can ask to add you; they're never sent to anyone.
 Without `GOOGLE_CLIENT_ID` there's no signing in: anyone can post, under whatever name they type, each copy of the
 app known by a random device id. Either way a person (or an address) can only post so much in an hour.
+
+A server from before friend requests (December 2026) needs their table, before the new `worker.js` is deployed. `schema.sql`
+only adds what's missing: `npx wrangler d1 execute peakslab-swipe --remote --file schema.sql`, then `npx wrangler deploy`
 
 ## Set it up
 
@@ -70,6 +75,10 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - `POST /v1/views {views: [[b, c, v], ...], d}`: verses looked at; `GET /v1/chapter` has them as `views: {v: n}`
 - Friends (signed in): `POST /v1/progress {progress}`, `POST /v1/follow {code, off}`, `GET /v1/friends` → `{me, friends: [{code, name, picture, progress, ts}]}`. Adding a code makes friends both ways; removing, too.
   Each person gets a friend code the first time their progress is sent.
+- Friend requests (signed in): `/v1/friends` also has `requests: [{ref, name, picture, mutual}]` (who's asked you) and
+  `suggested: [{ref, name, picture, mutual, asked}]` (friends' friends, then people who've posted lately).
+  `POST /v1/ask {to: ref}` or `{email}` asks; `POST /v1/answer {from: ref, ok}` accepts or not. Asking by email answers the
+  same whether anyone has that email or not. `POST /v1/here` (each minute the app's open) → `{online, requests}`
 - `POST /v1/delete {comment or recording: id, d}` (yours), `POST /v1/flag {comment or recording: id, reason, d}` (another's)
 - `POST /v1/like {b, c, v1, v2, d}` (a passage), `{comment, d}` or `{note, b, c, d}` (a commentary's paragraph,
   `en-jfb:gen.1.1:0`): on, or off again

@@ -48,10 +48,10 @@ CREATE TABLE IF NOT EXISTS edit_votes ( -- a correction approved (ok 1) or not (
 	edit INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (edit, device)
 );
-CREATE TABLE IF NOT EXISTS users ( -- signed in with Google (the email is kept for moderation, never sent out)
+CREATE TABLE IF NOT EXISTS users ( -- signed in with Google (the email is for moderation and for friends to find you by, never sent out)
 	id TEXT PRIMARY KEY, -- "g:" and the Google id
 	name TEXT NOT NULL, email TEXT NOT NULL, picture TEXT NOT NULL,
-	ts INTEGER NOT NULL, seen INTEGER,
+	ts INTEGER NOT NULL, seen INTEGER, -- seen: when the app was last open (online: a moment ago)
 	banned INTEGER NOT NULL DEFAULT 0 -- 1: can't post (UPDATE users SET banned = 1 WHERE email = ...)
 );
 CREATE TABLE IF NOT EXISTS flags ( -- a comment or recording reported: by whom, why
@@ -70,6 +70,12 @@ CREATE TABLE IF NOT EXISTS follows ( -- friends: a row each way (who sees whom)
 	who TEXT NOT NULL, whom TEXT NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (who, whom)
 );
+CREATE TABLE IF NOT EXISTS friend_requests ( -- who has asked whom to be friends (suggested, or by email); gone once they are
+	who TEXT NOT NULL, whom TEXT NOT NULL, status TEXT NOT NULL, ts INTEGER NOT NULL, -- 'pending', or 'no' (kept, so it isn't asked again)
+	PRIMARY KEY (who, whom)
+);
+CREATE INDEX IF NOT EXISTS friend_requests_whom ON friend_requests (whom, status);
+CREATE INDEX IF NOT EXISTS users_email ON users (lower(email));
 CREATE TABLE IF NOT EXISTS tags ( -- a verse's words linked to the Hebrew or Greek, by someone; base: a change to another's tagging
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL,

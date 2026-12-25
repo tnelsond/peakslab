@@ -21,7 +21,13 @@
 //   POST /v1/views   {views: [[b, c, v], ...], d}: verses looked at (the app sends each once a day a device); the chapter has them: views {v: n}
 //   POST /v1/progress {progress} (signed in): how far you've read, for your friends (the app's own numbers: pct, week, streak, ...)
 //   POST /v1/follow  {code, off} (signed in): a friend, by their friend code: friends both ways, or not any more
-//   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress, stats}, friends: [{code, name, picture, progress, stats, ts}]}
+//   POST /v1/ask     {to} (someone suggested: their ref) or {email} (signed in): asked to be your friend, for them to say yes to
+//                                     (by email, the answer's the same whether anyone has that email or not)
+//   POST /v1/answer  {from, ok} (signed in): someone who asked you (their ref): friends, or not (they aren't told)
+//   POST /v1/here    (signed in; the app sends it each minute it's open) -> {online, requests}: how many friends have it
+//                                     open now, how many people have asked you
+//   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress, stats}, friends: [{code, name, picture, progress, stats, ts, online}],
+//                                     requests: [{ref, name, picture, mutual}], suggested: [{ref, name, picture, mutual, asked}]}
 //                                     (stats: {comments, recordings, tags}: how many each has made, here)
 //   GET  /v1/activity?code=CODE (signed in; yours or a friend's) -> [{kind, id, tr, b, c, v1, v2, text, audio, dur, ts}]: what they've
 //                                     posted, the newest first (kind: comment, recording, tag or edit; at most 300)
@@ -44,6 +50,8 @@
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
 const LIMIT = {comments: 20, recordings: 120, edits: 200, tags: 600, per: 3600e3}; // At most these an hour from a device (and from an address)
 const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
+const ONLINE = 150e3; // Online: the app open (/v1/here) in the last 2½ minutes
+const ASKS = 30; // At most these friend requests a day from a person
 const FLAGS = 3; // Reported by this many people: hidden, until a moderator looks (README)
 const MAX_AUDIO = 1 << 20; // 1 MB: 5 minutes at 24 kbps
 const BOOKS = new Set('gen exo lev num deu jos jdg rut 1sa 2sa 1ki 2ki 1ch 2ch ezr neh est job psa pro ecc sol isa jer lam eze dan hos joe amo oba jon mic nah hab zep hag zec mal mat mar luk joh act rom 1co 2co gal eph phi col 1th 2th 1ti 2ti tit phm heb jam 1pe 2pe 1jo 2jo 3jo jud rev'.split(' '));
@@ -118,6 +126,33 @@ async function signedIn(env, req) {
 	} catch (e) { return null }
 }
 
+// Someone as you're shown them before you're friends: a ref good only for you. (Never their friend code, which would
+// make you friends without their yes, nor their id.) byRef: which of these people a ref is
+const refOf = async (env, me, id) => b64u.to(await crypto.subtle.sign('HMAC', await hmac(env), enc(`ref|${me}|${id}`))).slice(0, 22);
+async function byRef(env, me, ref, people) {
+	for (const x of people) if (await refOf(env, me, x.id) === ref) return x;
+	return null;
+}
+// People you may know (?1: you): your friends' friends, then those who've posted lately (their names are on it already;
+// their pictures aren't). Not your friends, nor anyone who's asked you
+const MUTUAL = 'SELECT b.whom AS id, COUNT(*) AS n FROM follows a JOIN follows b ON b.who = a.whom WHERE a.who = ?1 GROUP BY b.whom';
+const SUGGESTED = `WITH mut AS (${MUTUAL}),
+	pub AS (SELECT device AS id, MAX(ts) AS ts FROM (SELECT * FROM (SELECT device, ts FROM comments WHERE hidden = 0 ORDER BY id DESC LIMIT 300)
+		UNION ALL SELECT * FROM (SELECT device, ts FROM recordings WHERE hidden = 0 ORDER BY id DESC LIMIT 300)) GROUP BY device)
+	SELECT u.id, u.name, CASE WHEN mut.n THEN u.picture ELSE '' END AS picture, COALESCE(mut.n, 0) AS mutual,
+		EXISTS (SELECT 1 FROM friend_requests WHERE who = ?1 AND whom = u.id) AS asked
+	FROM users u LEFT JOIN mut ON mut.id = u.id LEFT JOIN pub ON pub.id = u.id
+	WHERE u.id IN (SELECT id FROM mut UNION SELECT id FROM pub) AND u.id != ?1 AND u.banned = 0
+		AND NOT EXISTS (SELECT 1 FROM follows WHERE who = ?1 AND whom = u.id) AND NOT EXISTS (SELECT 1 FROM friend_requests WHERE who = u.id AND whom = ?1)
+	ORDER BY asked, mutual DESC, pub.ts DESC, u.id LIMIT 12`;
+const REQUESTS = `WITH mut AS (${MUTUAL}) SELECT u.id, u.name, u.picture, COALESCE(mut.n, 0) AS mutual FROM friend_requests r JOIN users u ON u.id = r.who
+	LEFT JOIN mut ON mut.id = u.id WHERE r.whom = ?1 AND r.status = 'pending' AND u.banned = 0 ORDER BY r.ts DESC LIMIT 50`;
+// Friends both ways (off: not any more), and nothing left asked between them
+const befriend = (db, a, z, now, off) => db.batch([
+	...[[a, z], [z, a]].map(([x, y]) => off ? db.prepare('DELETE FROM follows WHERE who = ? AND whom = ?').bind(x, y) : db.prepare('INSERT OR IGNORE INTO follows (who, whom, ts) VALUES (?, ?, ?)').bind(x, y, now)),
+	db.prepare('DELETE FROM friend_requests WHERE (who = ?1 AND whom = ?2) OR (who = ?2 AND whom = ?1)').bind(a, z),
+]);
+
 // Too many from this device (or address) this past hour?
 const over = (db, table, d, ip, now, n) => db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE (device = ?1 OR (?2 != '' AND ip = ?2)) AND ts > ?3`).bind(d, ip, now - LIMIT.per).first().then(r => r.n >= n);
 // A POST's fields: JSON, or a multipart form (with a recording); its numbers numbers
@@ -169,12 +204,14 @@ export default {
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/friends') { // You and the people you follow, how far each has read
 				if (!user) return bad(req, 'Sign in first', 401);
-				const row = x => ({code: x.code, name: x.name, picture: x.picture, progress: JSON.parse(x.data || '{}'), stats: {comments: x.nc, recordings: x.nr || 0, tags: x.nt}, ts: x.ts});
-				const q = `SELECT u.name, u.picture, p.code, p.data, p.ts, (SELECT COUNT(*) FROM comments WHERE device = u.id AND hidden = 0) AS nc,
+				const row = x => ({code: x.code, name: x.name, picture: x.picture, progress: JSON.parse(x.data || '{}'), stats: {comments: x.nc, recordings: x.nr || 0, tags: x.nt}, ts: x.ts, online: x.seen > Date.now() - ONLINE});
+				const q = `SELECT u.name, u.picture, u.seen, p.code, p.data, p.ts, (SELECT COUNT(*) FROM comments WHERE device = u.id AND hidden = 0) AS nc,
 					(SELECT SUM(v2 - v1 + 1) FROM recordings WHERE device = u.id AND hidden = 0) AS nr, (SELECT COUNT(*) FROM tags WHERE device = u.id AND base IS NULL) AS nt
 					FROM users u JOIN progress p ON p.id = u.id`;
-				const [me, fs] = await db.batch([db.prepare(`${q} WHERE u.id = ?`).bind(user.id), db.prepare(`${q} JOIN follows f ON f.whom = u.id WHERE f.who = ? ORDER BY f.ts`).bind(user.id)]);
-				return json(req, {me: me.results[0] ? row(me.results[0]) : null, friends: fs.results.map(row)});
+				const [me, fs, rq, sg] = await db.batch([db.prepare(`${q} WHERE u.id = ?`).bind(user.id), db.prepare(`${q} JOIN follows f ON f.whom = u.id WHERE f.who = ? ORDER BY f.ts`).bind(user.id),
+					db.prepare(REQUESTS).bind(user.id), db.prepare(SUGGESTED).bind(user.id)]);
+				const people = xs => Promise.all(xs.map(async ({id, asked, ...x}) => ({ref: await refOf(env, user.id, id), ...x, ...(asked != null && {asked: !!asked})})));
+				return json(req, {me: me.results[0] ? row(me.results[0]) : null, friends: fs.results.map(row), requests: await people(rq.results), suggested: await people(sg.results)});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/activity') { // A friend's comments, recordings, taggings and corrections (or yours)
 				if (!user) return bad(req, 'Sign in first', 401);
@@ -269,8 +306,39 @@ export default {
 				const f = await db.prepare('SELECT id FROM progress WHERE code = ?').bind(String(p.code || '').trim().toUpperCase()).first();
 				if (!user || !f) return bad(req, 'No one has that friend code', 404);
 				if (f.id === user.id) return bad(req, 'That’s your own code');
-				// Friends both ways: added by either, removed by either
-				await db.batch([[user.id, f.id], [f.id, user.id]].map(([a, z]) => p.off ? db.prepare('DELETE FROM follows WHERE who = ? AND whom = ?').bind(a, z) : db.prepare('INSERT OR IGNORE INTO follows (who, whom, ts) VALUES (?, ?, ?)').bind(a, z, now)));
+				await befriend(db, user.id, f.id, now, p.off); // (added by either, removed by either)
+				return json(req, {ok: true});
+			}
+			if (url.pathname === '/v1/here') { // The app's open: you're online; how many friends are, and who's asked you
+				if (!user) return bad(req, 'Sign in first', 401);
+				const [, on, rq] = await db.batch([
+					db.prepare('UPDATE users SET seen = ? WHERE id = ?').bind(now, user.id),
+					db.prepare('SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id = f.whom WHERE f.who = ? AND u.seen > ?').bind(user.id, now - ONLINE),
+					db.prepare("SELECT COUNT(*) AS n FROM friend_requests r JOIN users u ON u.id = r.who WHERE r.whom = ? AND r.status = 'pending' AND u.banned = 0").bind(user.id),
+				]);
+				return json(req, {online: on.results[0].n, requests: rq.results[0].n});
+			}
+			if (url.pathname === '/v1/ask') { // Asked to be friends: someone suggested, or by their email
+				if (!user) return bad(req, 'Sign in first', 401);
+				const email = String(p.email || '').trim().toLowerCase();
+				if (email ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200 : !p.to) return bad(req, 'Whose email?');
+				if (await db.prepare('SELECT COUNT(*) AS n FROM friend_requests WHERE who = ? AND ts > ?').bind(user.id, now - 864e5).first('n') >= ASKS) return bad(req, 'Too many friend requests for now: try again tomorrow', 429);
+				const to = email ? await db.prepare('SELECT id FROM users WHERE lower(email) = ? AND banned = 0').bind(email).first()
+					: await byRef(env, user.id, p.to, (await db.prepare(SUGGESTED).bind(user.id).all()).results);
+				if (!to) return email ? json(req, {ok: true}) : bad(req, 'They’re not suggested any more', 404);
+				if (to.id === user.id) return bad(req, 'That’s your own email');
+				if (await db.prepare('SELECT 1 FROM follows WHERE who = ? AND whom = ?').bind(user.id, to.id).first()) return bad(req, 'You’re already friends');
+				// They'd asked you: that's both of you. Else theirs to say yes to (asked before: as it was, a no too)
+				if (await db.prepare('SELECT 1 FROM friend_requests WHERE who = ? AND whom = ?').bind(to.id, user.id).first()) await befriend(db, user.id, to.id, now);
+				else await db.prepare("INSERT OR IGNORE INTO friend_requests (who, whom, status, ts) VALUES (?, ?, 'pending', ?)").bind(user.id, to.id, now).run();
+				return json(req, {ok: true});
+			}
+			if (url.pathname === '/v1/answer') { // Someone who asked you: friends, or not
+				if (!user) return bad(req, 'Sign in first', 401);
+				const from = await byRef(env, user.id, p.from, (await db.prepare(REQUESTS).bind(user.id).all()).results);
+				if (!from) return bad(req, 'It’s gone', 404);
+				if (p.ok === true) await befriend(db, user.id, from.id, now);
+				else await db.prepare("UPDATE friend_requests SET status = 'no' WHERE who = ? AND whom = ?").bind(from.id, user.id).run();
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/comment') {

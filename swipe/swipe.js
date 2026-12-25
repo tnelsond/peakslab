@@ -1026,13 +1026,13 @@ const loadScript = src => loadScript[src] ||= new Promise((res, rej) => {
 function signIn() {
 	return new Promise(res => {
 		let done = false;
-		const s = sheet('Sign in', `<p class="legend">Sign in to comment, record and correct. Your Google name shows on what you post; your email stays private.</p><div class="gbtn"></div>`, {onclose: () => done || res(false)});
+		const s = sheet('Sign in', `<p class="legend">Sign in to comment, record and correct. Your Google name shows on what you post; your email is never shown (a friend who knows it can ask to add you).</p><div class="gbtn"></div>`, {onclose: () => done || res(false)});
 		const box = s.querySelector('.gbtn');
 		signIn.done = async ({credential}) => { // (Google calls it: set up once, it's this sheet's)
 			try {
 				const r = await net(`${server()}/v1/login`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({credential})}), j = await r.json();
 				if (!r.ok) throw new Error(j.error || r.status);
-				S.auth = {token: j.token, ...j.user}; persist(); social.reset();
+				S.auth = {token: j.token, ...j.user}; persist(); social.reset(); here.check();
 				done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
 			} catch (e) { toast('Couldn’t sign in: ' + e.message) }
 		};
@@ -1044,7 +1044,7 @@ function signIn() {
 		})().catch(e => { box.textContent = 'Couldn’t open Google sign-in: ' + e.message });
 	});
 }
-function signOut() { S.auth = null; persist(); social.reset(); window.google?.accounts.id.disableAutoSelect() }
+function signOut() { S.auth = null; persist(); social.reset(); here.check(); window.google?.accounts.id.disableAutoSelect() }
 // Your name, asked once (on comments, recordings, corrections), when there's no signing in
 function askName() {
 	if (S.name) return true;
@@ -1446,7 +1446,32 @@ const sendProgress = (() => {
 	addEventListener('online', () => send(false));
 	return {soon: () => { t ||= setTimeout(send, 20000) }, now: () => send(false)};
 })();
-// You and your friends, ranked: this week's verses, days in a row, or how much of the Bible; add one by their code
+// The friends button: how many are online (they have the app open) and how many people have asked you. Asked each
+// minute it's open, which is also what makes you online to them
+const here = (() => {
+	const b = $('#friendsBtn'), on = b.querySelector('.on'), n = b.querySelector('.n');
+	const show = j => {
+		on.hidden = !j; n.hidden = !j?.requests;
+		if (j) { on.textContent = `${j.online} online`; on.classList.toggle('none', !j.online); n.textContent = j.requests }
+	};
+	async function check() {
+		if (!server() || !S.auth) return show(null);
+		if (document.hidden) return;
+		const me = S.auth.id;
+		let j = null;
+		try {
+			const r = await net(`${server()}/v1/here`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({d: S.device})});
+			if (r.ok) j = await r.json();
+		} catch (e) { /* no connection: just the button */ }
+		if (S.auth?.id === me) show(j);
+	}
+	setInterval(check, 60e3);
+	document.addEventListener('visibilitychange', check);
+	addEventListener('online', check); addEventListener('offline', () => show(null));
+	return {check};
+})();
+// You and your friends, ranked: this week's verses, days in a row, or how much of the Bible; who's asked you; add one by
+// their code (friends at once), or by their email or from the suggestions (asked: once they say yes)
 async function openFriends(add) {
 	const s = sheet('You and your friends', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	const vs = n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`;
@@ -1464,6 +1489,9 @@ async function openFriends(add) {
 		let j;
 		try { const r = await net(`${server()}/v1/friends`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
 		catch (e) { body.innerHTML = `<div class="empty">Couldn’t load your friends: ${esc(e.message)}</div>`; return }
+		here.check();
+		const pic = x => x.picture ? `<img src="${esc(x.picture)}" referrerpolicy="no-referrer" alt="">` : `<span class="av" style="background:hsl(${hue(x.name)} 55% 48%)">${esc((x.name || '?')[0])}</span>`;
+		const person = (x, why, btns) => `<div class="friend ask" data-r="${esc(x.ref)}">${pic(x)}<span class="who"><b>${esc(x.name)}</b><small>${x.mutual ? `${x.mutual} mutual friend${x.mutual === 1 ? '' : 's'}` : why}</small></span><span class="btns">${btns}</span></div>`;
 		const by = RANK[S.friendsBy] ? S.friendsBy : 'all', [, val, fmt] = RANK[by];
 		const all = [...(j.me ? [{...j.me, me: true}] : []), ...j.friends].sort((x, y) => val(y) - val(x));
 		// Your profile: each thing you do, and where you stand among your friends in it
@@ -1471,19 +1499,34 @@ async function openFriends(add) {
 		const prof = j.me ? `<div class="profile">${[['all', '📖', 'read'], ['tag', '🏷', 'tagged'], ['rec', '🎙', 'recorded'], ['cmt', '💬', 'comments']].map(([k, ic, w]) =>
 			`<button class="stat" data-k="${k}"><span>${ic}</span><b>${RANK[k][1](j.me).toLocaleString()}</b><small>${w}</small>${j.friends.length ? `<em>#${place(k)} of ${all.length}</em>` : ''}</button>`).join('')}</div>` : '';
 		const where = p => { const b = (p.at || '').split(' ')[0]; return BOOK[b] ? ` · in ${esc(bookName(b))}` : '' };
-		body.innerHTML = prof + `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
+		body.innerHTML = (j.requests?.length ? `<div class="sec">Friend requests</div>${j.requests.map(x => person(x, 'Wants to be your friend', '<button class="btn yes">Accept</button><button class="unf no" title="Decline">×</button>')).join('')}` : '')
+			+ `<div class="sec">Add a friend</div>
+			<div class="row"><input id="fc" placeholder="Their email or friend code" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="send"><button class="btn" id="add">Add</button></div>
+			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a></p>`
+			+ prof + `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
 			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}" data-c="${esc(x.code)}" data-n="${esc(x.name)}" title="What they’ve posted"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
-				${x.picture ? `<img src="${esc(x.picture)}" referrerpolicy="no-referrer" alt="">` : `<span class="av" style="background:hsl(${hue(x.name)} 55% 48%)">${esc((x.name || '?')[0])}</span>`}
-				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} read · ${(x.stats?.tags || 0).toLocaleString()} tagged · ${(x.stats?.recordings || 0).toLocaleString()} recorded · ${(x.stats?.comments || 0).toLocaleString()} comments · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
+				${pic(x)}
+				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : x.online && navigator.onLine ? '<i class="dot" title="Online"></i>' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} read · ${(x.stats?.tags || 0).toLocaleString()} tagged · ${(x.stats?.recordings || 0).toLocaleString()} recorded · ${(x.stats?.comments || 0).toLocaleString()} comments · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
 				<span class="score">${fmt(val(x))}</span>${x.me ? '' : `<button class="unf" data-c="${esc(x.code)}" title="Remove">×</button>`}</div>` }).join('')}
 			${j.friends.length ? '' : '<p class="legend">No friends yet: send them an invite, or add theirs.</p>'}
-			<div class="sec">Add a friend</div>
-			<div class="row"><input id="fc" placeholder="Their friend code" maxlength="8" autocapitalize="characters"><button class="btn" id="add">Add</button></div>
-			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a></p>`;
+			${j.suggested?.length ? `<div class="sec">People you may know</div>${j.suggested.map(x => person(x, 'Posts on Swipe', `<button class="btn askb"${x.asked ? ' disabled' : ''}>${x.asked ? 'Asked' : 'Add'}</button>`)).join('')}
+			<p class="legend">They’re your friend once they accept.</p>` : ''}`;
 		body.querySelectorAll('.by, .stat').forEach(c => c.onclick = () => { S.friendsBy = c.dataset.k; persist(); draw() });
-		body.querySelectorAll('.friend').forEach(f => f.onclick = e => { if (!e.target.closest('.unf')) openActivity(f.dataset.c, f.dataset.n, f.classList.contains('me')) });
-		body.querySelectorAll('.unf').forEach(u => u.onclick = async () => { if (!confirm('Remove this friend?')) return; try { await social.post('follow', {code: u.dataset.c, off: true}) } catch (e) { toast(e.message) } draw() });
-		body.querySelector('#add').onclick = async () => { const code = body.querySelector('#fc').value.trim(); if (!code) return; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { return toast(e.message) } draw() };
+		body.querySelectorAll('.friend:not(.ask)').forEach(f => f.onclick = e => { if (!e.target.closest('.unf')) openActivity(f.dataset.c, f.dataset.n, f.classList.contains('me')) });
+		body.querySelectorAll('.unf:not(.no)').forEach(u => u.onclick = async () => { if (!confirm('Remove this friend?')) return; try { await social.post('follow', {code: u.dataset.c, off: true}) } catch (e) { toast(e.message) } draw() });
+		// (said only once it's sent: with no connection it waits in the outbox, which says so)
+		const post = async (b, path, x, said) => {
+			b.disabled = true;
+			try { if (await social.post(path, x) !== 'queued') toast(said); return true } catch (e) { b.disabled = false; toast(e.message) }
+		};
+		const add1 = body.querySelector('#add'), fc = body.querySelector('#fc');
+		add1.onclick = async () => {
+			const v = fc.value.trim();
+			if (v && await (v.includes('@') ? post(add1, 'ask', {email: v}, 'Asked, if they use Swipe with that email') : post(add1, 'follow', {code: v}, 'Friend added'))) draw();
+		};
+		fc.onkeydown = e => { if (e.key === 'Enter') add1.click() };
+		body.querySelectorAll('.askb').forEach(b => b.onclick = async () => { if (await post(b, 'ask', {to: b.closest('.friend').dataset.r}, 'Asked: they’re your friend once they accept')) b.textContent = 'Asked' });
+		body.querySelectorAll('.yes, .no').forEach(b => b.onclick = async () => { const ok = b.classList.contains('yes'); if (await post(b, 'answer', {from: b.closest('.friend').dataset.r, ok}, ok ? 'Friend added' : 'Request declined')) draw() });
 		body.querySelector('#inv').onclick = async e => {
 			e.preventDefault();
 			const url = `${location.origin}${location.pathname}?friend=${j.me?.code}`, text = i18n.tr('Read the Bible with me on PeakSlab Swipe');
@@ -2437,7 +2480,6 @@ function openSaved() {
 const norm = x => String(x).toLowerCase().replace(/[\s.]/g, '');
 const bookMatch = (q, bs) => { q = norm(q); return q ? bs.filter(b => [bookName(b), BOOK[b].en, b].some(n => norm(n).startsWith(q))) : bs };
 function openChapters(b, here) { openGoto(b, null, here) }
-function openShelf() { openGoto() }
 function openGoto(b0 = null, c0 = null, here = null) {
 	const T = tally(), R = T.word !== 'read', jb = R ? null : journeyBook(), [r, t] = T.books.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]);
 	const s = sheet('', `<input class="goto-q" type="search" placeholder="Type a reference: John 3:16" autocomplete="off" enterkeyhint="go"><div class="goto"></div>`);
@@ -2519,7 +2561,7 @@ function help() {
 		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span><b>🎙</b><span>Record (at the top): the verses nobody has read aloud yet, one after another; then the ones you haven’t</span><b>🏷</b><span>Tag (at the top): link each word to the Hebrew or Greek it translates: tap the Hebrew or Greek word, then its words above. Its own progress, likes and swipes</span><b>✎</b><span>Review (at the top): people’s corrections, your friends’ taggings and changes to yours: right approves, left rejects</span>
 		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span>
 		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span>
-		<b>🖍</b><span>Highlight (on the right): pick a colour, then touch a word or drag over words. Hold a word for its Strong’s entry; tap one to hear it</span><b>👥</b><span>Friends: see how far they’ve read; tap one for their comments, recordings and taggings</span></div>
+		<b>🖍</b><span>Highlight (on the right): pick a colour, then touch a word or drag over words. Hold a word for its Strong’s entry; tap one to hear it</span><b>👥</b><span>Friends (at the bottom): see who’s online and how far they’ve read; tap one for their comments, recordings and taggings</span></div>
 		<p class="hint">Your journey is every book in Bible order (or in about the order it happened: Settings). Swiping left takes you somewhere you haven’t read yet; tap the reference at the top to go to any book, chapter and verse. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist(); askNotes() };
 	document.body.append(h);
@@ -2799,7 +2841,6 @@ const i18n = (() => {
 })();
 
 // ---- Start ----
-$('#shelfBtn').onclick = openShelf;
 $('#setBtn').onclick = openSettings;
 $('#friendsBtn').onclick = () => openFriends();
 const invite = new URLSearchParams(location.search).get('friend'); // (an invite: that friend added, once you're signed in)
@@ -2864,6 +2905,7 @@ setTimeout(() => {
 			await show(r && has(r.b) ? {...r, kind: 'passage'} : side ? passageCard(S.detour, 'Your side trip') : passageCard(journeyBook(), 'Your journey'), 'in-book');
 		}
 		if (!S.helped) help(); else askNotes();
+		here.check();
 		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 		keepOffline().catch(e => console.warn('Keeping it offline:', e));
