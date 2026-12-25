@@ -1063,10 +1063,12 @@ const loadScript = src => loadScript[src] ||= new Promise((res, rej) => {
 	document.head.append(t);
 });
 // Sign in with Google: true once you are, false if you close it
+// What you post is everyone's: said where you sign in
+const PUBLIC = 'Everything you post here (comments, recordings, corrections, taggings and translations) is dedicated to the public domain (CC0), so that Bible resources can be free for anyone, in any language, to use and share.';
 function signIn() {
 	return new Promise(res => {
 		let done = false;
-		const s = sheet('Sign in', `<p class="legend">Sign in to comment, record and correct. Your Google name shows on what you post; your email is never shown (a friend who knows it can ask to add you).</p><div class="gbtn"></div>`, {onclose: () => done || res(false)});
+		const s = sheet('Sign in', `<p class="legend">Sign in to comment, record and correct. Your Google name shows on what you post; your email is never shown (a friend who knows it can ask to add you).</p><p class="legend pd">${PUBLIC}</p><div class="gbtn"></div>`, {onclose: () => done || res(false)});
 		const box = s.querySelector('.gbtn');
 		signIn.done = async ({credential}) => { // (Google calls it: set up once, it's this sheet's)
 			try {
@@ -1468,7 +1470,7 @@ async function fillCounts(el, card) {
 async function openViews(card, n) {
 	const {b, c, v1, v2} = card, t = Math.min(...versesOf(b, c).filter(v => v >= v1 && v <= v2).map(v => timesRead(b, c, v)), Infinity);
 	const s = sheet(`Views · ${esc(bookName(b))} ${refText(b, c, v1, v2)}`, `<div class="set">
-		<p><b>${n.toLocaleString()}</b> view${n === 1 ? '' : 's'}, everyone’s (each person once a day; in the review, each time)</p>
+		<p><b>${n.toLocaleString()}</b> view${n === 1 ? '' : 's'}</p>
 		<p>${t && t < Infinity ? `You’ve read it <b>${t === 1 ? 'once' : `${t} times`}</b>` : 'You haven’t read it yet'}</p>
 		<h4>Your friends who’ve seen it</h4><div class="rows" id="vwho"><p class="legend">Loading…</p></div></div>`);
 	const box = s.querySelector('#vwho');
@@ -2978,6 +2980,7 @@ async function openSettings() {
 		s.querySelector('#nmRow').hidden = !!(g || S.auth);
 		a.innerHTML = S.auth ? `${S.auth.picture ? `<img class="me" src="${esc(S.auth.picture)}" alt="" referrerpolicy="no-referrer">` : ''}<span>Signed in as <b>${esc(S.auth.name)}</b></span><button class="btn" id="out">Sign out</button>`
 			: g ? '<button class="btn" id="in">Sign in with Google</button><span class="legend">to comment, record and correct</span>' : '';
+		a.insertAdjacentHTML('afterend', s.querySelector('#pd') ? '' : `<p class="legend" id="pd">${PUBLIC}</p>`);
 		a.querySelector('#out')?.addEventListener('click', () => { signOut(); drawAcct() });
 		a.querySelector('#in')?.addEventListener('click', async () => { await signIn(); drawAcct() });
 	};
