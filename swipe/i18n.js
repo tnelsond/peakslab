@@ -200,6 +200,9 @@ km: {
 	'The phone’s voice': 'សំឡេងទូរស័ព្ទ', 'Always the speech your phone has': 'សំឡេងដែលទូរស័ព្ទរបស់អ្នកមានជានិច្ច',
 	'Tap a voice to hear it; it’s kept to on the next cards, where it has them.': 'ប៉ះសំឡេងមួយ ដើម្បីស្តាប់វា។ វានឹងត្រូវប្រើបន្តនៅកាតបន្ទាប់ ប្រសិនបើមាន។',
 	'Keeping to {x} where there’s one ·': 'ប្រើ {x} នៅកន្លែងដែលមាន ·', 'stop': 'ឈប់', 'the audio Bible': 'ព្រះគម្ពីរជាសំឡេង', 'the phone’s voice': 'សំឡេងទូរស័ព្ទ', 'your recordings': 'ការថតរបស់អ្នក',
+	// Signing in: what you post is everyone's
+	'Everything you post here (comments, recordings, corrections, taggings and translations) is dedicated to the public domain (CC0), so that Bible resources can be free for anyone, in any language, to use and share.': 'អ្វីៗទាំងអស់ដែលអ្នកផ្សាយនៅទីនេះ (មតិ ការថត ការកែ ការភ្ជាប់ពាក្យ និងការបកប្រែ) ត្រូវបានឧទ្ទិសជាដែនសាធារណៈ (CC0) ដើម្បីឲ្យធនធានព្រះគម្ពីរអាចប្រើ និងចែករំលែកដោយសេរី សម្រាប់មនុស្សគ្រប់គ្នា ជាគ្រប់ភាសា។',
+	'Sign in to comment, record and correct. Your Google name shows on what you post; your email is never shown (a friend who knows it can ask to add you).': 'ចូលគណនី ដើម្បីបញ្ចេញមតិ ថត និងកែ។ ឈ្មោះ Google របស់អ្នកបង្ហាញជាមួយអ្វីដែលអ្នកផ្សាយ។ អ៊ីមែលរបស់អ្នកមិនត្រូវបានបង្ហាញឡើយ (មិត្តដែលស្គាល់វាអាចស្នើសុំបន្ថែមអ្នកជាមិត្ត)។',
 },
 xx: {}, // (collects the English not yet translated: i18n.missing())
 };

@@ -377,7 +377,9 @@ function markRead(b, c, v1, v2, count = true, st = S) {
 	for (const v of versesOf(b, c)) if (v >= v1 && v <= v2) {
 		if (count) {
 			const k = `${b} ${c}:${v}`, d = today();
-			if (set.has(v)) st.again[k] = (st.again[k] || 0) + 1;
+			if (st.readDay?.day !== d) st.readDay = {day: d, k: []}; // (read again: counted once a day)
+			if (set.has(v) && !st.readDay.k.includes(k)) st.again[k] = (st.again[k] || 0) + 1;
+			if (!st.readDay.k.includes(k)) st.readDay.k.push(k);
 			st.days[d] = (st.days[d] || 0) + 1;
 			if (st === S && (S.track || 'read') === 'read') views.add(b, c, v); // (read: a view, however quickly)
 		}
@@ -390,7 +392,7 @@ const today = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago);
 // ---- Two tracks, each its own place in every book, likes, swipes and progress: reading, and tagging (a
 // verse done there when you've linked its words to the Hebrew or Greek). The one in use is in S itself;
 // the other waits in S.tracks. ----
-const TRACK = ['pos', 'read', 'mode', 'detour', 'streak', 'bored', 'interest', 'taste', 'recent', 'readAt', 'patience', 'again', 'days', 'liked', 'gone', 'since'];
+const TRACK = ['pos', 'read', 'mode', 'detour', 'streak', 'bored', 'interest', 'taste', 'recent', 'readAt', 'patience', 'again', 'days', 'liked', 'gone', 'since', 'readDay'];
 function useTrack(t) {
 	const was = S.track || 'read';
 	if (was === t) return;
@@ -1504,14 +1506,14 @@ const views = (() => {
 		social.post('views', {views: xs.filter(x => !x[3]).map(x => x.slice(0, 3)), review: xs.filter(x => x[3]).map(x => x.slice(0, 3)), day: today()}, {keepalive}).catch(() => {});
 	};
 	addEventListener('visibilitychange', () => document.hidden && flush(true));
-	// A verse seen: counted once a day (the server: once a day a person, whatever the device), in the review each time;
+	// A verse seen: counted once a day (the server: once a day a person, whatever the device), and once a day in the review;
 	// here at once too (the chapter's counts, as the server will have them)
 	const add = (b, c, v, review = false) => {
 		if (!server()) return;
 		if (S.viewed?.day !== today()) S.viewed = {day: today(), k: []};
-		const k = `${b} ${c}:${v}`;
-		if (!review && S.viewed.k.includes(k)) return;
-		if (!S.viewed.k.includes(k)) S.viewed.k.push(k);
+		const k = `${review ? 'review ' : ''}${b} ${c}:${v}`; // (once a day reading, once a day in the review)
+		if (S.viewed.k.includes(k)) return;
+		S.viewed.k.push(k);
 		const x = [b, c, v, review];
 		q.push(x);
 		social.chapter(b, c).then(d => count(d, x)).catch(() => {});
