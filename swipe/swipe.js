@@ -399,8 +399,14 @@ function useTrack(t) {
 	Object.assign(S, {pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], readAt: null, patience: undefined, again: {}, days: {}, liked: {}, gone: {}, since: {}}, S.tracks[t]);
 	delete S.tracks[t];
 	S.track = t;
+	linkTag();
 }
-const trackOf = t => (S.track || 'read') === t ? S : S.tracks?.[t] || {read: {}, again: {}, days: {}, liked: {}};
+// Tagging's progress is a translation's own: your first translation's (S.tagRead, by translation), whichever is tagged
+const tagRead = () => (S.tagRead ||= {})[noteKey(S.trs[0])] ||= {};
+const linkTag = () => { const st = (S.track || 'read') === 'tag' ? S : S.tracks?.tag; if (st) st.read = tagRead() };
+if (!S.tagRead) S.tagRead = {[noteKey(S.trs[0])]: ((S.track === 'tag' ? S : S.tracks?.tag)?.read) || {}}; // (from before: your first's)
+linkTag();
+const trackOf = t => (S.track || 'read') === t ? S : S.tracks?.[t] || {read: t === 'tag' ? tagRead() : {}, again: {}, days: {}, liked: {}};
 const ownTrack = t => (S.track || 'read') === t ? S : ((S.tracks ||= {})[t] ||= {read: {}, again: {}, days: {}, liked: {}});
 // Unsaved: gone, and kept gone on your other devices (when: a save after it counts)
 const forget = k => { delete S.liked[k]; (S.gone ||= {})[k] = Date.now() };
@@ -730,7 +736,7 @@ async function openList(m) {
 }
 function tabs() {
 	document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === (S.view || 'read')));
-	const n = Object.values(trackOf('read').liked).filter(x => x.due <= Date.now()).length;
+	const n = Object.values(trackOf('read').liked || {}).filter(x => x.due <= Date.now()).length;
 	$('#modes .n').textContent = n || '';
 }
 async function setView(m) {
@@ -1241,7 +1247,7 @@ const hueOfWord = i => (i * 137.5 + 20) % 360;
 const unpackTag = (o = {}) => { const {cut = [], ...links} = o; return {links: structuredClone(links), cut: [...cut]} };
 const packTag = ({links, cut}) => ({...Object.fromEntries(Object.entries(links).filter(([, ws]) => ws.length)), ...(cut.length ? {cut} : {})});
 async function tagEl(card) {
-	const R = card.kind === 'tagrev', path = card.path ||= activeTr(), {b, c, v1: v} = card, t = texts.get(path) || await openText(path), lang = langOf(path);
+	const R = card.kind === 'tagrev', path = card.path = R ? card.path : primary(card.b)?.path || activeTr(), {b, c, v1: v} = card, t = texts.get(path) || await openText(path), lang = langOf(path);
 	const [ch, ow, all] = await Promise.all([t.chapter(b, c), origWords(b, c, v), R ? [] : tagsOf(path, b, c)]);
 	const text = ch.get(v)?.text || '', mine = all.find(x => x.v === v && x.mine), others = all.filter(x => x.v === v && !x.mine);
 	// A translation with its own Strong's numbers (BSB, KJVS, ULT...) comes tagged: its words linked by them, shown, nothing to do
@@ -1266,7 +1272,7 @@ async function tagEl(card) {
 			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
 			${built ? `<div class="ed-who">✓ <b>${esc(label(path))}</b> is tagged already: its words come linked to the ${heb ? 'Hebrew' : 'Greek'} by its own Strong’s numbers. Nothing to tag here. To tag, read a translation without them (Settings → Bibles).</div>` : ''}
 			<div class="tg-verse"></div>
-			<div class="tg-tools"${built ? ' hidden' : ''}><button class="cutbtn">✂ Split a word</button>${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
+			<div class="tg-tools"><button class="edtag" title="Correct the verse">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
 			<div class="tg-orig" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
 		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="metarow"><div class="meta"></div></div></div>
@@ -1311,7 +1317,25 @@ async function tagEl(card) {
 		s.querySelector('.post').onclick = () => s.close();
 		draw();
 	};
-	chips.forEach(ch => ch.onclick = () => { if (!editing() && !built) return; cutting = false; sel = sel === +ch.dataset.i ? null : +ch.dataset.i; paint() });
+	// (held, then let go: its entry in the lexicon, not picked; opened on letting go, or the lift would close it)
+	let held = false;
+	chips.forEach(ch => {
+		let t = null;
+		const stop = () => clearTimeout(t);
+		ch.addEventListener('pointerdown', () => { held = false; stop(); t = setTimeout(() => { held = true; navigator.vibrate?.(12) }, 500) });
+		ch.addEventListener('pointerup', () => {
+			stop();
+			const o = ow[+ch.dataset.i], sn = /\{([GH]\d+)/.exec(o.s)?.[1] || /[GH]\d+/.exec(o.s)?.[0];
+			if (!held || !sn) return;
+			const eat = e => { e.stopPropagation(); e.preventDefault() }; // (the lift's click: not on the sheet, closing it)
+			document.addEventListener('click', eat, {capture: true, once: true}); setTimeout(() => document.removeEventListener('click', eat, {capture: true}), 500);
+			openStrongs(sn.replace(/^([GH])0*/, '$1'), o.w, 'en');
+		});
+		['pointercancel', 'pointerleave', 'pointermove'].forEach(k => ch.addEventListener(k, e => { if (k !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 3) stop() }));
+		ch.addEventListener('contextmenu', e => e.preventDefault());
+	});
+	el.querySelector('.edtag').onclick = () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: path}, path);
+	chips.forEach(ch => ch.onclick = () => { if (held) { held = false; return } if (!editing() && !built) return; cutting = false; sel = sel === +ch.dataset.i ? null : +ch.dataset.i; paint() });
 	vEl.addEventListener('click', e => {
 		const w = e.target.closest('[data-w]'); if (!w || !editing()) return;
 		const x = +w.dataset.w;
@@ -1563,7 +1587,7 @@ const readTotal = () => Object.values(trackOf('read').read || {}).reduce((n, b) 
 const sync = (() => {
 	let busy = null;
 	const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => a < z ? -1 : a > z)) : v); // (the same, in any order)
-	const mine = () => Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.map(k => [k, trackOf(t)[k] ?? null]))]));
+	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}}); // (tagging's progress: by translation)
 	async function go() {
 		for (let i = 0; i < 3; i++) {
 			const r = await net(`${server()}/v1/state`, {headers: authed()});
@@ -1571,6 +1595,8 @@ const sync = (() => {
 			if (!r.ok) return;
 			const {data, ts} = await r.json(), was = canon(mine()), n = readTotal();
 			for (const t of ['read', 'tag']) if (data?.[t]) mergeTrack(ownTrack(t), data[t]);
+			for (const [k, read] of Object.entries(data?.tagRead || {})) { const x = {read: S.tagRead[k] || {}}; mergeTrack(x, {read}); S.tagRead[k] = x.read }
+			linkTag();
 			const now = mine(), changed = canon(now) !== was;
 			if (changed) {
 				persist(); sendProgress.soon();
@@ -2980,6 +3006,7 @@ async function loadTexts() {
 
 // Settings changed: load what's new, the card drawn again
 async function apply(reload) {
+	linkTag(); // (your first translation changed: its tagging)
 	persist();
 	document.documentElement.style.setProperty('--size', S.size + 'px');
 	if (reload) { await loadTexts() }
