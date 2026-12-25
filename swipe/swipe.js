@@ -59,7 +59,7 @@ const DEFAULT_TRS = ['english/bible/text/en-bsb.peak.m77']; // (the BSB: plain m
 // translation: Original languages
 const ORIG = {ot: 'biblical-hebrew/bible/text/hbo-tahot.peak.m77', nt: 'ancient-greek/bible/text/grc-tagnt.peak.m77'};
 const ORIGINAL = 'original';
-const filesOf = p => p === ORIGINAL ? [ORIG.ot, ORIG.nt] : [p];
+const filesOf = p => p === ORIGINAL ? [ORIG.ot, ORIG.nt] : S.collabs?.[p] ? filesOf(S.collabs[p].base) : [p]; // (one made together: the one it's from)
 const HEAVY_NOTES = ['english/bible/notes/en-mhc.peak.m77']; // 10 MB: off until chosen
 
 // ---- What's saved ----
@@ -133,7 +133,7 @@ const engine = (() => {
 	};
 })();
 
-const label = path => path === ORIGINAL ? 'Original languages' : path.split('/').pop().replace(/\.peak(\.m77)?$/, '').toUpperCase();
+const label = path => path === ORIGINAL ? 'Original languages' : S.collabs?.[path]?.name || path.split('/').pop().replace(/\.peak(\.m77)?$/, '').toUpperCase();
 const noteKey = path => path.split('/').pop().replace(/\.peak(\.m77)?$/, '');
 const stripTags = s => String(s || '').replace(/<[^>]*>/g, '');
 const REF = /^([0-9a-z]{3}) (\d+)\.(\d+)/;
@@ -184,6 +184,21 @@ class Merged {
 		for (const t of parts) { for (const [b, cs] of t.books) this.books.set(b, cs); for (const [k, vs] of t.chapters) this.chapters.set(k, vs); Object.assign(this.names, t.names) }
 	}
 	chapter(b, c) { return this.parts.find(t => t.books.has(b)).chapter(b, c) }
+}
+// A translation made together (Settings: Start a translation together): the verses of the one it's made from, each
+// as people have translated it (their corrections, under its id: the most approved, then the newest); not yet: blank
+class Collab {
+	constructor(path, base) { Object.assign(this, {path, base, books: base.books, chapters: base.chapters, names: {}}) }
+	async chapter(b, c) {
+		const [from, d] = await Promise.all([this.base.chapter(b, c), social.chapter(b, c)]), best = new Map(), lang = langOf(this.path);
+		const score = e => [(e.up || 0) - (e.down || 0), e.ts];
+		for (const e of d.edits || []) if (e.tr === this.path && e.text) {
+			const o = best.get(e.v), [a, t] = score(e);
+			if (!o || a > score(o)[0] || (a === score(o)[0] && t > o.ts)) best.set(e.v, e);
+		}
+		return new Map([...from].map(([v, x]) => { const text = best.get(v)?.text || ''; return [v, {para: x.para, text, strongs: null,
+			html: text ? verseHtml(text, lang) : '<span class="missing">Not translated yet: Edit, to translate it</span>', from: x.text}] }));
+	}
 }
 // A verse's text: the markup (word tags, Strong's) out
 const plain = raw => stripTags(raw).replace(/¶/g, '').replace(/\s+/g, ' ').trim();
@@ -294,6 +309,10 @@ async function openText(path) {
 		if (!texts.has(path)) { const ts = (await Promise.all(filesOf(path).map(openText))).filter(Boolean); if (!ts.length) return null; texts.set(path, new Merged(path, ts)) }
 		return texts.get(path);
 	}
+	if (S.collabs?.[path]) {
+		if (!texts.has(path)) { const base = await openText(S.collabs[path].base); if (!base) return null; texts.set(path, new Collab(path, base)) }
+		return texts.get(path);
+	}
 	const did = await engine.open(path); if (did == null) return null;
 	if (!texts.has(path)) { const t = new Text(path, did, await engine.heads(did)); await t.loadNames().catch(() => {}); texts.set(path, t) }
 	return texts.get(path);
@@ -328,7 +347,7 @@ async function askNotes() {
 	const mine = ns.filter(d => langOf(d[0]) === l), ab = (await engine.files).abbr || {}, dir = Object.keys(ab).find(k => ab[k][0] === l);
 	const lang = dir ? `${dir[0].toUpperCase()}${dir.slice(1).replace(/-/g, ' ')}` : l.toUpperCase();
 	let pick = mine.map(d => d[0]).filter(p => !HEAVY_NOTES.includes(p));
-	const s = sheet(`Commentaries in ${esc(lang)}`, `<p class="legend">Load the ${esc(lang)} commentaries? Their notes show in the comments on each verse. They download once, then work offline. (Settings → ${esc(lang)} to change it later.)</p>
+	const s = sheet(`Commentaries in ${esc(lang)}`, `<p class="legend">Load the ${esc(lang)} commentaries? Their notes show in the comments on each verse. They download once, then work offline. (Settings → Commentaries, to change it later.)</p>
 		<div class="chips">${mine.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>
 		<div class="row" style="justify-content:center;margin-top:14px"><button class="btn" id="nNo">Not now</button><button class="btn" id="nYes" style="background:var(--accent);color:#fff;border-color:var(--accent)">Load them</button></div>`, {onclose: () => { if (!asked.includes(l)) asked.push(l); persist(); askNotes() }});
 	const draw = () => s.querySelectorAll('.nt-chip').forEach(c => c.classList.toggle('on', pick.includes(c.dataset.p)));
@@ -926,6 +945,12 @@ const social = {
 		return this._config ||= server() ? net(`${server()}/v1/config`).then(r => r.json()).catch(() => { this._config = null; return {} }) : Promise.resolve({});
 	},
 	reset() { this.cache.clear(); this._config = null; bookLikes = null },
+	// The translations made together: [{id, name, lang, base, by, verses, mine}]
+	async collabs() {
+		if (!server()) return [];
+		const r = await net(`${server()}/v1/collabs`, {headers: authed()});
+		return r.ok ? r.json() : [];
+	},
 	// Likes by book: {b: n}
 	async books() {
 		if (!server()) { const n = {}; for (const l of local.get().likes) n[l.b] = (n[l.b] || 0) + 1; return n }
@@ -1084,7 +1109,7 @@ function verseBlock(ts, chs, b, c, v, cols, para) {
 	const multi = ts.length > 1;
 	const lines = ts.map((t, i) => {
 		const x = verseIn(t, chs[i], b, c, v);
-		return `<span class="tr t${i}${x?.edited ? ' edited' : ''}" data-p="${esc(t.path)}"${/[\u0590-\u05ff]/.test(x?.text) ? ' dir="rtl"' : ''}>${i || cols ? '' : `<span class="vn">${v}</span>`}${multi ? `<span class="tl">${esc(label(t.path))}</span>` : ''}${x ? verseHtml(x.text, langOf(t.path), hlOf(t.path, b, c, v), x.strongs) : '<span class="missing">—</span>'}</span>`;
+		return `<span class="tr t${i}${x?.edited ? ' edited' : ''}" data-p="${esc(t.path)}"${/[\u0590-\u05ff]/.test(x?.text) ? ' dir="rtl"' : ''}>${i || cols ? '' : `<span class="vn">${v}</span>`}${multi ? `<span class="tl">${esc(label(t.path))}</span>` : ''}${x?.text ? verseHtml(x.text, langOf(t.path), hlOf(t.path, b, c, v), x.strongs) : x ? x.html : '<span class="missing">—</span>'}</span>`;
 	});
 	const a = `data-v="${v}"${para ? ' data-para="1"' : ''}`;
 	return cols ? `<div class="verse" ${a} style="--n:${ts.length}"><div class="vn-row"><span class="vn">${v}</span></div>${lines.join('')}</div>` : `<p class="verse" ${a}>${lines.join('')}</p>`;
@@ -1114,7 +1139,7 @@ async function passageEl(card) {
 		<div class="caption">
 			<div class="hlbar">${[...HL, 'x'].map(c => `<button class="sw" data-c="${c}" title="${c === 'x' ? 'Eraser' : 'This colour'}">${c === 'x' ? '⌫' : ''}</button>`).join('')}<button class="done">Done</button></div>
 			${card.reason ? `<span class="why${card.ad ? ' ad' : ''}">${esc(card.reason)}</span>` : ''}
-			<div class="meta"></div>
+			<div class="metarow"><div class="meta"></div></div>
 			${card.rec ? `<button class="goal" title="Change your goal">🎯 ${S.recGoal === 'all' ? 'Every verse, myself' : 'What nobody has recorded'} ⇄</button><div class="voices"></div><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
 		</div>
 		<div class="rail">
@@ -1229,7 +1254,7 @@ async function tagEl(card) {
 			<div class="tg-tools"><button class="cutbtn">✂ Split a word</button>${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
 			<div class="tg-orig" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
-		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="meta"></div></div>
+		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="metarow"><div class="meta"></div></div></div>
 		${R ? '<div class="judge"><button class="no">✗ Reject</button><button class="skip">Change</button><button class="yes">✓ Approve</button></div>' : ''}
 		<div class="stamp yes">${R ? 'Approve' : 'Liked ♥'}</div><div class="stamp no">${R ? 'Reject' : 'Other book'}</div>`;
 	const vEl = el.querySelector('.tg-verse'), chips = [...el.querySelectorAll('.og')];
@@ -1396,7 +1421,7 @@ async function fillCounts(el, card) {
 		bindAud(el.querySelector('.voices'));
 		return;
 	}
-	el.querySelector('.meta').innerHTML = `${social.shared() ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'} · ` : ''}${nc} comment${nc === 1 ? '' : 's'} · ${ns.length} commentar${ns.length === 1 ? 'y' : 'ies'}`;
+	el.querySelector('.meta').textContent = social.shared() ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}` : ''; // (comments: the button's)
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
 async function notesFor(card) {
@@ -1621,6 +1646,7 @@ async function visit(x, who) {
 	({comment: openComments, recording: openRecord, edit: openEdit})[x.kind]?.(card, tr);
 }
 
+const FRIENDS = $('#friendsBtn'); // (it moves: into each card, beside the views)
 async function show(card, enter = 'in-up') {
 	const prev = current;
 	prev?.stopRec?.(); // (a recording on the card before: stopped)
@@ -1640,6 +1666,8 @@ async function show(card, enter = 'in-up') {
 	deck.querySelectorAll('.card').forEach(c => c.remove());
 	el.style.visibility = 'hidden';
 	deck.append(el);
+	const row = el.querySelector('.metarow'); // (the friends button: beside the views, else at the bottom)
+	(row || document.body).append(FRIENDS); FRIENDS.classList.toggle('inrow', !!row);
 	if (card.kind === 'passage' && !tagging) { await document.fonts.ready; fit(el, card) } // (measured in its font)
 	el.style.visibility = '';
 	el.classList.add(enter);
@@ -2450,7 +2478,8 @@ async function openEdit(card, want) {
 			const o = ch.get(v), mine = S.edits[editKey(tr, b, c, v)];
 			const others = (d.edits || []).filter(e => e.tr === k && e.v === v && !e.mine);
 			return `<div class="edit" data-v="${v}"><div class="sec">${esc(label(tr))}${vs.length > 1 ? ` · ${v}` : ''}${mine != null ? ' · ✎ yours' : ''}</div>
-				<textarea rows="3" data-orig="${esc(o?.text || '')}">${esc(mine ?? o?.text ?? '')}</textarea>
+				${o?.from != null ? `<div class="orig">${esc(label(S.collabs[tr].base))}: ${esc(spoken(o.from))}</div>` : ''}
+				<textarea rows="3" data-orig="${esc(o?.text || '')}"${o?.from != null ? ' placeholder="Your translation"' : ''}>${esc(mine ?? o?.text ?? '')}</textarea>
 				${mine != null ? `<div class="orig">Was: ${o?.html || ''} <button class="undo">Put it back</button></div>` : ''}
 				${others.map(e => `<div class="comment"><div class="av" style="background:hsl(${hue(e.name)} 55% 48%)">${esc((e.name || '?')[0].toUpperCase())}</div>
 					<div class="c-main"><div class="c-name">${esc(e.name || 'Anonymous')}<small>${ago(e.ts)}${e.up || e.down ? ` · ✓ ${e.up} · ✗ ${e.down}` : ''}</small></div><div class="c-text plain">${esc(e.text)}</div><button class="use" data-t="${esc(e.text)}">Use this</button></div></div>`).join('')}
@@ -2713,6 +2742,34 @@ function toast(msg) {
 	clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.opacity = 0; setTimeout(() => t.hidden = true, 300) }, 2600);
 }
 // A book finished: "It's a match!"
+// A translation made together, started: its name, its language, the translation it's made from -> {id, name, lang, base}
+async function startCollab(froms, langs) {
+	if (!server()) { toast('Translating together needs the comments server'); return null }
+	if (!S.auth && !await ready()) return null;
+	let from = froms[0], done = null;
+	return new Promise(res => {
+		const s = sheet('Start a translation together', `<div class="set">
+			<p class="legend">Everyone who adds it can translate it, verse by verse (✎ Edit), and approve each other’s (Review); the most approved show.</p>
+			<h4>Its name</h4><div class="row"><input type="text" id="cn" maxlength="60" placeholder="e.g. Tampuan New Testament"></div>
+			<h4>Its language</h4><div class="row"><input type="text" id="cl" list="cls" placeholder="A language, or its code (km, en, tpu)"><datalist id="cls">${langs.map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join('')}</datalist></div>
+			<h4>Translated from</h4><div class="chips">${froms.map((p, i) => `<button class="chip cf${i ? '' : ' on'}" data-p="${esc(p)}">${esc(label(p))}</button>`).join('')}</div>
+			<div class="row" style="margin-top:14px"><button class="btn" id="cgo">Start it</button></div></div>`, {onclose: () => res(done)});
+		s.querySelectorAll('.cf').forEach(c => c.onclick = () => { from = c.dataset.p; s.querySelectorAll('.cf').forEach(x => x.classList.toggle('on', x === c)) });
+		s.querySelector('#cgo').onclick = async () => {
+			const name = s.querySelector('#cn').value.trim(), typed = s.querySelector('#cl').value.trim().toLowerCase();
+			const lang = langs.find(([c, n]) => c === typed || n.toLowerCase().includes(typed))?.[0] || typed;
+			if (!name || !/^[a-z]{2,4}$/.test(lang) || !from) return toast(!name ? 'Give it a name' : !from ? 'Pick a Bible to translate from' : 'Which language? Its 2–4 letter code (km, en, tpu)');
+			try {
+				const r = await net(`${server()}/v1/collab`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({name, lang, base: from})});
+				const j = await r.json();
+				if (!r.ok) throw new Error(j.error || r.status);
+				done = {id: j.id, name, lang, base: from};
+				S.collabs = {...S.collabs, [j.id]: {name, lang, base: from}}; persist();
+				s.close();
+			} catch (e) { toast('Couldn’t start it: ' + (e.offline ? 'no connection' : e.message)) }
+		};
+	});
+}
 async function openSettings() {
 	const f = await engine.files, ab = f.abbr || {};
 	const bibles = f.dicts.filter(d => d[0].includes('/bible/text/'));
@@ -2724,13 +2781,16 @@ async function openSettings() {
 	const s = sheet('Settings', `<div class="set">
 		<h4>The app’s language</h4>
 		<div class="chips">${uis.map(l => { const d = Object.keys(ab).find(k => ab[k][0] === l); return `<button class="chip ui-l${(S.ui || 'en') === l ? ' on' : ''}" data-l="${l}" translate="no">${UI_NAME[l] || (d ? d[0].toUpperCase() + d.slice(1) : l)}</button>` }).join('')}</div>
-		<h4>Translations</h4>
-		<div class="chips" id="picked"></div>
-		<p class="legend">Shown together, in the order you tap them. Commentaries show in each verse’s comments.</p>
-		<details class="lang"><summary>Change translations and commentaries</summary>
-		<div class="chips" style="margin:8px 0 4px 12px"><button class="chip tr-chip" data-p="${ORIGINAL}" title="The Hebrew Old Testament and the Greek New, word by word: tap a word for its entry">${label(ORIGINAL)}</button></div>
-		${[...langs.filter(l => [...trs, ...nts].some(p => dir(p) === l)), ...langs.filter(l => ![...trs, ...nts].some(p => dir(p) === l))].map(l => { const ns = nps.filter(d => dir(d[0]) === l); return `<details class="lang" style="margin-left:12px"${[...trs, ...nts].some(p => dir(p) === l) ? ' open' : ''}><summary>${title(l)}</summary><div class="chips">${bibles.filter(d => dir(d[0]) === l).map(d => `<button class="chip tr-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(label(d[0]))}</button>`).join('')}</div>
-			${ns.length ? `<div class="sub">Commentaries (downloaded once, then offline)</div><div class="chips">${ns.map(d => `<button class="chip nt-chip" data-p="${d[0]}" title="${esc(stripTags(d[2]))}">${esc(NOTE_NAMES[noteKey(d[0])] || label(d[0]))} <small>${(d[7] / 1e6).toFixed(1)}MB</small></button>`).join('')}</div>` : ''}</details>` }).join('')}</details>
+		<h4>Bibles</h4>
+		<div class="rows" id="mine"></div>
+		<p class="legend">Shown together, in this order: the first is the one you read by.</p>
+		<input type="search" class="trq" id="trq" placeholder="Add a Bible: a language, a name" autocomplete="off">
+		<div class="rows" id="found"></div>
+		<button class="btn" id="collabNew">+ Start a translation together</button>
+		<p class="legend">A new translation, made verse by verse with others (✎ Edit on each verse), the best ones shown.</p>
+		<h4>Commentaries</h4>
+		<div class="rows" id="ntlist"></div>
+		<p class="legend">In each verse’s comments. Downloaded once, then offline.</p>
 		<h4>Reading</h4>
 		<div class="chips"><button class="chip lay" data-v="stack">Verse by verse</button><button class="chip lay" data-v="cols">Side by side</button></div>
 		<div class="chips" style="margin-top:6px"><button class="chip gl-c" title="Each Hebrew and Greek word’s meaning in English, under it">Glosses under the Hebrew and Greek</button></div>
@@ -2749,16 +2809,55 @@ async function openSettings() {
 			<div class="row"><button class="btn warn" id="reset">Forget what I’ve read and where I was</button></div>
 		</details>
 	</div>`);
+	// Bibles: yours (in order: up, remove), then the others to add (your languages' until you search), and the
+	// translations made together; commentaries: your languages'
+	const langName = l => title(l).trim(), short = d => stripTags(d[2]).split(/\s*[(:;–—]|\s+from\s|\s+by\s/)[0].trim().slice(0, 60) || label(d[0]);
+	let collabs = Object.entries(S.collabs || {}).map(([id, x]) => ({id, ...x}));
+	social.collabs().then(cs => { const had = new Set(collabs.map(x => x.id)); collabs = [...collabs, ...cs.filter(x => !had.has(x.id))]; drawChips() }).catch(() => {});
+	const info = p => { // [its name, under it]
+		const d = bibles.find(d => d[0] === p), x = collabs.find(x => x.id === p);
+		if (p === ORIGINAL) return [label(p), 'Hebrew and Greek, word by word'];
+		if (x) return [x.name, `Made together · ${langName(Object.keys(ab).find(k => ab[k][0] === x.lang) || x.lang)}${x.verses != null ? ` · ${x.verses.toLocaleString()} verses` : ''}`];
+		return d ? [short(d), `${langName(dir(p))} · ${label(p)}`] : [label(p), ''];
+	};
+	const row = (p, end, cls = '') => { const [n, sub] = info(p); return `<div class="trrow${cls}" data-p="${esc(p)}"><span class="nm"><b>${esc(n)}</b><small>${esc(sub)}</small></span>${end}</div>` };
+	const myLangs = () => [...new Set(trs.map(langOf))];
 	const drawChips = () => {
-		s.querySelectorAll('.tr-chip').forEach(c => { const i = trs.indexOf(c.dataset.p); c.classList.toggle('on', i >= 0); c.innerHTML = (i >= 0 ? `<span class="ord">${i + 1}</span>` : '') + esc(label(c.dataset.p)) });
-		s.querySelector('#picked').innerHTML = trs.map((p, i) => `<span class="chip on"><span class="ord">${i + 1}</span>${esc(label(p))}</span>`).join('') || '<span class="legend">Pick at least one</span>';
-		s.querySelectorAll('.nt-chip').forEach(c => c.classList.toggle('on', nts.includes(c.dataset.p)));
+		s.querySelector('#mine').innerHTML = trs.map((p, i) => row(p, `${i ? '<button class="up" title="Move up">↑</button>' : ''}<button class="rm" title="Remove">×</button>`, ' on').replace('<span class="nm">', `<span class="ord">${i + 1}</span><span class="nm">`)).join('') || '<p class="legend">Pick at least one</p>';
+		const q = norm(s.querySelector('#trq').value), mineL = myLangs();
+		const all = [ORIGINAL, ...bibles.map(d => d[0]), ...collabs.map(x => x.id)].filter(p => !trs.includes(p));
+		const hit = p => { const [n, sub] = info(p); return norm(`${n} ${sub} ${p}`).includes(q) };
+		const shown = q ? all.filter(hit) : all.filter(p => p === ORIGINAL || mineL.includes(langOf(p)) || collabs.some(x => x.id === p && x.mine));
+		s.querySelector('#found').innerHTML = shown.slice(0, 80).map(p => row(p, '<span class="add">+</span>')).join('')
+			+ (q && !shown.length ? '<p class="legend">None found</p>' : '') + (!q ? `<p class="legend">Search for another language’s (${langs.length} languages).</p>` : '');
+		s.querySelector('#ntlist').innerHTML = nps.filter(d => mineL.includes(langOf(d[0])) || nts.includes(d[0])).map(d => `<div class="trrow nt${nts.includes(d[0]) ? ' on' : ''}" data-p="${esc(d[0])}"><span class="nm"><b>${esc(NOTE_NAMES[noteKey(d[0])] || short(d))}</b><small>${esc(langName(dir(d[0])))} · ${(d[7] / 1e6).toFixed(1)} MB</small></span><span class="tog"></span></div>`).join('') || '<p class="legend">None in your Bibles’ languages</p>';
 		s.querySelectorAll('.lay').forEach(c => c.classList.toggle('on', c.dataset.v === S.layout));
 		s.querySelector('.gl-c').classList.toggle('on', !!S.gloss);
 		s.querySelectorAll('.ord-c').forEach(c => c.classList.toggle('on', c.dataset.v === S.order));
 	};
-	s.querySelectorAll('.tr-chip').forEach(c => c.onclick = () => { const i = trs.indexOf(c.dataset.p); i >= 0 ? trs.splice(i, 1) : trs.push(c.dataset.p); drawChips() });
-	s.querySelectorAll('.nt-chip').forEach(c => c.onclick = () => { const i = nts.indexOf(c.dataset.p); i >= 0 ? nts.splice(i, 1) : nts.push(c.dataset.p); drawChips() });
+	s.querySelector('#trq').oninput = drawChips;
+	s.querySelector('#mine').onclick = e => {
+		const p = e.target.closest('.trrow')?.dataset.p, i = trs.indexOf(p);
+		if (e.target.closest('.rm')) trs.splice(i, 1);
+		else if (e.target.closest('.up')) trs.splice(i - 1, 0, ...trs.splice(i, 1));
+		else return;
+		drawChips();
+	};
+	s.querySelector('#found').onclick = e => {
+		const p = e.target.closest('.trrow')?.dataset.p; if (!p) return;
+		const x = collabs.find(x => x.id === p);
+		if (x) S.collabs = {...S.collabs, [p]: {name: x.name, lang: x.lang, base: x.base}};
+		trs.push(p); s.querySelector('#trq').value = ''; drawChips();
+	};
+	s.querySelector('#ntlist').onclick = e => {
+		const p = e.target.closest('.trrow')?.dataset.p; if (!p) return;
+		const i = nts.indexOf(p); i >= 0 ? nts.splice(i, 1) : nts.push(p); drawChips();
+	};
+	s.querySelector('#collabNew').onclick = async () => {
+		const x = await startCollab(trs.filter(p => !S.collabs?.[p]), Object.keys(ab).map(l => [ab[l][0], langName(l)]).filter(([c]) => c));
+		if (!x) return;
+		collabs = [{...x, mine: true, verses: 0}, ...collabs]; trs.push(x.id); drawChips();
+	};
 	s.querySelectorAll('.lay').forEach(c => c.onclick = () => { S.layout = c.dataset.v; drawChips() });
 	s.querySelector('.gl-c').onclick = () => { S.gloss = !S.gloss; glosses(); drawChips() };
 	s.querySelectorAll('.ord-c').forEach(c => c.onclick = () => { S.order = c.dataset.v; drawChips() });

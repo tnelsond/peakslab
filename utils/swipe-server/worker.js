@@ -43,6 +43,10 @@
 //   GET  /v1/tagreview?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, links, name, ts, base, was}]: your friends' taggings you
 //                                     haven't judged, and changes to yours (base: yours; was: its links now)
 //   POST /v1/tagreview {tag, ok} (signed in): a friend's tagging approved or not; a change to yours taken (yours becomes it) or not
+//   GET  /v1/collabs -> [{id, name, lang, base, by, ts, verses, mine}]: the translations made together (the newest
+//                                     first): each verse anyone's translation of it, as a correction (POST /v1/edit, tr: its id), the
+//                                     most approved shown; base: the translation it's made from (its file, the app's)
+//   POST /v1/collab  {name, lang, base} (signed in) -> {id}: one started (id: its language, "-co", and 6 letters: km-co3f9a2b)
 //   GET  /v1/config -> {google: the Google client id, or null}
 //   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
 // Signed in (the token as "Authorization: Bearer …"), you are your Google account on every device: your name is
@@ -229,6 +233,12 @@ export default {
 				) ORDER BY ts DESC LIMIT 300`).bind(who).all();
 				return json(req, r.results.map(x => ({...x, id: String(x.id)})));
 			}
+			if (req.method === 'GET' && url.pathname === '/v1/collabs') { // The translations made together
+				const r = await db.prepare(`SELECT x.id, x.name, x.lang, x.base, x.ts, u.name AS by, x.owner = ? AS mine,
+					(SELECT COUNT(DISTINCT b || ' ' || c || ':' || v) FROM edits WHERE tr = x.id AND hidden = 0) AS verses
+					FROM collabs x LEFT JOIN users u ON u.id = x.owner ORDER BY x.ts DESC LIMIT 300`).bind(user?.id || '').all();
+				return json(req, r.results.map(x => ({...x, mine: !!x.mine})));
+			}
 			if (req.method === 'GET' && url.pathname === '/v1/books') { // Likes by book: {gen: 120, ...} (what's liked more comes up more)
 				const r = await db.prepare('SELECT b, COUNT(*) AS n FROM passage_likes GROUP BY b').all();
 				return json(req, Object.fromEntries(r.results.map(x => [x.b, x.n])));
@@ -317,6 +327,14 @@ export default {
 				const code = [...crypto.getRandomValues(new Uint8Array(6))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join(''); // (your friend code, the first time)
 				await db.prepare('INSERT INTO progress (id, code, data, ts) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data, ts = excluded.ts').bind(user.id, code, data, now).run();
 				return json(req, {ok: true});
+			}
+			if (url.pathname === '/v1/collab') { // A translation made together, started
+				const name = String(p.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), lang = String(p.lang || ''), base = String(p.base || '');
+				if (!user || !name || !/^[a-z]{2,4}$/.test(lang) || !/^[\w\/.-]{1,120}$/.test(base)) return bad(req, 'Which translation?');
+				if ((await db.prepare('SELECT COUNT(*) AS n FROM collabs WHERE owner = ? AND ts > ?').bind(user.id, now - 864e5).first()).n >= 5) return bad(req, 'Enough for today', 429);
+				const id = `${lang}-co${[...crypto.getRandomValues(new Uint8Array(6))].map(x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('')}`;
+				await db.prepare('INSERT INTO collabs (id, name, lang, base, owner, ts) VALUES (?, ?, ?, ?, ?, ?)').bind(id, name, lang, base, user.id, now).run();
+				return json(req, {id});
 			}
 			if (url.pathname === '/v1/follow') {
 				const f = await db.prepare('SELECT id FROM progress WHERE code = ?').bind(String(p.code || '').trim().toUpperCase()).first();

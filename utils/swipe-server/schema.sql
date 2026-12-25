@@ -69,6 +69,10 @@ CREATE TABLE IF NOT EXISTS progress ( -- a signed-in person's friend code, and h
 CREATE TABLE IF NOT EXISTS state ( -- a signed-in person's reading, kept for their other devices (the app's JSON; ts: when, to merge)
 	id TEXT PRIMARY KEY, data TEXT NOT NULL, ts INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS collabs ( -- a translation made together: its verses are corrections (edits) under its id
+	id TEXT PRIMARY KEY, name TEXT NOT NULL, lang TEXT NOT NULL, base TEXT NOT NULL, -- base: the translation it's made from (the app's file)
+	owner TEXT NOT NULL, ts INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS follows ( -- friends: a row each way (who sees whom)
 	who TEXT NOT NULL, whom TEXT NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (who, whom)

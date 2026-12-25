@@ -19,7 +19,7 @@
 	--card: #fff; --soft: #f6f2ec; --text: #1d1915; --muted: #7a6e62; --line: #e9e0d4; --accent: #ff3d6e;
 	--theme: #f0b45a; --theme-glow: #ffd27a;
 	--font: Battambang, "Khmer OS", "Noto Sans Khmer", system-ui, -apple-system, "Segoe UI", sans-serif;
-	--dock: 38px; /* (the friends button, under everything) */
+	--dock: 0px; /* (room at the bottom: none, the friends button's beside the views) */
 	--size: 18px; --top: calc(env(safe-area-inset-top) + 58px); --bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 104px);
 	color-scheme: dark;
 }
@@ -108,7 +108,10 @@ button { font: inherit; color: inherit; cursor: pointer }
 .prow .strip i { flex: 1; background: color-mix(in srgb, var(--g1) calc(var(--f) * 100%), var(--line)) }
 .caption { position: absolute; left: 16px; right: 80px; bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 18px); text-shadow: 0 1px 4px #000c }
 .caption .why { display: inline-block; margin-top: 6px; font-size: 12.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #fff2; backdrop-filter: blur(6px); text-shadow: none }
-.caption .meta { font-size: 13px; opacity: .85; margin-top: 5px }
+.caption .meta { font-size: 13px; opacity: .85 }
+.caption .metarow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px }
+.caption .meta:empty { display: none }
+#friendsBtn.inrow { position: static; transform: none; min-height: 30px; padding: 4px 12px; font-size: 12.5px; text-shadow: none }
 .caption .why.ad { background: #fffd; color: #222; text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; font-weight: 800 } /* a psalm break, like an ad */
 .comment [data-xref] { color: #3897f0; cursor: pointer }
 .caption .meta b.saved { color: var(--accent) }
@@ -340,6 +343,21 @@ details.lang .chips { padding: 6px 0 4px }
 .row .me { width: 32px; height: 32px; border-radius: 50%; object-fit: cover }
 .gbtn { display: grid; place-items: center; min-height: 60px; padding: 8px 0 20px }
 .legend { font-size: 12.5px; color: var(--muted); margin: 4px 0 10px }
+.rows { display: flex; flex-direction: column }
+.trrow { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); cursor: pointer }
+.trrow .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px }
+.trrow .nm b { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.trrow .nm small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.trrow .ord { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 12px/1 system-ui, sans-serif }
+.trrow button { flex: none; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 50%; background: var(--soft); color: var(--text); font-size: 16px; line-height: 1 }
+.trrow .add { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: var(--soft); color: var(--accent); font-size: 20px; font-weight: 700 }
+.trrow .tog { flex: none; width: 40px; height: 24px; border-radius: 12px; background: var(--line); position: relative; transition: background .15s }
+.trrow .tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 2px #0003 }
+.trrow.nt.on .tog { background: var(--accent) }
+.trrow.nt.on .tog::after { left: 19px }
+.trq, #cn, #cl { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; background: var(--soft); color: var(--text); margin: 10px 0 2px }
+#found:empty { display: none }
+#collabNew { margin-top: 12px }
 .goto-q { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; background: var(--soft); color: var(--text); margin: 2px 0 6px }
 .sheet-head h3 a { color: inherit }
 .goto .legend a { color: var(--accent) }

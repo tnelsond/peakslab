@@ -32,7 +32,7 @@ friends who know yours can ask to add you; they're never sent to anyone.
 Without `GOOGLE_CLIENT_ID` there's no signing in: anyone can post, under whatever name they type, each copy of the
 app known by a random device id. Either way a person (or an address) can only post so much in an hour.
 
-A server from before friend requests or syncing (December 2026) needs their tables, before the new `worker.js` is deployed. `schema.sql`
+A server from before friend requests, syncing or translations made together (December 2026) needs their tables, before the new `worker.js` is deployed. `schema.sql`
 only adds what's missing: `npx wrangler d1 execute peakslab-swipe --remote --file schema.sql`, then `npx wrangler deploy`
 
 ## Set it up
@@ -75,6 +75,7 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - `POST /v1/views {views: [[b, c, v], ...], d}`: verses looked at; `GET /v1/chapter` has them as `views: {v: n}`
 - Friends (signed in): `POST /v1/progress {progress}`, `POST /v1/follow {code, off}`, `GET /v1/friends` → `{me, friends: [{code, name, picture, progress, ts}]}`. Adding a code makes friends both ways; removing, too.
   Each person gets a friend code the first time their progress is sent.
+- Translating together: `GET /v1/collabs`, `POST /v1/collab {name, lang, base}` → `{id}`. A collaborative translation's verses are corrections (`POST /v1/edit` with `tr` its id), the most approved one shown.
 - Syncing (signed in): `GET /v1/state` → `{data, ts}`, `POST /v1/state {data, base}` → `{ts}` (or 409 if another device saved since `base`: the app merges again). What you've read, kept for your other devices.
 - Friend requests (signed in): `/v1/friends` also has `requests: [{ref, name, picture, mutual}]` (who's asked you) and
   `suggested: [{ref, name, picture, mutual, asked}]` (friends' friends, then people who've posted lately).
