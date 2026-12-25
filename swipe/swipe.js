@@ -1791,7 +1791,7 @@ function showEmpty() {
 
 // Swiping: up and down move the screen, right and left throw the card; far or fast enough, it goes
 (() => {
-	let x0 = null, y0, t0, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null, pend = null;
+	let x0 = null, y0, t0, ys, ts, yl, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null, pend = null;
 	// Touched while highlighting (🖍; only then): it, and the words you drag over, in your colour
 	// (or, if it was that colour already, or with the eraser, not highlighted any more)
 	const paint = () => {
@@ -1816,9 +1816,10 @@ function showEmpty() {
 	deck.addEventListener('contextmenu', e => { if (e.target.closest('.card-body')) e.preventDefault() });
 	const stamps = o => { el?.querySelectorAll('.stamp').forEach(s => s.style.opacity = s.classList.contains('yes') ? Math.max(0, Math.min(1, o / 110)) : Math.max(0, Math.min(1, -o / 110))) };
 	deck.addEventListener('pointerdown', e => {
-		if (busy || e.button > 0 || e.target.closest('button:not(.og), a')) return; // (a Hebrew or Greek word: a tap picks it, a swipe swipes)
+		const btn = e.target.closest('button, a');
+		if (busy || e.button > 0 || (btn && !btn.closest('.card-body'))) return; // (a button in the text, a Hebrew or Greek word: a tap's a tap, a swipe swipes)
 		el = deck.querySelector('.card:last-child'); if (!el) return;
-		x0 = e.clientX; y0 = e.clientY; t0 = performance.now(); dx = dy = 0; axis = null; hold = null;
+		x0 = e.clientX; y0 = ys = yl = e.clientY; t0 = ts = performance.now(); dx = dy = 0; axis = null; hold = null;
 		const w = e.target.closest('.tr [data-w]');
 		clearTimeout(holdT);
 		pend = null;
@@ -1829,7 +1830,8 @@ function showEmpty() {
 		if (x0 == null || busy) return;
 		if (pend) return;
 		if (hold) { const w = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-w]'); if (w && hold.tr.contains(w)) { hold.to = +w.dataset.w; paint() } return }
-		const ddx = e.clientX - x0, ddy = e.clientY - y0;
+		const ddx = e.clientX - x0, ddy = e.clientY - y0, my = e.clientY - yl; // (my: since the last move: what scrolls)
+		yl = e.clientY;
 		if (!axis && Math.hypot(ddx, ddy) > 10) {
 			clearTimeout(holdT);
 			axis = Math.abs(ddx) > Math.abs(ddy) ? 'x' : 'y';
@@ -1840,7 +1842,15 @@ function showEmpty() {
 		}
 		if (axis === 'x') { dx = ddx; el.style.transform = `translateX(${dx}px) rotate(${dx / 24}deg)`; stamps(dx) }
 		else if (axis === 'y') { dy = ddy; el.style.transform = `translateY(${dy * .6}px)`; el.style.opacity = 1 - Math.min(.5, Math.abs(dy) / 600) }
-		if (axis === 'scroll') { const body = el.querySelector('.card-body'); body.scrollTop -= e.movementY }
+		if (axis === 'scroll') { // (its text scrolled; at its end, the rest of the drag swipes, as on any card)
+			const body = el.querySelector('.card-body'), was = body.scrollTop;
+			body.scrollTop -= my;
+			if (my && body.scrollTop === was) {
+				axis = 'y'; y0 = e.clientY; t0 = performance.now();
+				el.classList.remove('in-up', 'in-down', 'in-book', 'in-save');
+				deck.setPointerCapture(e.pointerId);
+			}
+		}
 	});
 	const end = e => {
 		if (x0 == null) return;
@@ -1855,6 +1865,7 @@ function showEmpty() {
 		if (hold) { keep(hold); hold = null; return }
 		if (axis === 'x' && (Math.abs(dx) > Math.min(110, innerWidth / 4) || (Math.abs(dx) / ms > .6 && Math.abs(dx) > 40))) return go(dx > 0 ? 'save' : 'away');
 		if (axis === 'y' && (Math.abs(dy) > 70 || (Math.abs(dy) / ms > .5 && Math.abs(dy) > 30))) return dy < 0 ? go('up') : goBack();
+		if (axis === 'scroll' && e?.clientY != null) { const fy = e.clientY - ys; if (Math.abs(fy) > 40 && Math.abs(fy) / Math.max(1, performance.now() - ts) > .7) return fy < 0 ? go('up') : goBack() } // (a flick: the next one, scrolled or not)
 		if (axis === 'x' || axis === 'y') { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = ''; stamps(0); setTimeout(() => el?.classList.remove('snap'), 260) }
 		if (tap && e?.type === 'pointerup' && current?.kind === 'passage' && S.view !== 'tag') { // Double tap: save it, here (not while tagging: taps are words)
 			const now = performance.now(), w = e.target.closest('.tr [data-w]');
@@ -2653,7 +2664,7 @@ const norm = x => String(x).toLowerCase().replace(/[\s.]/g, '');
 const bookMatch = (q, bs) => { q = norm(q); return q ? bs.filter(b => [bookName(b), BOOK[b].en, b].some(n => norm(n).startsWith(q))) : bs };
 function openChapters(b, here) { openGoto(b, null, here) }
 function openGoto(b0 = null, c0 = null, here = null) {
-	const T = tally(), R = T.word !== 'read', jb = R ? null : journeyBook(), [r, t] = T.books.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]);
+	const T = tally(), R = T.word === 'recorded', jb = R ? null : journeyBook(), [r, t] = T.books.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]);
 	const s = sheet('', `<input class="goto-q" type="search" placeholder="Type a reference: John 3:16" autocomplete="off" enterkeyhint="go"><div class="goto"></div>`);
 	const h = s.querySelector('h3'), box = s.querySelector('.goto'), q = s.querySelector('.goto-q');
 	let b = b0, c = c0;
