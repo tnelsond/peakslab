@@ -370,17 +370,22 @@ const today = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago);
 // ---- Two tracks, each its own place in every book, likes, swipes and progress: reading, and tagging (a
 // verse done there when you've linked its words to the Hebrew or Greek). The one in use is in S itself;
 // the other waits in S.tracks. ----
-const TRACK = ['pos', 'read', 'mode', 'detour', 'streak', 'bored', 'interest', 'taste', 'recent', 'readAt', 'patience', 'again', 'days', 'liked'];
+const TRACK = ['pos', 'read', 'mode', 'detour', 'streak', 'bored', 'interest', 'taste', 'recent', 'readAt', 'patience', 'again', 'days', 'liked', 'gone', 'since'];
 function useTrack(t) {
 	const was = S.track || 'read';
 	if (was === t) return;
 	S.tracks ||= {};
 	S.tracks[was] = Object.fromEntries(TRACK.map(k => [k, S[k]]));
-	Object.assign(S, {pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], readAt: null, patience: undefined, again: {}, days: {}, liked: {}}, S.tracks[t]);
+	Object.assign(S, {pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], readAt: null, patience: undefined, again: {}, days: {}, liked: {}, gone: {}, since: {}}, S.tracks[t]);
 	delete S.tracks[t];
 	S.track = t;
 }
 const trackOf = t => (S.track || 'read') === t ? S : S.tracks?.[t] || {read: {}, again: {}, days: {}, liked: {}};
+const ownTrack = t => (S.track || 'read') === t ? S : ((S.tracks ||= {})[t] ||= {read: {}, again: {}, days: {}, liked: {}});
+// Unsaved: gone, and kept gone on your other devices (when: a save after it counts)
+const forget = k => { delete S.liked[k]; (S.gone ||= {})[k] = Date.now() };
+// Started again from the start: these books' reading before now is forgotten, on your other devices too
+const restart = (...bs) => { for (const b of bs) { delete S.read[b]; delete S.pos[b]; (S.since ||= {})[b] = Date.now() } };
 // How many times you've read it (0: not yet)
 const timesRead = (b, c, v) => new Set(expand(S.read[b]?.[c])).has(v) ? 1 + (S.again[`${b} ${c}:${v}`] || 0) : 0;
 const readCount = (b, st = S) => Object.entries(st.read?.[b] || {}).reduce((n, [c, r]) => n + expand(r).filter(v => versesOf(b, +c).includes(v)).length, 0);
@@ -568,7 +573,7 @@ async function nextCard(card, how) {
 	if (S.view === 'review') {
 		const x = card.review && S.liked[likeKey(card)];
 		if (x && how === 'save') { x.step = Math.min(x.step + 1, STEPS.length - 1); x.due = Date.now() + STEPS[x.step] * DAY }
-		else if (x && how === 'away') { delete S.liked[likeKey(card)]; setLike(card, false) }
+		else if (x && how === 'away') { forget(likeKey(card)); setLike(card, false) }
 		else if (x) x.due = Math.max(x.due, Date.now() + STEPS[x.step] * DAY);
 		tabs();
 		return reviewCard((card.ri ?? -1) + 1);
@@ -593,7 +598,7 @@ async function nextCard(card, how) {
 	if (card.review) { // A saved verse back: right, later again (later than last time); left, never again
 		const x = S.liked[likeKey(card)];
 		if (x && how === 'save') { x.step = Math.min(x.step + 1, STEPS.length - 1); x.due = Date.now() + STEPS[x.step] * DAY }
-		else if (x && how === 'away') { delete S.liked[likeKey(card)]; setLike(card, false) }
+		else if (x && how === 'away') { forget(likeKey(card)); setLike(card, false) }
 		else if (x) x.due = Date.now() + STEPS[x.step] * DAY;
 	}
 	if (how !== 'away') return readOn(card);
@@ -1032,7 +1037,7 @@ function signIn() {
 			try {
 				const r = await net(`${server()}/v1/login`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({credential})}), j = await r.json();
 				if (!r.ok) throw new Error(j.error || r.status);
-				S.auth = {token: j.token, ...j.user}; persist(); social.reset(); here.check();
+				S.auth = {token: j.token, ...j.user}; persist(); social.reset(); here.check(); sync();
 				done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
 			} catch (e) { toast('Couldn’t sign in: ' + e.message) }
 		};
@@ -1441,10 +1446,61 @@ function progress() {
 }
 const sendProgress = (() => {
 	let t = null;
-	const send = keepalive => { clearTimeout(t); t = null; return S.auth && server() ? net(`${server()}/v1/progress`, {method: 'POST', keepalive, headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({progress: progress(), d: S.device})}).catch(() => {}) : Promise.resolve() };
+	const send = keepalive => { clearTimeout(t); t = null; sync(); return S.auth && server() ? net(`${server()}/v1/progress`, {method: 'POST', keepalive, headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({progress: progress(), d: S.device})}).catch(() => {}) : Promise.resolve() };
 	addEventListener('visibilitychange', () => document.hidden && t && send(true));
 	addEventListener('online', () => send(false));
 	return {soon: () => { t ||= setTimeout(send, 20000) }, now: () => send(false)};
+})();
+// ---- Your reading on every device (signed in): each track's verses read, times again, days, places, saved
+// verses, kept on the server; the server's merged with this device's (verses read: both; counts: the higher;
+// places, saves: the newer; a book started again: its reading from before forgotten) and sent back ----
+const SYNC = ['read', 'again', 'days', 'pos', 'liked', 'gone', 'since', 'readAt'];
+function mergeTrack(L, R) {
+	const since = {...L.since};
+	for (const [b, t] of Object.entries(R.since || {})) since[b] = Math.max(since[b] || 0, t);
+	const ok = (x, b) => (x.since?.[b] || 0) >= (since[b] || 0); // (x's reading of b isn't from before it was started again)
+	const max = (a = {}, z = {}, keep = () => true) => { const o = {}; for (const x of [a, z]) for (const k in x) if (keep(k)) o[k] = Math.max(o[k] || 0, x[k]); return o };
+	const byBook = k => k.split(' ')[0];
+	const read = {};
+	for (const x of [L, R]) for (const b in x.read || {}) if (ok(x, b)) for (const c in x.read[b]) (read[b] ||= {})[c] = ranges(new Set([...expand(read[b]?.[c]), ...expand(x.read[b][c])]));
+	const pos = {};
+	for (const x of [L, R]) for (const b in x.pos || {}) if (ok(x, b) && (!pos[b] || x.pos[b][0] > pos[b][0] || (x.pos[b][0] === pos[b][0] && x.pos[b][1] > pos[b][1]))) pos[b] = x.pos[b];
+	const gone = max(L.gone, R.gone), liked = {};
+	for (const x of [L, R]) for (const [k, v] of Object.entries(x.liked || {})) {
+		const o = liked[k];
+		if ((gone[k] || 0) < v.at && (!o || v.step > o.step || (v.step === o.step && v.due > o.due))) liked[k] = v;
+	}
+	const readAt = (R.readAt?.at || 0) > (L.readAt?.at || 0) && ok(R, R.readAt.b) ? R.readAt : L.readAt || null;
+	Object.assign(L, {read, pos, liked, gone, since, readAt, again: max(L.again, R.again, k => ok(L, byBook(k)) && ok(R, byBook(k))), days: max(L.days, R.days, d => d >= today(60))});
+}
+const readTotal = () => Object.values(trackOf('read').read || {}).reduce((n, b) => n + Object.values(b).reduce((m, r) => m + expand(r).length, 0), 0);
+const sync = (() => {
+	let busy = null;
+	const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => a < z ? -1 : a > z)) : v); // (the same, in any order)
+	const mine = () => Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.map(k => [k, trackOf(t)[k] ?? null]))]));
+	async function go() {
+		for (let i = 0; i < 3; i++) {
+			const r = await net(`${server()}/v1/state`, {headers: authed()});
+			if (r.status === 401) return signOut();
+			if (!r.ok) return;
+			const {data, ts} = await r.json(), was = canon(mine()), n = readTotal();
+			for (const t of ['read', 'tag']) if (data?.[t]) mergeTrack(ownTrack(t), data[t]);
+			const now = mine(), changed = canon(now) !== was;
+			if (changed) {
+				persist(); sendProgress.soon();
+				const more = readTotal() - n;
+				if (more > 0) toast(`${more} verse${more > 1 ? 's' : ''} you read on your other devices`);
+			}
+			if (data && canon(data) === canon(now)) return; // (the server has it all)
+			const p = await net(`${server()}/v1/state`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({data: now, base: ts})});
+			if (p.status !== 409) return; // (409: another device sent its own meanwhile: merged again)
+		}
+	}
+	const run = () => S.auth && server() ? (busy ||= go().catch(() => {}).finally(() => { busy = null })) : Promise.resolve();
+	addEventListener('online', run);
+	document.addEventListener('visibilitychange', run); // (back in the app: what you read elsewhere; leaving it: what you read here)
+	setInterval(() => document.hidden || run(), 120e3);
+	return run;
 })();
 // The friends button: how many are online (they have the app open) and how many people have asked you. Asked each
 // minute it's open, which is also what makes you online to them
@@ -1574,7 +1630,7 @@ async function show(card, enter = 'in-up') {
 	if (card.kind === 'passage' && !card.review) seen(card.b);
 	if (card.kind === 'passage' && !card.review && !card.ad && !inList()) { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
 	if (card.kind === 'passage' && !card.rec && S.view !== 'tag') views(card);
-	if (card.kind === 'passage' && !inList()) S.readAt = {b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
+	if (card.kind === 'passage' && !inList()) S.readAt = {at: Date.now(), b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
 	persist();
 	if (card.kind === 'empty') { speech.stop(); return showEmpty() }
 	backdrop.set(themeOf(card.b, card.c));
@@ -1749,7 +1805,7 @@ function saveHere() {
 }
 // Unliked (the heart again): not saved any more either; a like and a save are one thing
 function unsave(card) {
-	delete S.liked[likeKey(card)]; persist();
+	forget(likeKey(card)); persist();
 	setLike(card, false).then(() => fillCounts(deck.querySelector('.card:last-child'), card));
 }
 // The shared like: on or off
@@ -2549,7 +2605,7 @@ async function pick(b, c, v) {
 		const i = rec.list.findIndex(([x, y, z]) => x === b && (!c || y === c) && (!v || z >= v));
 		return i < 0 ? toast(`Nothing left to record there${S.recGoal === 'all' ? '' : ' (by your goal)'}`) : show(recordCard(i), 'in-book');
 	}
-	if (isDone(b) && !c) { delete S.read[b]; delete S.pos[b] } // (again, from the start)
+	if (isDone(b) && !c) restart(b); // (again, from the start)
 	S.mode = b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? b : null; S.streak = S.bored = 0; S.patience = 10;
 	show(passageCard(b, b === journeyBook() ? 'Your journey' : 'You picked it', c ? [c, v || versesOf(b, c)[0] || 1] : undefined), 'in-book');
 }
@@ -2714,7 +2770,8 @@ async function openSettings() {
 	s.querySelector('#savedList').onclick = () => { s.close(); openSaved() };
 	s.querySelector('#reset').onclick = () => {
 		if (!confirm('Start over? Your place in every book is forgotten (your comments stay).')) return;
-		Object.assign(S, {pos: {}, read: {}, again: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
+		Object.assign(S, {again: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
+		restart(...CANON);
 		trs = [...S.trs]; s.close(); apply(true);
 	};
 	drawChips();
@@ -2909,7 +2966,7 @@ setTimeout(() => {
 		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 		keepOffline().catch(e => console.warn('Keeping it offline:', e));
-		if (server()) outbox.send();
+		if (server()) { outbox.send(); sync() }
 	} catch (e) {
 		console.error(e);
 		status("Couldn't open the Bible: " + e.message + '. Check your connection and reload.');

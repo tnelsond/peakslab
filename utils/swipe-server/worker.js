@@ -20,6 +20,10 @@
 //   POST /v1/flag    {comment or recording: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
 //   POST /v1/views   {views: [[b, c, v], ...], d}: verses looked at (the app sends each once a day a device); the chapter has them: views {v: n}
 //   POST /v1/progress {progress} (signed in): how far you've read, for your friends (the app's own numbers: pct, week, streak, ...)
+//   GET  /v1/state (signed in) -> {data, ts}: what you've read, on every device (the app's own: it merges it with
+//                                     its own and sends it back); data null and ts 0, none yet
+//   POST /v1/state   {data, base} (signed in) -> {ts}: it, kept, if what's kept is still base (the ts it was merged
+//                                     with); else a 409, and the app merges again
 //   POST /v1/follow  {code, off} (signed in): a friend, by their friend code: friends both ways, or not any more
 //   POST /v1/ask     {to} (someone suggested: their ref) or {email} (signed in): asked to be your friend, for them to say yes to
 //                                     (by email, the answer's the same whether anyone has that email or not)
@@ -282,6 +286,18 @@ export default {
 					WHERE ${inTr} AND t.device != ?1 AND ((t.base IS NULL AND t.device IN (SELECT whom FROM follows WHERE who = ?1) AND NOT EXISTS (SELECT 1 FROM tag_votes x WHERE x.tag = t.id AND x.device = ?1))
 						OR (t.status = 'pending' AND o.device = ?1)) ORDER BY t.base IS NULL, t.ts LIMIT 200`.replace(/\?1/g, `?${trs.length + 1}`)).bind(...trs, user.id).all();
 				return json(req, r.results.map(x => ({...x, id: String(x.id), links: JSON.parse(x.links), was: x.was ? JSON.parse(x.was) : null, base: x.base ? String(x.base) : null})));
+			}
+			if (url.pathname === '/v1/state') { // What you've read, for your other devices
+				if (!user) return bad(req, 'Sign in first', 401);
+				if (req.method === 'GET') {
+					const r = await db.prepare('SELECT data, ts FROM state WHERE id = ?').bind(user.id).first();
+					return json(req, {data: r ? JSON.parse(r.data) : null, ts: r?.ts || 0});
+				}
+				const p = await req.json().catch(() => ({})), data = JSON.stringify(p.data || {}), base = +p.base || 0, ts = Math.max(Date.now(), base + 1);
+				if (data.length > 1 << 20) return bad(req, 'Too much', 413);
+				const r = await db.prepare('INSERT INTO state (id, data, ts) VALUES (?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET data = excluded.data, ts = excluded.ts WHERE state.ts = ?4')
+					.bind(user.id, data, ts, base).run();
+				return r.meta.changes ? json(req, {ts}) : bad(req, 'Changed since', 409);
 			}
 			if (req.method !== 'POST') return bad(req, 'Not found', 404);
 			const p = await fields(req).catch(() => ({})), d = user?.id || device(p.d), ip = req.headers.get('CF-Connecting-IP') || '';

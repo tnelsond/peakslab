@@ -202,10 +202,12 @@ async function tagged(res, ts) {
 
 // These files cached now (those listed that aren't, or are older than listed),
 // two at a time, in the order given: a page that's to work offline whatever it's
-// asked for. One that fails waits for the next time.
-let keeping = null;
-async function keep(paths) {
-  await keeping;
+// asked for. One that fails waits for the next time. files.json is checked
+// first, so a new version never waits behind these.
+let keeping = Promise.resolve();
+const keep = paths => keeping = keeping.then(() => keepNow(paths)).catch(e => console.warn('Keeping failed:', e)); // (one after another)
+async function keepNow(paths) {
+  await checkFiles(); // (a new version first: the app's own files before all these, and these as it lists them)
   await ensureFiles();
   const name = await currentCache();
   if (!name || !files.size) return;
@@ -217,7 +219,7 @@ async function keep(paths) {
     if (!r || tsOf(r) < files.get(p)) jobs.push(p);
   }
   const worker = async () => { for (let p; (p = jobs.shift());) await fetchInto(p, files.get(p), cache); };
-  await (keeping = Promise.all([worker(), worker()]).finally(() => { keeping = null; }));
+  await Promise.all([worker(), worker()]);
 }
 
 // files.json updates without a new service worker (the browser only
@@ -232,12 +234,12 @@ async function checkFilesNow() {
   const cache = await caches.open(name);
   const last = await cache.match('/__files_checked__');
   if (last && Date.now() - +(await last.text()) < 600e3) return;
-  await cache.put('/__files_checked__', new Response(String(Date.now())));
   const cached = await cache.match('/files.json');
   const etag = cached?.headers.get('x-peak-etag');
   let res, text;
   try { // 'no-store': a 304 reaches us as one; given up after 15 s
-    res = await fetch('/files.json', {cache: 'no-store', headers: etag ? {'If-None-Match': etag} : {}, signal: AbortSignal.timeout(15e3)});
+    res = await fetch('/files.json', {cache: 'no-store', headers: etag ? {'If-None-Match': etag} : {}, signal: AbortSignal.timeout(30e3)});
+    await cache.put('/__files_checked__', new Response(String(Date.now()))); // (asked: not again for 10 minutes; offline, next time)
     if (!res.ok) return; // (304: unchanged)
     text = await res.text();
   } catch (e) { return; } // Offline: on a later trigger
