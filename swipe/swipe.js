@@ -911,6 +911,8 @@ const social = {
 				d = await r.json();
 			} catch (e) { this.cache.delete(k); d = {comments: [], likes: [], offline: true} }
 			// (yours still in the outbox: as if sent)
+			// (views not sent yet, or in the outbox: counted, as they will be)
+			if (d.views) for (const v of [...views.waiting(b, c), ...(await outbox.all().catch(() => [])).filter(o => o.path === 'views').flatMap(o => o.body.views.filter(x => x[0] === b && x[1] === c).map(x => x[2]))]) d.views[v] = (d.views[v] || 0) + 1;
 			for (const {key, path, body: x, ts} of await outbox.all().catch(() => [])) {
 				if (x.b !== b || x.c !== c) continue;
 				const it = {...x, id: key, ts, mine: true, pending: true, likes: 0, name: x.name || myName(), ...(x.audio instanceof Blob && {audio: key.replace('out:', 'idb:out') + 'a'})};
@@ -966,7 +968,7 @@ const social = {
 		const likes = d.likes.filter(over);
 		return {likes: likes.reduce((n, l) => n + l.n, 0), liked: likes.some(l => l.mine && l.v1 === card.v1 && l.v2 === card.v2),
 			comments: d.comments.filter(over).filter(m => myLangs().includes(langOf(m.tr || ''))).sort((x, y) => x.ts - y.ts), notes: d.notes || {}, offline: d.offline,
-			views: Object.entries(d.views || {}).reduce((n, [v, k]) => n + (+v >= card.v1 && +v <= card.v2 ? k : 0), 0),
+			views: d.views && Object.entries(d.views).reduce((n, [v, k]) => n + (+v >= card.v1 && +v <= card.v2 ? k : 0), 0),
 			recordings: (d.recordings || []).filter(over), edits: (d.edits || []).filter(e => e.v >= card.v1 && e.v <= card.v2 && !e.mine)};
 	},
 };
@@ -1434,7 +1436,7 @@ async function fillCounts(el, card) {
 		return;
 	}
 	const n = Math.min(...versesOf(card.b, card.c).filter(v => v >= card.v1 && v <= card.v2).map(v => timesRead(card.b, card.c, v)), Infinity);
-	el.querySelector('.meta').textContent = [n && n < Infinity ? `You’ve read it ${n === 1 ? 'once' : `${n} times`}` : '', social.shared() ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '); // (comments: the button's)
+	el.querySelector('.meta').textContent = [n && n < Infinity ? `You’ve read it ${n === 1 ? 'once' : `${n} times`}` : '', social.shared() && s.views != null ? `${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · '); // (comments: the button's)
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
 async function notesFor(card) {
@@ -1450,7 +1452,7 @@ async function notesFor(card) {
 const views = (() => {
 	const q = [];
 	let timer = null;
-	const flush = keepalive => { clearTimeout(timer); if (q.length && server()) social.post('views', {views: q.splice(0)}, {keepalive}).catch(() => {}) };
+	const flush = keepalive => { clearTimeout(timer); timer = null; if (q.length && server()) social.post('views', {views: q.splice(0)}, {keepalive}).catch(() => {}) };
 	addEventListener('visibilitychange', () => document.hidden && flush(true));
 	// A verse seen (once a day a device): counted, here at once too (the chapter's counts, as the server will have them)
 	const add = (b, c, v) => {
@@ -1460,7 +1462,7 @@ const views = (() => {
 		if (S.viewed.k.includes(k)) return;
 		S.viewed.k.push(k); q.push([b, c, v]);
 		social.chapter(b, c).then(d => { if (d.views) d.views[v] = (d.views[v] || 0) + 1 }).catch(() => {});
-		clearTimeout(timer); timer = setTimeout(flush, 15000);
+		timer ||= setTimeout(flush, 15000); // (sent 15 seconds after the first, however many come meanwhile)
 	};
 	// A card looked at (2 seconds): its verses seen. (A verse marked read is seen too: markRead)
 	const shown = card => setTimeout(async () => {
@@ -1470,7 +1472,7 @@ const views = (() => {
 		await social.chapter(card.b, card.c).catch(() => {});
 		if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
 	}, 2000);
-	return Object.assign(shown, {add});
+	return Object.assign(shown, {add, waiting: (b, c) => q.filter(x => x[0] === b && x[1] === c).map(x => x[2])});
 })();
 // The verses you've read: a view each that you aren't counted in yet (read before views were counted), once for
 // each of you (signed in, or this device); the server knows whose views it has, so other devices count nothing more
