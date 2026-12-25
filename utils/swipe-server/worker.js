@@ -167,7 +167,9 @@ const befriend = (db, a, z, now, off) => db.batch([
 ]);
 
 // Too many from this device (or address) this past hour?
-const over = (db, table, d, ip, now, n) => db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE (device = ?1 OR (?2 != '' AND ip = ?2)) AND ts > ?3`).bind(d, ip, now - LIMIT.per).first().then(r => r.n >= n);
+// (each by its own index: "device OR ip" read the whole table)
+const over = (db, table, d, ip, now, n) => db.prepare(`SELECT (SELECT COUNT(*) FROM ${table} WHERE device = ?1 AND ts > ?3)
+	+ (SELECT COUNT(*) FROM ${table} WHERE ?2 != '' AND ip = ?2 AND device != ?1 AND ts > ?3) AS n`).bind(d, ip, now - LIMIT.per).first().then(r => r.n >= n);
 // A POST's fields: JSON, or a multipart form (with a recording); its numbers numbers
 async function fields(req) {
 	const p = (req.headers.get('Content-Type') || '').includes('multipart/form-data') ? Object.fromEntries(await req.formData()) : await req.json();

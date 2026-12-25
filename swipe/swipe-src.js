@@ -793,6 +793,7 @@ async function net(url, opts = {}) {
 	try {
 		const r = await fetch(url, {...opts, signal: AbortSignal.timeout(get ? 10e3 : 60e3)});
 		if (get && r.ok) { const copy = r.clone(); caches.open(NET).then(c => c.put(url, copy)).catch(() => {}) }
+		if (get && r.status >= 500) { const hit = await caches.open(NET).then(c => c.match(url, {ignoreVary: true})).catch(() => null); if (hit) return hit } // (the server down: what it said last)
 		return r;
 	} catch (e) {
 		const hit = get && await caches.open(NET).then(c => c.match(url, {ignoreVary: true})).catch(() => null);
@@ -1088,7 +1089,13 @@ function signIn() {
 		})().catch(e => { box.textContent = 'Couldn’t open Google sign-in: ' + e.message });
 	});
 }
-function signOut() { S.auth = null; persist(); social.reset(); here.check(); window.google?.accounts.id.disableAutoSelect() }
+function signOut() { S.auth = null; localStorage.removeItem('swipe-friends'); persist(); social.reset(); here.check(); window.google?.accounts.id.disableAutoSelect() }
+// Your friends as last loaded (kept for the next time, and for no connection), yours only
+function friendsKept(j) {
+	const key = 'swipe-friends';
+	if (j) { try { localStorage.setItem(key, JSON.stringify({who: S.auth?.id, j})) } catch (e) { /* full */ } return j }
+	try { const x = JSON.parse(localStorage.getItem(key)); return x?.who === S.auth?.id ? x.j : null } catch (e) { return null }
+}
 // Your name, asked once (on comments, recordings, corrections), when there's no signing in
 function askName() {
 	if (S.name) return true;
@@ -1656,12 +1663,19 @@ async function openFriends(add) {
 			body.querySelector('#in').onclick = async () => { if (await signIn()) draw() };
 			return;
 		}
-		await sendProgress.now();
+		const was = friendsKept();
+		if (was) paint(was); // (the last ones at once; then what's new)
+		await sendProgress.now().catch(() => {});
 		if (add) { const code = add; add = null; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { toast(e.message) } }
 		let j;
 		try { const r = await net(`${server()}/v1/friends`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
-		catch (e) { body.innerHTML = `<div class="empty">Couldn’t load your friends: ${esc(e.message)}</div>`; return }
-		here.check();
+		catch (e) { if (was) paint(was, e.message); else body.innerHTML = `<div class="empty">Couldn’t load your friends: ${esc(e.message)}</div>`; return }
+		friendsKept(j); here.check();
+		if (!body.isConnected) return;
+		paint(j);
+	};
+	// Your friends as they were last loaded (stale: why they couldn't be now)
+	const paint = (j, stale) => {
 		const pic = x => x.picture ? `<img src="${esc(x.picture)}" referrerpolicy="no-referrer" alt="">` : `<span class="av" style="background:hsl(${hue(x.name)} 55% 48%)">${esc((x.name || '?')[0])}</span>`;
 		const person = (x, why, btns) => `<div class="friend ask" data-r="${esc(x.ref)}">${pic(x)}<span class="who"><b>${esc(x.name)}</b><small>${x.mutual ? `${x.mutual} mutual friend${x.mutual === 1 ? '' : 's'}` : why}</small></span><span class="btns">${btns}</span></div>`;
 		const by = RANK[S.friendsBy] ? S.friendsBy : 'all', [, val, fmt] = RANK[by];
@@ -1671,7 +1685,7 @@ async function openFriends(add) {
 		const prof = j.me ? `<div class="profile">${[['all', '📖', 'read'], ['tag', '🏷', 'tagged'], ['rec', '🎙', 'recorded'], ['cmt', '💬', 'comments']].map(([k, ic, w]) =>
 			`<button class="stat" data-k="${k}"><span>${ic}</span><b>${RANK[k][1](j.me).toLocaleString()}</b><small>${w}</small>${j.friends.length ? `<em>#${place(k)} of ${all.length}</em>` : ''}</button>`).join('')}</div>` : '';
 		const where = p => { const b = (p.at || '').split(' ')[0]; return BOOK[b] ? ` · in ${esc(bookName(b))}` : '' };
-		body.innerHTML = (j.requests?.length ? `<div class="sec">Friend requests</div>${j.requests.map(x => person(x, 'Wants to be your friend', '<button class="btn yes">Accept</button><button class="unf no" title="Decline">×</button>')).join('')}` : '')
+		body.innerHTML = (stale ? `<p class="legend">As they were when last loaded (couldn’t now: ${esc(stale)})</p>` : '') + (j.requests?.length ? `<div class="sec">Friend requests</div>${j.requests.map(x => person(x, 'Wants to be your friend', '<button class="btn yes">Accept</button><button class="unf no" title="Decline">×</button>')).join('')}` : '')
 			+ `<div class="sec">Add a friend</div>
 			<div class="row"><input id="fc" placeholder="Their email or friend code" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="send"><button class="btn" id="add">Add</button></div>
 			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a></p>`

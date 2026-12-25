@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS viewed ( -- who has seen which verse (signed in: thei
 	-- YYYY-MM-DD); rday: in the review
 	PRIMARY KEY (who, b, c, v)
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS viewed_verse ON viewed (b, c, v); -- (who's seen a verse: without it, every row read each time)
 CREATE TABLE IF NOT EXISTS progress ( -- a signed-in person's friend code, and how far they've read (the app's numbers, JSON)
 	id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, data TEXT NOT NULL, ts INTEGER NOT NULL
 );
@@ -107,3 +108,8 @@ CREATE TABLE IF NOT EXISTS tag_votes ( -- a friend's tagging approved (ok 1) or 
 --   and rday: ... --command "ALTER TABLE viewed ADD COLUMN rday TEXT"
 -- A database made before the masters (tnefar recordings, December 2026): add them, once
 --   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE recordings ADD COLUMN master TEXT; ALTER TABLE comments ADD COLUMN master TEXT"
+-- A rate limit's count by address (by device: each table's _device index)
+CREATE INDEX IF NOT EXISTS comments_ip ON comments (ip, ts);
+CREATE INDEX IF NOT EXISTS recordings_ip ON recordings (ip, ts);
+CREATE INDEX IF NOT EXISTS edits_ip ON edits (ip, ts);
+CREATE INDEX IF NOT EXISTS tags_ip ON tags (ip, ts);
