@@ -5,7 +5,7 @@ MISA77_FLAGS = -std=c++20 -Iutils/misa77/src -Iutils/misa77/include -fno-excepti
 # A language's font (dict_src/khmer/battambang.ttf): a .woff2 of just its script's
 # characters (FONT_CHARS), which the app uses on that language's pages
 FONTS := $(patsubst dict_src/%.ttf,%.woff2,$(wildcard dict_src/*/*.ttf))
-all : peakgen peakgen.wasm sw.js peak.wasm peak 404.html $(FONTS) files.json
+all : peakgen peakgen.wasm sw.js peak.wasm peak 404.html peakworker.js peakgen.html $(WB_FILES) $(SWIPE_FILES) $(FONTS) files.json
 
 khmer/battambang.woff2: FONT_CHARS = U+1780-17FF,U+19E0-19FF,U+200B-200D,U+25CC
 $(FONTS): %.woff2: dict_src/%.ttf
@@ -38,6 +38,10 @@ WB_FILES := workbench/404.html workbench/wb.js workbench/data/review.json
 WB_META := $(WB_FILES:%=meta/%.meta)
 workbench/404.html: workbench/index.html
 	cp $< $@
+workbench/index.html: workbench/index-src.html utils/minify.mjs
+	node utils/minify.mjs $< $@
+workbench/wb.js: workbench/wb-src.js utils/minify.mjs
+	node utils/minify.mjs $< $@
 $(WB_META): meta/%.meta: %
 	./createmeta.sh $<
 
@@ -47,6 +51,15 @@ SWIPE_FILES := swipe/404.html swipe/swipe.js swipe/themes.js swipe/i18n.js
 SWIPE_META := $(SWIPE_FILES:%=meta/%.meta)
 swipe/404.html: swipe/index.html
 	cp $< $@
+# The pages and scripts are minified from their *-src.* beside them (edit those; make)
+swipe/index.html: swipe/index-src.html utils/minify.mjs
+	node utils/minify.mjs $< $@
+swipe/%.js: swipe/%-src.js utils/minify.mjs
+	node utils/minify.mjs $< $@
+peakworker.js: peakworker-src.js utils/minify.mjs
+	node utils/minify.mjs $< $@ --toplevel
+peakgen.html: peakgen-src.html utils/minify.mjs
+	node utils/minify.mjs $< $@
 $(SWIPE_META): meta/%.meta: %
 	./createmeta.sh $<
 
@@ -179,7 +192,7 @@ peakterm : peakterm.c peak.h peak.c peakdec.o utils/termbox2/termbox2.h
 	du -b peakterm
 peak : peak_cli.c peak.h peak.c peakdec.o
 	gcc -Wall -DDEBUG peak_cli.c peakdec.o -o peak
-404.html : peakworker.js peak.html app.js style.css build.mjs
+404.html : peakworker-src.js peak.html app.js style.css build.mjs
 	node build.mjs --minify
 	./createmeta.sh 404.html
 	$(MAKE) filelist # (its timestamp there is what makes installed copies update)

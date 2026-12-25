@@ -1,21 +1,21 @@
 {
   "core": [
-    ["404.html", 1797626465],
+    ["404.html", 1798220497],
     ["codec2.wasm", 1789218181],
     ["files.json", 1789220126],
     ["jbig2.wasm", 1789218129],
     ["khmer/battambang.woff2", 1793169367],
     ["peakslab.svg", 1789218198],
-    ["peakworker.js", 1798124731],
+    ["peakworker.js", 1798220497],
     ["peak.wasm", 1796347534],
-    ["swipe/404.html", 1798219572],
-    ["swipe/i18n.js", 1798220048],
-    ["swipe/swipe.js", 1798220048],
-    ["swipe/themes.js", 1797695730],
+    ["swipe/404.html", 1798220497],
+    ["swipe/i18n.js", 1798220497],
+    ["swipe/swipe.js", 1798220497],
+    ["swipe/themes.js", 1798220497],
     ["tnefar.wasm", 1797610222],
-    ["workbench/404.html", 1795520549],
+    ["workbench/404.html", 1798220497],
     ["workbench/data/review.json", 1795525506],
-    ["workbench/wb.js", 1796347540]
+    ["workbench/wb.js", 1798220497]
   ],
   "dicts": [
     ["amharic/bible/text/am-1954.peak.m77", 1796347523, "Amharic Bible (መጽሐፍ ቅዱስ (የብሉይና የሐዲስ ኪዳን መጻሕፍት)), from <a href=\"https://github.com/Beblia/Holy-Bible-XML-Format\">Beblia</a>", 1307, 1, "mono", 0, 1179282],
@@ -162,7 +162,6 @@
     ["khmer/aux/km-khsv-words.slab", 1797626138, "Bible Words (cut from the Khmer audio Bible by alignment with KHSV), four readers, tnefar codec: 900 bps. Khmer Audio Bible ℗ 2024, Davar Partners International (sole copyright holder for the audio). Khmer Standard Version © 2005 United Bible Societies, Bible Society in Cambodia. Free to share, not for sale", 581, 1, "aux", 0, 2941515],
     ["khmer/bible/audio/km-ulb-thearith-gen-gen.slab", 1797626442, "Audio Bible, Genesis 1–11: the ULB read by Thearith, tnefar codec: 900 bps", 52822, 3, "aux", 0, 498536],
     ["khmer/bible/dict/km-strongs.peak.m77", 1796347523, "Greek and Hebrew words in Khmer: each Strong’s number, the Khmer words 7 Khmer Bibles translate it by (machine-aligned with STEPBible’s TAGNT and TAHOT, eflomal), how often, and verses. With another language’s on, a dictionary between them. Unchecked: verify before relying on it.", 734, -2, "km,aligned", 0, 579747],
-    ["khmer/bible/notes/km-khovstudy.peak.m77", 1796347523, "Khmer Study Bible notes, cross references, book introductions and outlines, maps and tables (ព្រះគម្ពីរបរិសុទ្ធសម្រាប់សិក្សា), set to the Hammond 1954 Khmer Bible (KHOV). Study Notes © The Bible League; published by The Bible League Cambodia", 938991, 3, "mono", 1, 5607445],
     ["khmer/bible/notes/km-tn.peak.m77", 1796347523, "Khmer Translation Notes (កំណត់ចំណាំសម្រាប់អ្នកបកប្រែ) by Wycliffe Associates, <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\">CC BY-SA 4.0</a>. From <a href=\"https://bibleineverylanguage.org/\">bibleineverylanguage</a>", 27847, 3, "mono", 1, 2717545],
     ["khmer/bible/text/km-ulb.peak.m77", 1797374856, "Khmer Unlocked Literal Bible from <a href=\"https://door43.org\">Door43</a>, Wycliffe Associates", 1594, 1, "mono", 0, 1897697],
     ["khmer/bible/words/km-bibleword.peak.m77", 1796347523, "Translation words from <a href=\"https://door43.org/\">door43</a>", 9321, 2, "mono", 0, 293196],

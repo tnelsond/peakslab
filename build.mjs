@@ -34,7 +34,7 @@ async function build() {
 		readSrc('peak.html'),
 		readSrc('style.css'),
 		readSrc('app.js'),
-		readSrc('peakworker.js'),
+		readSrc('peakworker-src.js'), // (its source: peakworker.js is it minified, for Swipe)
 	]);
 
 	if (minify) {

@@ -456,7 +456,7 @@ if(!isDictPage){
 	// Each set of notes has its own footnote mark on a verse (k: the Khmer
 	// Study Bible's), so two on one verse can be told apart: the one picked
 	// here, else the first letter of its name (after its language's code) no other notes have
-	const NOTE_MARKS = {'km-khovstudy': 'k', 'km-tn': 't', 'en-tn': 'n', 'en-bc': 'c', 'lo-biblecommentary': 'l'}, noteMarks = {};
+	const NOTE_MARKS = {'km-tn': 't', 'en-tn': 'n', 'en-bc': 'c', 'lo-biblecommentary': 'l'}, noteMarks = {};
 	function noteMark(d){
 		const name = dicts[d].name;
 		if (!noteMarks[name]){
