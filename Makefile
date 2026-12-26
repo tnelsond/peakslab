@@ -5,7 +5,7 @@ MISA77_FLAGS = -std=c++20 -Iutils/misa77/src -Iutils/misa77/include -fno-excepti
 # A language's font (dict_src/khmer/battambang.ttf): a .woff2 of just its script's
 # characters (FONT_CHARS), which the app uses on that language's pages
 FONTS := $(patsubst dict_src/%.ttf,%.woff2,$(wildcard dict_src/*/*.ttf))
-all : peakgen peakgen.wasm sw.js peak.wasm peak 404.html peakworker.js peakgen.html $(WB_FILES) $(SWIPE_FILES) $(FONTS) files.json
+all : peakgen peakgen.wasm sw.js peak.wasm peak 404.html peakworker.js peakgen.html $(SWIPE_FILES) $(FONTS) files.json
 
 khmer/battambang.woff2: FONT_CHARS = U+1780-17FF,U+19E0-19FF,U+200B-200D,U+25CC
 $(FONTS): %.woff2: dict_src/%.ttf
@@ -30,23 +30,8 @@ SLAB_DIRS := $(patsubst %/zzz.meta,%,$(shell find dict_src -name zzz.meta 2>/dev
 SLAB_META_FILES := $(patsubst dict_src/%,meta/%.meta,$(SLAB_DIRS))
 
 # The core files (404.html, peak.wasm, ...) too, so a rebuilt app reaches the service worker
-# The workbench (workbench/: 👍 or 👎 for questionable Khmer sense words, on the
-# engine). Its 404.html is index.html (the service worker serves a directory's
-# 404.html, GitHub Pages its index.html); its list, data/review.json, is
-# dictworking/synsets/verify/review.py's
-WB_FILES := workbench/404.html workbench/wb.js workbench/data/review.json
-WB_META := $(WB_FILES:%=meta/%.meta)
-workbench/404.html: workbench/index.html
-	cp $< $@
-workbench/index.html: workbench/index-src.html utils/minify.mjs
-	node utils/minify.mjs $< $@
-workbench/wb.js: workbench/wb-src.js utils/minify.mjs
-	node utils/minify.mjs $< $@
-$(WB_META): meta/%.meta: %
-	./createmeta.sh $<
-
 # Swipe (swipe/: the Bible a passage a card, swipe right when read, left for another book; on the engine).
-# Like the workbench, its 404.html is its index.html. Its comments server is utils/swipe-server/.
+# Its 404.html is its index.html (the service worker serves a directory's 404.html, GitHub Pages its index.html). Its comments server is utils/swipe-server/.
 SWIPE_FILES := swipe/404.html swipe/swipe.js swipe/themes.js swipe/i18n.js
 SWIPE_META := $(SWIPE_FILES:%=meta/%.meta)
 swipe/404.html: swipe/index.html
@@ -63,7 +48,7 @@ peakgen.html: peakgen-src.html utils/minify.mjs
 $(SWIPE_META): meta/%.meta: %
 	./createmeta.sh $<
 
-files-src.json: meta peakgen $(META_FILES) $(SLAB_META_FILES) $(WB_META) $(SWIPE_META) $(wildcard $(FONTS:%=meta/%.meta)) $(filter-out meta/files.json.meta,$(wildcard meta/*.meta)) abbreviations.json
+files-src.json: meta peakgen $(META_FILES) $(SLAB_META_FILES) $(SWIPE_META) $(wildcard $(FONTS:%=meta/%.meta)) $(filter-out meta/files.json.meta,$(wildcard meta/*.meta)) abbreviations.json
 	./createdictlist.sh
 
 files.json: files-src.json

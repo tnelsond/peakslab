@@ -2759,11 +2759,8 @@ function help() {
 	h.id = 'help';
 	h.innerHTML = `<div><h2>The Bible, a verse at a time</h2><div class="g">
 		<b>↑</b><span>Swipe up: the next verse</span><b>↓</b><span>Swipe down: the verse before</span>
-		<b>→</b><span>Swipe right: save it (go through your saved verses in Saved, at the top)</span><b>←</b><span>Swipe left: another book</span><b>🎙</b><span>Record (at the top): the verses nobody has read aloud yet, one after another; then the ones you haven’t</span><b>🏷</b><span>Tag (at the top): link each word to the Hebrew or Greek it translates: tap the Hebrew or Greek word, then its words above. Its own progress, likes and swipes</span><b>✎</b><span>Review (at the top): people’s corrections, your friends’ taggings and changes to yours: right approves, left rejects</span>
-		<b>💬</b><span>People’s comments and the commentaries</span><b>🔊</b><span>Listen: it reads aloud and goes on by itself</span>
-		<b>🎙</b><span>Record: read it aloud (Listen plays it)</span><b>✎</b><span>Edit: correct it</span>
-		<b>🖍</b><span>Highlight (on the right): pick a colour, then touch a word or drag over words. Hold a word for its Strong’s entry; tap one to hear it</span><b>👥</b><span>Friends (at the bottom): see who’s online and how far they’ve read; tap one for their comments, recordings and taggings</span></div>
-		<p class="hint">Your journey is every book in Bible order (or in about the order it happened: Settings). Swiping left takes you somewhere you haven’t read yet; tap the reference at the top to go to any book, chapter and verse. Wander off whenever you like: it keeps your place in every book learns what you like, and when you keep swiping left, slips in a psalm or a proverb. The books you save verses in, read and like come up more.</p><button>Start reading</button></div>`;
+		<b>→</b><span>Swipe right: save it</span><b>←</b><span>Swipe left: another book</span></div>
+		<p class="hint">Tap the reference to go anywhere. Hold a word to look it up.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist(); askNotes() };
 	document.body.append(h);
 }
@@ -3021,7 +3018,7 @@ async function openSettings() {
 // your translations' audio Bibles with the voice that plays them
 async function keepOffline() {
 	const f = await engine.files, ds = f.dicts.map(d => d[0]), langs = [...new Set([...S.trs.map(langOf), S.ui || 'en', 'en'])], trs = S.trs.flatMap(filesOf);
-	const paths = [...f.core.map(c => c[0]).filter(p => !p.startsWith('workbench/')),
+	const paths = [...f.core.map(c => c[0]),
 		...trs, ...(S.notes || []), TSK, ORIG.ot, ORIG.nt, 'biblical-hebrew/bible/dict/hbo-tbesh.peak.m77', 'ancient-greek/bible/dict/grc-tbesg.peak.m77',
 		...ds.filter(p => langs.some(l => p.endsWith(`/bible/dict/${l}-strongs.peak.m77`))),
 		...ds.filter(p => trs.some(t => p.startsWith(`${t.split('/')[0]}/bible/audio/${noteKey(t)}-`))), ...ds.filter(p => p.startsWith('tnefar/aux/tnefar-'))];
