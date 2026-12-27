@@ -714,18 +714,22 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const out = await outbox.all().catch(() => []), gone = new Set(out.filter(x => x.path === 'delete').map(x => x.body.note));
 		return [...out.filter(x => x.path === 'note' && (x.body.code || '') === (code || '')).map(x => ({id: x.key, room: x.body.room, name: myName(), text: x.body.text, ts: x.ts, mine: true})).reverse(), ...(j.notes || []).filter(x => !gone.has(x.id))];
 	}
-	// Your friends' palaces kept, once a day, to visit offline too
-	async function keepFriends() {
-		if (!mineShown() || !navigator.onLine || L.kept === today()) return;
-		for (const f of (friendsKept()?.friends || []).slice(0, 40)) { if (!el || guest) return; try { await fetchPalace(f.code) } catch (e) { if (e.offline) return } }
-		L.kept = today(); save('swipe-palace', L);
-	}
 	addEventListener('online', () => publish());
-	async function fetchPalace(code) {
-		const r = await net(`${server()}/v1/palace${code ? `?code=${encodeURIComponent(code)}` : ''}`, {headers: authed()}), j = await r.json().catch(() => ({}));
+	async function fetchPalace(code, room) {
+		const r = await net(`${server()}/v1/palace${code ? `?code=${encodeURIComponent(code)}&room=${encodeURIComponent(room)}` : ''}`, {headers: authed()}), j = await r.json().catch(() => ({}));
 		if (!r.ok) throw new Error(j.error || r.status);
 		return j;
 	}
+	// A friend's rooms are downloaded as you come to them (what's on their walls, their messages), and those kept to visit offline
+	async function theirs(key) {
+		const g = guest; if (!g?.got || g.got.has(key) || !(ROOMS[key] || key.startsWith('my:'))) return;
+		const j = await fetchPalace(g.code, key).catch(e => { throw e.offline ? new Error('Not visited yet: it needs a connection') : e });
+		for (const k of ['verses', 'texts', 'walls']) Object.assign(g.d[k] ||= {}, j.data?.[k]);
+		g.got.add(key); if (guest === g) await hear(j, key);
+	}
+	// A room's messages, as just fetched, in place of what there was of it
+	const hear = async (j, room) => { const code = guest?.code, xs = await withWaiting(j, code); notes = [...notes.filter(x => x.room !== room), ...xs.filter(x => x.room === room)] };
+	const onWalls = key => guest?.d.n ? guest.d.n[key] || 0 : versesFor(key).length;
 	// To a friend's (true: you're there). 'pretend': one made up, to try it with
 	async function callOn(code, name) {
 		let d, ns;
@@ -733,12 +737,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			[d, ns] = [structuredClone(asMe(() => { demo = 'half'; return snapshot() })), [{id: 'p1', room: 'guests', name: 'Ruth', text: 'What a lovely palace!', ts: Date.now() - 9e6}, {id: 'p2', room: 'gen', name: 'Boaz', text: 'I like where you put the ark.', ts: Date.now() - 9e7}]];
 			d.queue = d.bag = []; for (const b of CANON) if (hue(b) % 3 === 0 || b === 'gen') { d.share[b] = d.times[b] = 1; d.seen[b + ' crown'] = 1 }
 		} else {
-			const j = await fetchPalace(code).catch(e => { throw e.offline ? new Error('Not visited yet: it needs a connection') : e });
+			const j = await fetchPalace(code, 'hall').catch(e => { throw e.offline ? new Error('Not visited yet: it needs a connection') : e });
 			if (!j.data) throw new Error(`${name} hasn’t opened a palace yet`);
 			[d, ns, name] = [blank(j.data), await withWaiting(j, code), j.name || name];
 			for (const k of ['share', 'times', 'verses']) d[k] ||= {};
 		}
-		leave({code, name, d}, ns);
+		leave({code, name, d, got: code === 'pretend' ? null : new Set()}, ns);
 		return true;
 	}
 	// From one palace to another: a friend's, or back to yours
@@ -753,7 +757,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const at = guest, still_ = () => el && guest === at;
 		const again = () => { if (still_() && !carry && !going) enter(place_.key, null, true) };
 		loadTaped().then(rs => { if (!still_()) return; tapes(rs); if (taped.has(place_.key) || place_.key === 'hall') again() }).catch(e => console.warn('Recordings:', e));
-		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; notes = ns; keepFriends(); L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
+		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
 	}
 	const hasNotes = () => !!guest || !!demo || mineShown();
 	const notesIn = room => notes.filter(x => x.room === room), fresh_ = room => !guest && !demo ? notesIn(room).filter(x => !x.mine && x.ts > (L.read?.[room] || 0)).length : 0;
@@ -779,7 +783,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			post.disabled = true;
 			try {
 				if (!pretend) await social.sendOr('note', {room, text, ...(guest && {code: guest.code})});
-				if (pretend) notes = [{id: 'x' + Date.now(), room, name: myName() || 'You', text, ts: Date.now(), mine: true}, ...notes]; else notes = await withWaiting(await fetchPalace(guest?.code).catch(() => ({notes: notes.filter(x => !x.id.startsWith('out:'))})), guest?.code);
+				if (pretend) notes = [{id: 'x' + Date.now(), room, name: myName() || 'You', text, ts: Date.now(), mine: true}, ...notes]; else await hear(await fetchPalace(guest?.code, room === 'guests' ? 'hall' : room).catch(() => ({notes: notes.filter(x => !x.id.startsWith('out:'))})), room);
 				ta.value = ''; if (!s.isConnected) return; done();
 			} catch (e) { toast(e.message) } finally { post.disabled = false }
 		};
@@ -884,7 +888,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		}
 		const S_ = wallTo(0, 1), N_ = wallTo(0, -1), E_ = wallTo(1, 0), W_ = wallTo(-1, 0);
 		const book = (w, t, b) => door(w, t, b, bookName(b), guest && isShut(b) ? 'Private' : `${Math.floor(share(b) * 100)}% read`, hueOf(b), share(b) >= 1, share(b) > 0);
-		const mineDoor = (w, t, c) => { const n = versesFor('my:' + c.id).length; door(w, t, 'my:' + c.id, c.name, `${n} on its walls`, hue(c.id), false, n > 0, true) };
+		const mineDoor = (w, t, c) => { const n = onWalls('my:' + c.id); door(w, t, 'my:' + c.id, c.name, `${n} on its walls`, hue(c.id), false, n > 0, true) };
 		if (cat) {
 			const cs = myCats(), i = cs.findIndex(c => c.id === cat.id);
 			door(S_, 0, 'mine', 'Your own wing', 'Back to the wing', 40, false, true);
@@ -1175,7 +1179,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (going || !el) return;
 		if (guest && isShut(key)) return toast('This room is private');
 		going = true; tape.stop(); q$('.veil').style.opacity = 1;
-		setTimeout(() => { if (!el) return; try { enter(key, place_?.key) } finally { going = false; q$('.veil').style.opacity = 0 } }, 190);
+		const at = guest, here = () => el && guest === at;
+		Promise.all([theirs(key), new Promise(r => setTimeout(r, 190))]).then(() => here() && enter(key, place_?.key), e => here() && toast(e.message)).finally(() => { if (here()) { going = false; q$('.veil').style.opacity = 0 } });
 	}
 	const read = (b, c, v) => { close(); useReading().then(() => pick(b, c, v)) };
 	const useReading = async () => { if (S.view !== 'read') await setView('read') };
@@ -1334,7 +1339,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const mail = room => fresh_(room) ? `${fresh_(room)} new` : '', local = /^(localhost|127\.)/.test(location.hostname);
 		const friends = [...(local ? [{code: 'pretend', name: 'Naomi (pretend)'}] : []), ...(S.auth && social.shared() ? friendsKept()?.friends || [] : [])].filter(f => f.code !== guest?.code);
 		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[isShut(b) && (guest || mineShown()) ? '🔒' : '', mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
-			+ (guest && !myCats().length ? '' : `<div class="sec">${guest ? `${esc(guest.name)}’s own wing` : 'Your own wing'}</div>${myCats().map(c => `<button class="pal-row" data-k="my:${c.id}"><span>🚪</span><span translate="no">${esc(c.name)}</span><small>${isShut('my:' + c.id) ? '🔒 · ' : ''}${versesFor('my:' + c.id).length}</small></button>`).join('')}${guest ? '' : '<div class="row" style="margin-top:8px"><button class="btn" id="newRoom">A new room</button></div>'}`)
+			+ (guest && !myCats().length ? '' : `<div class="sec">${guest ? `${esc(guest.name)}’s own wing` : 'Your own wing'}</div>${myCats().map(c => `<button class="pal-row" data-k="my:${c.id}"><span>🚪</span><span translate="no">${esc(c.name)}</span><small>${isShut('my:' + c.id) ? '🔒 · ' : ''}${onWalls('my:' + c.id)}</small></button>`).join('')}${guest ? '' : '<div class="row" style="margin-top:8px"><button class="btn" id="newRoom">A new room</button></div>'}`)
 			+ (friends.length ? `<div class="sec">Your friends’ palaces</div>${friends.map(f => `<button class="pal-row" data-f="${esc(f.code)}"><span>🏛</span><span>${esc(f.name)}</span></button>`).join('')}` : '')
 			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>' + (canTilt() ? `<div class="row"><button class="btn" id="tilt">${L.still ? 'Look around by turning the phone' : 'Stop looking around by turning the phone'}</button></div>` : ''));
 		s.classList.add('pal-map');
