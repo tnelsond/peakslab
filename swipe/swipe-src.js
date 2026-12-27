@@ -420,7 +420,7 @@ linkTag();
 const trackOf = t => (S.track || 'read') === t ? S : S.tracks?.[t] || {read: t === 'tag' ? tagRead() : {}, again: {}, days: {}, liked: {}};
 const ownTrack = t => (S.track || 'read') === t ? S : ((S.tracks ||= {})[t] ||= {read: {}, again: {}, days: {}, liked: {}});
 // Unsaved: gone, and kept gone on your other devices (when: a save after it counts)
-const forget = k => { delete S.liked[k]; (S.gone ||= {})[k] = Date.now() };
+const forget = k => { palaceSoon(); delete S.liked[k]; (S.gone ||= {})[k] = Date.now() };
 // Started again from the start: these books' reading before now is forgotten, on your other devices too
 // (but how many times you'd read each verse is kept: S.again)
 const restart = (...bs) => { for (const b of bs) { for (const c in S.read[b]) for (const v of expand(S.read[b][c])) { const k = `${b} ${c}:${v}`; S.again[k] = (S.again[k] || 0) + 1 } delete S.read[b]; delete S.pos[b]; (S.since ||= {})[b] = Date.now() } };
@@ -583,6 +583,7 @@ async function fromSaved(from) {
 const DAY = 864e5, STEPS = [1, 3, 7, 16, 35, 80, 180];
 const likeKey = x => `${x.b} ${x.c}:${x.v1}-${x.v2}`;
 function remember(card, st = S) {
+	palaceSoon();
 	(st.liked ||= {})[likeKey(card)] ||= {b: card.b, c: card.c, v1: card.v1, v2: card.v2, at: Date.now(), step: 0, due: Date.now() + DAY};
 }
 // ---- Your categories: saved verses under names of your own (Healing), each a room in your palace's own wing. S.cats: {id: {name,
@@ -1991,7 +1992,7 @@ function showEmpty() {
 		tr.querySelectorAll('[data-w][data-hl]').forEach(w => (by[w.dataset.hl] ||= []).push(+w.dataset.w));
 		for (const c in by) by[c] = ranges(by[c]);
 		Object.keys(by).length ? S.hl[k] = by : delete S.hl[k];
-		persist();
+		persist(); palaceSoon();
 		const body = deck.querySelector('.card:last-child .card-body'); // (drawn again: the spaces between highlighted words too)
 		if (body && current === card) body.innerHTML = (await verseBlocks(card.b, card.c, card.v1, card.v2, card.tr)).html;
 	};
@@ -3009,6 +3010,9 @@ async function pick(b, c, v) {
 }
 // Your Bible palace (palace.js, loaded when it's wanted): the hall, or a book's room
 const palace = () => loadScript('/swipe/palace.js').then(() => Palace);
+// Yours sent again for your friends, if you've one here and it's changed (what you've saved or highlighted since): a little
+// after the app's opened, and after you save or highlight something
+const palaceSoon = (ms = 60e3) => { palaceSoon.t ||= setTimeout(() => { palaceSoon.t = 0; const L = load('swipe-palace', {}); if (S.auth && server() && navigator.onLine && (L.told || Object.keys(L.seen || {}).length)) palace().then(p => p.publish()).catch(e => console.warn('Palace:', e)) }, ms) };
 const openPalace = (b, opts) => palace().then(p => p.open(b, opts)).catch(e => toast('Couldn’t open your palace: ' + e.message));
 // A chapter finished: anything earned for the palace since the last is given now, not in the middle of reading (a moment
 // later: the swipe first); or something posted, counted for it
@@ -3480,7 +3484,7 @@ setTimeout(() => {
 		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 		keepOffline().catch(e => console.warn('Keeping it offline:', e));
-		if (server()) { outbox.send(); sync().then(fillViews).catch(() => {}) }
+		if (server()) { outbox.send(); sync().then(fillViews).catch(() => {}); palaceSoon(12e3) }
 	} catch (e) {
 		console.error(e);
 		status("Couldn't open the Bible: " + e.message + '. Check your connection and reload.');

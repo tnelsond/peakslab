@@ -726,14 +726,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		return d;
 	}
 	// Yours, sent when it's changed (a little later, all at once); L.shut: you don't want visitors
-	let sent = null, later = 0;
+	let later = 0;
 	const mineShown = () => social.shared() && !!S.auth;
 	function publish(wait = 3000) {
 		clearTimeout(later);
 		if (mineShown()) later = setTimeout(async () => {
-			const data = L.shut ? null : asMe(() => { shares.clear(); counts.clear(); return snapshot() }), k = JSON.stringify(data);
-			if (k === sent) return;
-			try { await social.send('palace', {data}); sent = k } catch (e) { console.warn('Palace not sent:', e.message) }
+			const data = L.shut ? null : asMe(() => { shares.clear(); counts.clear(); return snapshot() }), s = S.auth?.id + JSON.stringify(data), k = [...s].reduce((h, c) => (h * 33 ^ c.charCodeAt(0)) >>> 0, 5381) + '.' + s.length; // (kept: the same isn't sent again the next time either)
+			if (!S.auth || k === L.sent) return;
+			try { await social.send('palace', {data}); L.sent = k; save('swipe-palace', L) } catch (e) { console.warn('Palace not sent:', e.message) }
 		}, wait);
 	}
 	// (what's written with no connection waits in the outbox: shown as if sent; a message deleted without one: gone)
@@ -1600,5 +1600,5 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	document.addEventListener('visibilitychange', () => { keys.clear(); wake() });
 	// (once a sheet over it closes: drawn again)
 	new MutationObserver(() => el && wake()).observe(document.body, {childList: true});
-	return {texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2])], open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
+	return {publish, texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2])], open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
 })();
