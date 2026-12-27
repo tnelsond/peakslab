@@ -1350,12 +1350,12 @@ async function tagEl(card) {
 	const heb = origOf(b) === ORIG.ot, name = bookName(b);
 	el.innerHTML = `<div class="head">${R ? `<div class="prog"><span class="pb"><em>To review</em><small>${card.ri + 1} of ${edList.length}</small></span></div>` : '<div class="prog"></div>'}
 			<button class="refbtn">${avatar(b)}<span><b>${esc(name)} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(path))}</small></span></button></div>
-		<div class="card-body scroll">
+		<div class="card-body">
 			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
 			${built ? `<div class="ed-who">✓ <b>${esc(label(path))}</b> is tagged already: its words come linked to the ${heb ? 'Hebrew' : 'Greek'} by its own Strong’s numbers. Nothing to tag here. To tag, read a translation without them (Settings → Bibles).</div>` : ''}
-			<div class="tg-verse"></div>
+			<div class="tg-verse scroll"></div>
 			<div class="tg-tools"><button class="edtag" title="Correct the verse">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
-			<div class="tg-orig" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
+			<div class="tg-orig scroll" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
 		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="metarow"><div class="meta"></div></div></div>
 		${R ? '<div class="judge"><button class="no">✗ Reject</button><button class="skip">Change</button><button class="yes">✓ Approve</button></div>' : ''}
@@ -1501,7 +1501,7 @@ function fit(el, card) {
 	if (head) body.style.top = head + 10 + 'px';
 	const cap = el.querySelector('.caption').getBoundingClientRect().top; // (the text ends above the caption, however tall it is)
 	if (cap > 0) body.style.bottom = Math.max(0, el.getBoundingClientRect().bottom - cap + 14) + 'px';
-	let px = Math.round(S.size * (card.v2 > card.v1 ? 1 : 1.45));
+	let px = Math.round(S.size * (card.v2 > card.v1 ? 1 : innerHeight <= 500 && innerWidth > innerHeight ? 1.9 : 1.45)); // (a phone on its side: wide lines, bigger)
 	body.style.fontSize = px + 'px';
 	while (over() && px > 13) body.style.fontSize = --px + 'px';
 	if (over()) body.classList.add('scroll');
@@ -1849,6 +1849,7 @@ async function show(card, enter = 'in-up') {
 	const row = el.querySelector('.metarow'); // (the friends button: beside the views, else at the bottom)
 	(row || document.body).append(FRIENDS); FRIENDS.classList.toggle('inrow', !!row);
 	if (card.kind === 'passage' && !tagging) { await document.fonts.ready; fit(el, card) } // (measured in its font)
+	if (tagging) el.querySelector('.card-body').style.bottom = el.getBoundingClientRect().bottom - Math.min(...[...el.querySelectorAll('.caption, .judge')].map(x => x.getBoundingClientRect().top)) + 4 + 'px'; // (down to the caption, however tall)
 	el.style.visibility = '';
 	el.classList.add(enter);
 	$('#loading')?.remove();
@@ -1885,6 +1886,13 @@ function showEmpty() {
 // Swiping: up and down move the screen, right and left throw the card; far or fast enough, it goes
 (() => {
 	let x0 = null, y0, t0, ys, ts, yl, dx = 0, dy = 0, axis = null, lastTap = 0, el = null, hold = null, holdT = null, pend = null;
+	// What scrolls under your finger (the text, when it's long; a tagging's verse, its Hebrew or Greek), and its glide once let go
+	let sc = null, vel = 0, tl = 0, gliding = 0;
+	const glide = (b, v) => {
+		let at = b.scrollTop, t = performance.now();
+		const step = now => { const dt = Math.min(40, now - t); t = now; at -= v * dt; v *= Math.exp(-dt / 325); b.scrollTop = at; gliding = Math.abs(v) > .02 && at > 0 && at < b.scrollHeight - b.clientHeight ? requestAnimationFrame(step) : 0 };
+		gliding = requestAnimationFrame(step);
+	};
 	// Touched while highlighting (🖍; only then): it, and the words you drag over, in your colour
 	// (or, if it was that colour already, or with the eraser, not highlighted any more)
 	const paint = () => {
@@ -1912,7 +1920,8 @@ function showEmpty() {
 		const btn = e.target.closest('button, a');
 		if (busy || e.button > 0 || (btn && !btn.closest('.card-body'))) return; // (a button in the text, a Hebrew or Greek word: a tap's a tap, a swipe swipes)
 		el = deck.querySelector('.card:last-child'); if (!el) return;
-		x0 = e.clientX; y0 = ys = yl = e.clientY; t0 = ts = performance.now(); dx = dy = 0; axis = null; hold = null;
+		x0 = e.clientX; y0 = ys = yl = e.clientY; t0 = ts = tl = performance.now(); dx = dy = vel = 0; axis = null; hold = null;
+		cancelAnimationFrame(gliding); gliding = 0; sc = e.target.closest('.scroll');
 		const w = e.target.closest('.tr [data-w]');
 		clearTimeout(holdT);
 		pend = null;
@@ -1928,21 +1937,15 @@ function showEmpty() {
 		if (!axis && Math.hypot(ddx, ddy) > 10) {
 			clearTimeout(holdT);
 			axis = Math.abs(ddx) > Math.abs(ddy) ? 'x' : 'y';
-			const body = el.querySelector('.card-body.scroll');
-			if (axis === 'y' && body && body.contains(e.target) && (ddy < 0 ? body.scrollTop + body.clientHeight < body.scrollHeight - 2 : body.scrollTop > 2)) { axis = 'scroll'; return }
+			if (axis === 'y' && sc && (ddy < 0 ? sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2 : sc.scrollTop > 2)) { axis = 'scroll'; deck.setPointerCapture(e.pointerId); return } // (captured: no tap on what's under it when it's let go)
 			el.classList.remove('in-up', 'in-down', 'in-book', 'in-save');
 			deck.setPointerCapture(e.pointerId);
 		}
 		if (axis === 'x') { dx = ddx; el.style.transform = `translateX(${dx}px) rotate(${dx / 24}deg)`; stamps(dx) }
 		else if (axis === 'y') { dy = ddy; el.style.transform = `translateY(${dy * .6}px)`; el.style.opacity = 1 - Math.min(.5, Math.abs(dy) / 600) }
-		if (axis === 'scroll') { // (its text scrolled; at its end, the rest of the drag swipes, as on any card)
-			const body = el.querySelector('.card-body'), was = body.scrollTop;
-			body.scrollTop -= my;
-			if (my && body.scrollTop === was) {
-				axis = 'y'; y0 = e.clientY; t0 = performance.now();
-				el.classList.remove('in-up', 'in-down', 'in-book', 'in-save');
-				deck.setPointerCapture(e.pointerId);
-			}
+		if (axis === 'scroll') { // (only scrolled, till it's let go: from its end, the next drag swipes)
+			const now = performance.now(), dt = Math.max(1, now - tl); tl = now;
+			sc.scrollTop -= my; vel = vel * .3 + my / dt * .7;
 		}
 	});
 	const end = e => {
@@ -1958,7 +1961,12 @@ function showEmpty() {
 		if (hold) { keep(hold); hold = null; return }
 		if (axis === 'x' && (Math.abs(dx) > Math.min(110, innerWidth / 4) || (Math.abs(dx) / ms > .6 && Math.abs(dx) > 40))) return go(dx > 0 ? 'save' : 'away');
 		if (axis === 'y' && (Math.abs(dy) > 70 || (Math.abs(dy) / ms > .5 && Math.abs(dy) > 30))) return dy < 0 ? go('up') : goBack();
-		if (axis === 'scroll' && e?.clientY != null) { const fy = e.clientY - ys; if (Math.abs(fy) > 40 && Math.abs(fy) / Math.max(1, performance.now() - ts) > .7) return fy < 0 ? go('up') : goBack() } // (a flick: the next one, scrolled or not)
+		if (axis === 'scroll') {
+			const fy = (e?.clientY ?? ys) - ys;
+			if (sc.matches('.card-body') && current?.kind === 'passage' && Math.abs(fy) > 40 && Math.abs(fy) / Math.max(1, performance.now() - ts) > .7) return fy < 0 ? go('up') : goBack(); // (reading, a flick: the next verse, scrolled or not)
+			if (performance.now() - tl < 80 && Math.abs(vel) > .05) glide(sc, vel);
+			return;
+		}
 		if (axis === 'x' || axis === 'y') { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = ''; stamps(0); setTimeout(() => el?.classList.remove('snap'), 260) }
 		if (tap && e?.type === 'pointerup' && current?.kind === 'passage' && S.view !== 'tag') { // Double tap: save it, here (not while tagging: taps are words)
 			const now = performance.now(), w = e.target.closest('.tr [data-w]');
@@ -1973,7 +1981,7 @@ function showEmpty() {
 	deck.addEventListener('pointercancel', end);
 	let wheel = 0, wheelAt = 0;
 	deck.addEventListener('wheel', e => {
-		if (e.target.closest('.card-body.scroll')) return;
+		const b = e.target.closest('.scroll'); if (b && b.scrollHeight > b.clientHeight + 2) return;
 		e.preventDefault();
 		if (performance.now() - wheelAt < 700) return;
 		wheel += e.deltaY;

@@ -293,14 +293,18 @@ button { font: inherit; color: inherit; cursor: pointer }
 .diff { line-height: 1.55 }
 .diff del { background: #ff4d6d66; text-decoration: line-through; text-decoration-color: #ffb3c1; border-radius: 3px }
 .diff ins { background: #3ddc8466; text-decoration: none; border-radius: 3px }
-.tagcard .card-body { top: calc(env(safe-area-inset-top) + 130px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 80px); right: 20px; gap: 14px }
+.tagcard .card-body { top: calc(env(safe-area-inset-top) + 126px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 76px); right: 20px; gap: 8px }
+/* (the verse and the original's words each scroll on their own, both always in sight; what's cut off fades) */
+.tg-verse, .tg-orig { overflow-y: auto; touch-action: none; scrollbar-width: none; padding-bottom: 14px; mask-image: linear-gradient(#000 calc(100% - 16px), #0000) }
+.tagcard .metarow { flex-wrap: nowrap } .tagcard .meta { flex: 0 1 auto; font-size: 12px; line-height: 1.3 } .tagcard .metarow > * { flex-shrink: 1 } .tagcard #friendsBtn { flex: none }
+.tg-verse { flex: 0 1 auto; min-height: 4.5em; max-height: 50% } .tg-tools, .tagcard .ed-who { flex: none } .tg-orig { flex: 1 1 0; min-height: 0; align-content: flex-start }
 .tagcard.rev .card-body { top: calc(env(safe-area-inset-top) + 150px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 130px) }
 .tagcard.rev .caption { bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 80px) }
-.tg-verse { font-size: calc(var(--size) * 1.15); line-height: 1.7 }
+.tg-verse { font-size: calc(var(--size) * 1.1); line-height: 1.6 }
 .tg-verse [data-w] { border-radius: 4px; padding: 1px 0; cursor: pointer }
 .tg-verse [data-w].sel { text-decoration: underline 3px #fff; text-underline-offset: 7px; text-decoration-skip-ink: none }
 .tagcard.cutting .tg-verse [data-w] { text-decoration: underline dotted 2px #fff9; text-underline-offset: 7px }
-.tg-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; font: 600 13px/1 system-ui, sans-serif }
+.tg-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; font: 600 13px/1 system-ui, sans-serif }
 .tg-tools button { border: 0; border-radius: 999px; padding: 7px 11px; background: #fff2; color: #fff; font: inherit; backdrop-filter: blur(6px) }
 .tg-tools button.on { background: #fff; color: #111 }
 .tg-tools .take { background: var(--accent); color: #fff }
@@ -308,14 +312,14 @@ button { font: inherit; color: inherit; cursor: pointer }
 .cutter .gap { align-self: stretch; width: 18px; margin: 0 -2px; border: 0; padding: 0; background: linear-gradient(currentColor, currentColor) center / 1px 60% no-repeat; color: #fff3; cursor: pointer }
 .cutter .gap.on { color: var(--accent); background-size: 4px 100% }
 .lex { margin-bottom: 16px } .lex-body { line-height: 1.5 } .lex-body b { font-weight: 700 }
-.tg-orig { display: flex; flex-wrap: wrap; gap: 8px; text-shadow: none }
+.tg-orig { display: flex; flex-wrap: wrap; gap: 6px; text-shadow: none }
 .profile { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px }
 .profile .stat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--soft); color: var(--text); font: inherit }
 .profile .stat span { font-size: 18px } .profile .stat b { font-size: 18px } .profile .stat small { font-size: 11px; color: var(--muted) } .profile .stat em { font-style: normal; font-size: 11px; color: var(--accent); font-weight: 700 }
-.og { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 54px; padding: 6px 9px; border-radius: 12px; border: 2px solid #fff3; background: #0006; color: #fff; font: inherit; backdrop-filter: blur(6px) }
+.og { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0; min-width: 48px; padding: 4px 8px; border-radius: 12px; border: 2px solid #fff3; background: #0006; color: #fff; font: inherit; backdrop-filter: blur(6px) }
 .og b { font: 600 20px/1.2 "SBL Greek", "Ezra SIL", "Noto Serif", serif }
-.og small { font-size: 11px; opacity: .75; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.og i { font-style: normal; font-size: 12px; min-height: 1em; color: hsl(var(--h) 85% 75%) }
+.og small { line-height: 1.3; font-size: 11px; opacity: .75; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.og i { font-style: normal; font-size: 12px; line-height: 1.25; min-height: 1.25em; color: hsl(var(--h) 85% 75%) }
 .og.linked { border-color: hsl(var(--h) 70% 55%) }
 .og.on { background: hsl(var(--h) 70% 40%); border-color: #fff }
 .og.on i { color: #fff }
@@ -419,11 +423,25 @@ details.lang .chips { padding: 6px 0 4px }
 /* (a phone on its side: no height for a column of buttons: a row, along the bottom beside the views) */
 @media (max-height: 500px) and (orientation: landscape) {
 	.rail { flex-direction: row; align-items: flex-start; gap: 14px; right: 20px; bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 14px) }
-	.card:has(.rail) .card-body { right: 44px }
-	.card:has(.rail) .caption { left: 20px; right: 470px }
+	.card:has(.rail) .card-body { left: 20px; right: 44px; line-height: 1.5 }
+	.card:has(.rail) .caption { left: 16px; right: 470px } .card:has(.rail) .caption:not(:has(.recbar)) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px } .card:has(.rail) .caption:not(:has(.recbar)) > * { margin: 0 }
+	/* (the book and verse up in the top row, on the left; the modes over to the right; under them, how far you've read) */
+	body:has(.refbtn) #top { background: none; pointer-events: none } body:has(.refbtn) #top .logo { display: none } #top > nav, #top > button { pointer-events: auto }
+	body:has(.refbtn) #modes { margin: 0 4px 0 auto; max-width: 52% }
+	.card:has(.refbtn) .head { top: calc(env(safe-area-inset-top) + 7px); display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; align-items: center; padding: 0 16px; pointer-events: none }
+	.card:has(.refbtn) .head > * { margin: 0; pointer-events: auto }
+	.card .refbtn { grid-column: 1 / -1; order: -1; justify-self: start; max-width: calc(100% - 330px); overflow: hidden } .card .refbtn small { display: none }
+	.card .refbtn .avatar { flex: none; width: 32px; height: 32px; padding: 2px } .card .refbtn .avatar b { font-size: 9px } .card .refbtn span > b { font-size: 21px }
+	.card .seen .fresh { padding: 4px 10px }
+	/* (tagging: the verse on the left, the original's words on the right) */
+	.tagcard .card-body, .editcard .card-body { top: calc(env(safe-area-inset-top) + 66px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 52px); left: 20px; right: 16px }
+	.tagcard .card-body { display: grid; grid-template: auto auto minmax(0, 1fr) / 1fr 1.25fr; gap: 6px 16px; align-content: start }
+	.tagcard .card-body > * { grid-column: 1 } .tagcard .ed-who { grid-row: 1; font-size: 12px } .tagcard .tg-tools { grid-row: 2 } .tagcard .tg-verse { grid-row: 3; max-height: none; min-height: 0 } .tagcard .tg-orig { grid-column: 2; grid-row: 1 / -1 }
+	.tagcard .caption, .tagcard.rev .caption { left: 16px; bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 8px); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px } .tagcard .caption > * { margin: 0 }
+	.judge { bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 8px) } .judge button { padding: 10px 0 } .tagcard.rev .judge { left: 45% } .tagcard.rev .caption { right: 56% }
 	.hling .hlbar { position: absolute; left: 0; bottom: 0; margin: 0 } .hling .why, .hling .metarow { visibility: hidden } /* (its colours in the views' place: not over the verse) */
 }
-@media (max-height: 500px) and (orientation: landscape) and (max-width: 700px) { .rail span:not(.n) { display: none } .rail { gap: 11px } .hlbar { gap: 4px; padding: 7px 4px } .card:has(.rail) .caption { right: 290px } }
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 700px) { .rail span:not(.n) { display: none } .rail { gap: 11px } .hlbar { gap: 4px; padding: 7px 4px } .card:has(.rail) .caption { right: 290px } #modes { gap: 7px } #modes button { font-size: 13.5px } .card .refbtn { gap: 6px; max-width: calc(100% - 325px) } .card .refbtn .avatar { width: 26px; height: 26px } .card .refbtn i, .card .caption .why { display: none } .card .refbtn span > b { font-size: 14.5px } }
 @media (prefers-reduced-motion: reduce) { .card.in-up, .card.in-down, .card.in-book, .card.in-save { animation-duration: .01s } #bg canvas.scene { transition: opacity .3s } }
 </style>
 </head>

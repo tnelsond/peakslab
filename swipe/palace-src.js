@@ -747,15 +747,15 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const hasNotes = () => !!guest || !!demo || mineShown();
 	const notesIn = room => notes.filter(x => x.room === room), fresh_ = room => !guest && !demo ? notesIn(room).filter(x => !x.mine && x.ts > (L.read?.[room] || 0)).length : 0;
 	const count_ = (room, none) => { const n = notesIn(room).length, f = fresh_(room); return n ? `${n} message${n === 1 ? '' : 's'}${f ? `, ${f} new` : ''}` : none };
-	// The guestbook, or a room's board: what's written there, and yours to add
+	// A message board, the hall's or a room's: what's written there, and yours to add
 	function openNotes(room) {
 		document.exitPointerLock?.();
-		const book = room === 'guests', s = sheet(`${book ? 'Guestbook' : `Message board · ${esc(bookName(room))}`}${guest ? ` · ${esc(guest.name)}` : ''}`, '<div></div>', {foot: `<div class="compose"><textarea rows="2" maxlength="500" placeholder="${book ? 'A greeting, if you like' : 'Leave a message'}"></textarea><button class="post">${book ? 'Sign' : 'Post'}</button></div>`});
+		const s = sheet(`Message board · ${room === 'guests' ? 'The great hall' : esc(bookName(room))}${guest ? ` · ${esc(guest.name)}` : ''}`, '<div></div>', {foot: `<div class="compose"><textarea rows="2" maxlength="500" placeholder="Leave a message"></textarea><button class="post">Post</button></div>`});
 		const body = s.querySelector('.sheet-body'), ta = s.querySelector('textarea'), pretend = demo || guest?.code === 'pretend';
 		const done = () => { draw(); enter(place_.key, null, true) };
 		const draw = () => {
 			const xs = notesIn(room);
-			body.innerHTML = xs.map(x => `<div class="friend ask" data-id="${esc(x.id)}"><span class="av" style="background:hsl(${hue(x.name)} 55% 48%)">${esc((x.name || '?')[0])}</span><span class="who"><b>${esc(x.name)}</b> <small style="display:inline">${ago(x.ts)}</small><small translate="no" style="display:block;white-space:pre-wrap;color:var(--text);font-size:15px">${x.text ? esc(x.text) : `<i>${i18n.tr('was here')}</i>`}</small></span>${x.mine || !guest ? '<button class="unf" title="Delete">×</button>' : '<button class="unf rep" title="Report">⚑</button>'}</div>`).join('') || `<div class="empty">${book ? 'Nobody has signed it yet.' : 'No messages here yet.'}</div>`;
+			body.innerHTML = xs.map(x => `<div class="friend ask" data-id="${esc(x.id)}"><span class="av" style="background:hsl(${hue(x.name)} 55% 48%)">${esc((x.name || '?')[0])}</span><span class="who"><b>${esc(x.name)}</b> <small style="display:inline">${ago(x.ts)}</small><small translate="no" style="display:block;white-space:pre-wrap;color:var(--text);font-size:15px">${x.text ? esc(x.text) : `<i>${i18n.tr('was here')}</i>`}</small></span>${x.mine || !guest ? '<button class="unf" title="Delete">×</button>' : '<button class="unf rep" title="Report">⚑</button>'}</div>`).join('') || '<div class="empty">No messages here yet.</div>';
 			body.querySelectorAll('.unf').forEach(b => b.onclick = async () => {
 				const id = b.closest('.friend').dataset.id, rep = b.classList.contains('rep');
 				if (!confirm(rep ? 'Report this message?' : 'Delete this message?')) return;
@@ -764,7 +764,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		};
 		const post = s.querySelector('.post');
 		post.onclick = async () => {
-			const text = ta.value.trim(); if (!text && !book) return ta.focus();
+			const text = ta.value.trim(); if (!text) return ta.focus();
 			post.disabled = true;
 			try {
 				if (!pretend) await social.sendOr('note', {room, text, ...(guest && {code: guest.code})});
@@ -949,13 +949,6 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		// are left clear, and what's behind the Bible; moved round a little if something's been put there. Not earned:
 		// nothing there, and nothing said of it. In your hands, or still to be put down: not here)
 		const put = K().put, placed = k => put[k] && exists(put[k].at), away = new Set([carry?.key, ...K().queue, ...K().bag]), mineHere = own(key), n = mineHere.filter(x => !x.crown && !x.spot && !x.mid).length, here_ = [];
-		// The hall's guestbook, to the right as you come in
-		if (hasNotes() && key === 'hall') {
-			const px = 1.9, pz = 3.1;
-			shade(px, pz, .7); at(px, 0, pz, -.4, 1, () => { lectern(); rod([.5, .98, .1], [.62, 1.36, -.02], .012, 0xf4f0e4, PLAIN, .03) });
-			P.solids.push([px, pz, .4]); here_.push([px, pz]);
-			say(px, 1.25, pz, .6, 'The guestbook', count_('guests', guest ? 'Sign it' : 'Nothing yet'), () => openNotes('guests'), guest ? 'Sign it' : 'Look');
-		}
 		const add = (o, px, pz, r, h = .55) => {
 			const flat = o.thing === 'carpet';
 			if (flat) at(px, 0, pz, r, 1, () => carpet(key)); else { stand(px, pz, o, h, r); here_.push([px, pz, wide(o)]) }
@@ -995,6 +988,17 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		// Your verses, round the walls from the north one, in frames
 		P.papers = [];
 		let pinned = [];
+		// A message board on a wall, its newest pinned to it
+		const board = (w, t, where) => {
+			const [px, y, pz] = on(w, t, 1.72);
+			at(px, y, pz, w.ry, 1, () => { box(0, -.52, .02, 1.3, 1.04, .04, 0xb98a58, SOFT); for (const s of [-1, 1]) { box(s * .66, -.58, .03, .07, 1.16, .07, DARK, PLANK); box(0, s * .55 - .035, .03, 1.39, .07, .07, DARK, PLANK) } });
+			pinned = notesIn(where).slice(0, 4).map((x, i) => {
+				const u = (i % 2 - .5) * .62, v = y + .24 - (i >> 1) * .48, a = (hue(x.id + '') % 9 - 4) * .015;
+				return {b: where, note: x, hl: 'ygbpo'[hue(x.name) % 5], q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([p, q]) => on(w, t + u + p * .28 - q * a * .2, v + q * .21 + p * a * .28, .055 + i * .002))};
+			});
+			say(px, y, pz, .66, 'The message board', count_(where, guest ? 'Leave a message' : 'Nothing yet'), () => openNotes(where), 'Look', {far: 6});
+		};
+		if (key === 'hall' && hasNotes()) board(N_, N_.doors.length > 1 ? 0 : 2.3, 'guests'); // (straight ahead, between the doors)
 		if (room) {
 			const slots = [];
 			for (const w of [...P.walls].sort((a, b) => a.cz - b.cz)) {
@@ -1004,13 +1008,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			// The message board: in the place of the frame nearest to where you look, ahead and to the right, as you come in
 			if (hasNotes() && slots.length && !cat) {
 				const dz = P.doors[0].z - 1.5, off = ([w, t]) => { const [px, , pz] = on(w, t, 0); return Math.abs(Math.atan2(px, dz - pz) - .6) };
-				const [w, t] = slots.splice(slots.indexOf(slots.reduce((a, b) => off(b) < off(a) ? b : a)), 1)[0], [px, y, pz] = on(w, t, 1.72);
-				at(px, y, pz, w.ry, 1, () => { box(0, -.52, .02, 1.3, 1.04, .04, 0xb98a58, SOFT); for (const s of [-1, 1]) { box(s * .66, -.58, .03, .07, 1.16, .07, DARK, PLANK); box(0, s * .55 - .035, .03, 1.39, .07, .07, DARK, PLANK) } });
-				pinned = notesIn(key).slice(0, 4).map((x, i) => {
-					const u = (i % 2 - .5) * .62, v = y + .24 - (i >> 1) * .48, a = (hue(x.id + '') % 9 - 4) * .015;
-					return {b: key, note: x, hl: 'ygbpo'[hue(x.name) % 5], q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([p, q]) => on(w, t + u + p * .28 - q * a * .2, v + q * .21 + p * a * .28, .055 + i * .002))};
-				});
-				say(px, y, pz, .66, 'The message board', count_(key, guest ? 'Leave a message' : 'Nothing yet'), () => openNotes(key), 'Look', {far: 6});
+				board(...slots.splice(slots.indexOf(slots.reduce((a, b) => off(b) < off(a) ? b : a)), 1)[0], key);
 			}
 			P.hung = hang(key, Math.min(24, slots.length));
 			const next = guest ? -1 : P.hung.indexOf(undefined); // (one more frame, empty: for you to fill)
@@ -1106,6 +1104,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const CSS_ = `#palace{position:fixed;inset:0;z-index:9;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;color:#fff;font:15px/1.35 var(--font)}
 #palace canvas{width:100%;height:100%;display:block;outline:0}#palace .veil{position:absolute;inset:0;background:#000;transition:opacity .18s;pointer-events:none}
 #palace .ttl{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 12px);text-shadow:0 1px 5px #000;pointer-events:none}#palace .ttl b{font-size:20px;display:block}@media(max-width:560px){#palace .ttl{top:calc(env(safe-area-inset-top) + 54px)}#palace .tape{top:calc(env(safe-area-inset-top) + 104px)!important}}
+@media(orientation:landscape){#palace.side,.sheet-bg.side{--w:min(50vw,560px)}#palace.side canvas{margin-left:var(--w);width:calc(100% - var(--w))}#palace.side .dot,#palace.side .btns,#palace.side .card_,#palace.side .tip{display:none}.sheet-bg.side{right:auto;width:var(--w)}.sheet-bg.side .sheet{width:100%;height:100%;max-height:none;border-radius:0}}
+.pal-map .sheet{width:min(1100px,100%)}.pal-map .sheet-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 14px;align-items:stretch}.pal-map .sheet-body>.sec,.pal-map .sheet-body>.row{grid-column:1/-1}
 #palace .btns{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:8px}#palace button{border:0;border-radius:999px;background:#0008;color:#fff;padding:9px 15px;font:600 14px/1 var(--font)}
 #palace .dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fffc;box-shadow:0 0 3px #000;pointer-events:none}
 #palace .card_{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);max-width:min(440px,88vw);background:#0b0910cc;border-radius:16px;padding:11px 18px;text-align:center}#palace .card_[hidden]{display:none}#palace .card_ b{font-size:17px;display:block}#palace .card_ small{opacity:.8;display:block}#palace .card_ button{background:var(--accent);margin:8px 2px 0}#palace .card_ button~button{background:#fff3}#palace kbd{font:600 11px/1 system-ui;opacity:.7;border:1px solid #fff6;border-radius:4px;padding:1px 4px;margin-left:3px}#palace [data-b=new]:not([hidden]){display:flex;align-items:center;gap:5px}#palace [data-b=new] i{font-style:normal}#palace [hidden]{display:none}#palace .card_{width:max-content;max-width:min(94vw,440px)}
@@ -1268,8 +1268,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function openDecor() {
 		document.exitPointerLock?.();
 		const key = place_.key, D = K().rooms[key] ||= {}, was = place_.was, now = k => D[k] || was[k] || 'none';
-		const s = sheet(`Decorate · ${esc(place_.name)}`, '<div class="deco"></div>', {peek: true}), body = s.querySelector('.deco');
-		s.style.background = 'none';
+		const s = sheet(`Decorate · ${esc(place_.name)}`, '<div class="deco"></div>', {peek: true, onclose: () => { el?.classList.remove('side'); wake() }}), body = s.querySelector('.deco');
+		s.style.background = 'none'; s.classList.add('side'); el.classList.add('side'); wake(); // (on a wide screen: beside the room, which you can go on looking round)
 		const draw = () => {
 			body.innerHTML = Object.entries(NAMES).filter(([k]) => place_.room || k !== 'edge' || key === 'hall').map(([k, [title, xs]]) => {
 				const [n, c] = now(k).split('#'), [wn, wc] = (was[k] || 'none').split('#'), have = stock(k), base = k === 'w' ? WALLS : FLOORS;
@@ -1304,6 +1304,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			+ (guest && !myCats().length ? '' : `<div class="sec">${guest ? `${esc(guest.name)}’s own wing` : 'Your own wing'}</div>${myCats().map(c => `<button class="pal-row" data-k="my:${c.id}"><span>🚪</span><span translate="no">${esc(c.name)}</span><small>${versesFor('my:' + c.id).length}</small></button>`).join('')}${guest ? '' : '<div class="row" style="margin-top:8px"><button class="btn" id="newRoom">A new room</button></div>'}`)
 			+ (friends.length ? `<div class="sec">Your friends’ palaces</div>${friends.map(f => `<button class="pal-row" data-f="${esc(f.code)}"><span>🏛</span><span>${esc(f.name)}</span></button>`).join('')}` : '')
 			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>' + (canTilt() ? `<div class="row"><button class="btn" id="tilt">${L.still ? 'Look around by turning the phone' : 'Stop looking around by turning the phone'}</button></div>` : ''));
+		s.classList.add('pal-map');
 		if (s.querySelector('#tilt')) s.querySelector('#tilt').onclick = () => {
 			L.still = !L.still; save('swipe-palace', L); tilt(true); askTilt(); s.close(); const n = tiltEvents;
 			if (!L.still) setTimeout(() => { if (el && tiltEvents - n < 5) toast('This phone isn’t saying how it’s turned: allow motion sensors for this site in the browser’s settings') }, 3500);
@@ -1367,7 +1368,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (place_.tape) tape.near(Math.hypot(x - place_.tape.x, z - place_.tape.z));
 	}
 	function draw(t) {
-		const cv = gl.canvas, d = Math.min(devicePixelRatio || 1, 1.5) * scale, W = Math.round(innerWidth * d), H = Math.round(innerHeight * d);
+		const cv = gl.canvas, d = Math.min(devicePixelRatio || 1, 1.5) * scale, W = Math.round((cv.clientWidth || innerWidth) * d), H = Math.round((cv.clientHeight || innerHeight) * d);
 		if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H }
 		gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT);
 		const ey = 1.65 + (still.matches ? 0 : Math.sin(bob * 3.4) * .03), f = 1 / Math.tan(FOV / 2), n = .08, r = 260, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), a = f * H / W;
@@ -1414,7 +1415,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (!L.told) { L.told = 1; save('swipe-palace', L); explain() }
 	}
 	function bind(cv) {
-		const locked = () => document.pointerLockElement === cv, use = h => { if (carry) drop(); else if (h?.act) h.act() };
+		const locked = () => document.pointerLockElement === cv, use = h => { if (document.querySelector('.sheet-bg')) return; if (carry) drop(); else if (h?.act) h.act() };
 		const mode = q$('[data-b=demo]'), label = () => { if (mode) mode.textContent = {all: 'Demo: everything', half: 'Demo: half'}[demo] || 'Yours' };
 		label(); if (mode) mode.onclick = () => { demo = demo === 'all' ? 'half' : demo === 'half' ? null : 'all'; label(); if (guest) return leave(null); carry = null; notes = []; arrive(); enter(place_.key, null, true); cv.focus() };
 		q$('[data-b=map]').onclick = openMap; q$('[data-b=friends]').onclick = () => { document.exitPointerLock?.(); openFriends() }; q$('[data-b=deco]').onclick = openDecor; q$('[data-b=new]').onclick = openBag; q$('[data-b=x]').onclick = close;
