@@ -486,7 +486,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	};
 	// ---- What you've earned ----
 	// {seen: {"gen 7 ark": 1}: given to you, and yours; queue: [things]: given, not put down yet; bag: [things]: put away; put: {thing: {at: place, x, z, r}}: where you put it (else its usual spot, in its own room); did: {comment: n}:
-	// what you've posted; rooms: {place (and 'gen bare': before its book's finished, so its own look is still to come): {w: "stone#aabbcc", f, s, edge}}: how you've decorated it; walls: {gen: {pin:
+	// what you've posted; rooms: {place: {w: "stone#aabbcc", f, s, edge}}: how you've decorated it; walls: {gen: {pin:
 	// {frame: verse}, off: [verses]}}: the verses you chose for a room's frames, and the ones they took the place of}
 	const blank = o => { for (const k of ['seen', 'put', 'did', 'rooms', 'walls']) o[k] ||= {}; o.queue ||= []; o.bag ||= []; return o };
 	const L = blank(load('swipe-palace', {})), trial = blank({queue: ['gen 7 ark', 'gen x2', 'hall f3']});
@@ -499,7 +499,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const share = b => { if (guest) return guest.d.share[b] || 0; if (demo) return demo === 'all' ? 1 : (hue(b) % 100) / 100; if (!shares.has(b)) { const t = totalVerses(b); shares.set(b, t ? readCount(b, R()) / t : 0) } return shares.get(b) };
 	const counts = new Map(), times = b => { if (guest) return guest.d.times[b] || 0; if (demo) return share(b) >= 1 ? 7 : 0; if (!counts.has(b)) counts.set(b, timesBook(b, R())); return counts.get(b) }; // (times you've read all of it)
 	const finished = b => demo ? times(b) > 0 : !!K().seen[b + ' crown']; // (its room's own look is kept a secret till then)
-	const subOf = b => finished(b) ? ROOMS[b].split('|')[0] : '';
+	const subOf = b => ROOMS[b].split('|')[0];
 	const thingsOf = b => ROOMS[b].split('|').at(-1).split(';').map(x => { const [thing, ref, ...name] = x.split(':'), [c, v] = ref.split('.').map(Number); return {b, c, v, thing, name: name.join(':'), key: `${b} ${ref} ${thing}`} });
 	function earned({b, c, v, key}) {
 		if (guest) return !!guest.d.seen[key];
@@ -547,10 +547,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const paints = () => { numbers(); return PAINTS.map(([c, name, sub, test]) => ({key: 'c ' + c, c, name, sub, paint: true, won: !!test(mine)})) };
 	const colours = () => ['f4ecd8', 'd8c4a0', '8d8a86', ...PAINTS.map(x => x[0]).filter(c => demo ? demo === 'all' || hue(c) % 2 : L.seen['c ' + c])];
 	// The materials you have, of a kind (w, f, s, edge)
-	// (bare: a room whose book isn't finished: only what everyone has)
-	function stock(kind, bare) {
+	function stock(kind) {
 		const xs = {w: ['stone', 'plaster', 'plank'], f: ['plank', 'rock', 'straw'], s: ['noon', 'dusk'], edge: ['none', 'pots', 'candles']}[kind];
-		if (!bare) for (const b of CANON) if (finished(b)) { const p = ROOMS[b].split('|'), [, ...edge] = p[6].split(' '); xs.push(...{w: [p[2].split('#')[0]], f: [p[3].split('#')[0]], s: [p[4].split('+')[0]], edge}[kind]) }
+		for (const b of CANON) if (finished(b)) { const p = ROOMS[b].split('|'), [, ...edge] = p[6].split(' '); xs.push(...{w: [p[2].split('#')[0]], f: [p[3].split('#')[0]], s: [p[4].split('+')[0]], edge}[kind]) }
 		return new Set(xs);
 	}
 	// All you've earned and not yet been given: given now. The first time ever, for someone who's read a lot already,
@@ -808,13 +807,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			const [name, size, w, f, s, past, furn] = room.split('|'), [n, r, h] = size.split(' ');
 			sides = +n; [rx, rz = rx] = r.split('x').map(Number); H = +(h || 4); [wall, floor, sky, far] = [w, f, s, past]; decor = furn.split(' ').slice(1);
 			P.name = bookName(key); P.sub = subOf(key);
-			if (P.bare = !finished(key)) { wall = 'stone'; floor = 'plank'; sky = sides === 4 ? 'noon+beams' : 'noon+dome'; far = ''; decor = [] }
 			P.dark = !share(key) && !times(key); P.light = P.dark ? 1 : .72 + .38 * (times(key) ? 1 : share(key));
 		} else if (wing >= 0) {
 			const n = WINGS[wing][1];
 			[P.name, , wall, floor] = WINGS[wing]; sky = 'noon+' + WINGS[wing][4]; sides = 4; rx = 3.4; rz = Math.ceil(n / 2) * 1.7 + 2; H = 4.4; P.sub = 'Your Bible palace';
 		} else { [sides, rx, rz, H, wall, floor, sky] = [8, 11, 11, 7, 'marble', 'marble#d8d0c4', 'gold+dome']; P.name = 'The great hall'; P.sub = 'Your Bible palace'; decor = ['columns'] }
-		const dec = K().rooms[P.deco = P.bare ? key + ' bare' : key] || {}, [sky0_, roof] = sky.split('+'), skyName = dec.s || sky0_;
+		const dec = K().rooms[key] || {}, [sky0_, roof] = sky.split('+'), skyName = dec.s || sky0_;
 		P.was = {w: wall, f: floor, s: sky0_, edge: decor[0]}; // (as it comes)
 		wall = dec.w || wall; floor = dec.f || floor;
 		if (dec.edge) decor = dec.edge === 'none' ? [] : [dec.edge];
@@ -1160,17 +1158,17 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		edge: ['In the corners', {none: 'Nothing', flowers: 'Flowers', willows: 'Willows', columns: 'Columns', goldcolumns: 'Gold columns', banners: 'Banners', torches: 'Torches', candles: 'Candles', shelves: 'Shelves', pots: 'Pots', barrels: 'Barrels', rocks: 'Rocks', trellis: 'Roses', crystals: 'Crystals'}]};
 	function openDecor() {
 		document.exitPointerLock?.();
-		const {key, bare} = place_, D = K().rooms[place_.deco] ||= {}, was = place_.was, now = k => D[k] || was[k] || 'none';
+		const key = place_.key, D = K().rooms[key] ||= {}, was = place_.was, now = k => D[k] || was[k] || 'none';
 		const s = sheet(`Decorate · ${esc(place_.name)}`, '<div class="deco"></div>', {peek: true}), body = s.querySelector('.deco');
 		s.style.background = 'none';
 		const draw = () => {
 			body.innerHTML = Object.entries(NAMES).filter(([k]) => ROOMS[key] || k !== 'edge' || key === 'hall').map(([k, [title, xs]]) => {
-				const [n, c] = now(k).split('#'), [wn, wc] = (was[k] || 'none').split('#'), have = stock(k, bare), base = k === 'w' ? WALLS : FLOORS;
+				const [n, c] = now(k).split('#'), [wn, wc] = (was[k] || 'none').split('#'), have = stock(k), base = k === 'w' ? WALLS : FLOORS;
 				const vs = Object.entries(wn in xs ? xs : {[wn]: 'As it came', ...xs}).filter(([v]) => (have.has(v) || v === n || v === wn)); // (what it came with, too, though you've not got it)
 				const paint = k === 'w' || k === 'f', cs = paint ? [...new Set([wc || base[wn][0].toString(16).padStart(6, '0'), ...colours()])] : [];
 				return `<div class="sec">${title}</div><div class="chips">${vs.map(([v, name]) => `<button class="chip${v === n ? ' on' : ''}" data-k="${k}" data-v="${v}">${name}</button>`).join('')}</div>`
 					+ (paint ? `<div class="chips sw">${cs.filter(x => x !== 'any').map(x => `<button data-k="${k}" data-c="${x}" class="${x === c ? 'on' : ''}" style="background:#${x}" title="${PAINTS.find(p => p[0] === x)?.[1] || ''}"></button>`).join('')}${cs.includes('any') ? `<input type="color" data-k="${k}" value="#${c || cs[0]}" title="Any colour">` : ''}</div>` : '');
-			}).join('') + `<p class="legend">${bare ? `Finish ${esc(place_.name)} for its own look, and more to choose from.` : 'There’s more to be found.'}</p>` + '<div class="row" style="margin-top:16px"><button class="btn" id="asWas">As it was</button></div>';
+			}).join('') + '<p class="legend">Finish a book, and what its room is made of is yours for any room.</p><div class="row" style="margin-top:16px"><button class="btn" id="asWas">As it was</button></div>';
 			const set = (k, v) => { if (v === was[k]) delete D[k]; else D[k] = v; done() }; // (what it came with: always there to go back to)
 			const done = () => { keep(); enter(key, null, true); const t = body.parentElement.scrollTop; draw(); body.parentElement.scrollTop = t };
 			body.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { const k = b.dataset.k, c = D[k]?.split('#')[1], [wn, wc] = (was[k] || 'none').split('#'); set(k, b.dataset.v === wn && (!c || c === wc) ? was[k] || 'none' : b.dataset.v + (c ? '#' + c : '')) });
@@ -1185,9 +1183,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		document.exitPointerLock?.();
 		const mouse = !matchMedia('(pointer: coarse)').matches, key = x => `<kbd>${x}</kbd>`;
 		const xs = mouse ? [[['W', 'A', 'S', 'D'].map(key).join(''), 'Walk'], [key('Shift'), 'Run'], ['🖱', 'Look around: move the mouse'], [key('E'), 'Use what you’re looking at (or click)'], [key('M'), 'The map: go to any room'], [key('C'), 'Decorate the room'], [key('I'), 'What you’ve put away'], [key('Esc'), 'Leave']]
-			: [['◐', 'Walk: drag with your left thumb'], ['◑', 'Look around: drag with your right thumb'], ['●', 'Tap something to use it']];
+			: [['◐', 'Walk: drag with your left thumb'], ['◑', 'Look around: drag with your right thumb'], ...(canTilt() && !L.still ? [['📱', 'Or turn and tilt the phone']] : []), ['●', 'Tap something to use it']];
 		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p><div class="row"><button class="btn">Walk in</button></div>`);
-		s.querySelector('.btn').onclick = () => { s.close(); q$('canvas')?.focus() };
+		s.querySelector('.btn').onclick = () => { askTilt(); s.close(); q$('canvas')?.focus() };
 	}
 	function openMap() {
 		document.exitPointerLock?.();
@@ -1195,7 +1193,11 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const friends = [...(local ? [{code: 'pretend', name: 'Naomi (pretend)'}] : []), ...(S.auth && social.shared() ? friendsKept()?.friends || [] : [])].filter(f => f.code !== guest?.code);
 		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
 			+ (friends.length ? `<div class="sec">Your friends’ palaces</div>${friends.map(f => `<button class="pal-row" data-f="${esc(f.code)}"><span>🏛</span><span>${esc(f.name)}</span></button>`).join('')}` : '')
-			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>');
+			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>' + (canTilt() ? `<div class="row"><button class="btn" id="tilt">${L.still ? 'Look around by turning the phone' : 'Stop looking around by turning the phone'}</button></div>` : ''));
+		if (s.querySelector('#tilt')) s.querySelector('#tilt').onclick = () => {
+			L.still = !L.still; save('swipe-palace', L); tilt(true); askTilt(); s.close(); const n = tiltEvents;
+			if (!L.still) setTimeout(() => { if (el && tiltEvents - n < 5) toast('This phone isn’t saying how it’s turned: allow motion sensors for this site in the browser’s settings') }, 3500);
+		};
 		s.querySelector('#how').onclick = () => { s.close(); explain() };
 		s.querySelectorAll('[data-f]').forEach(r => r.onclick = () => callOn(r.dataset.f, r.lastElementChild.textContent).then(() => s.close(), e => toast(e.message)));
 		if (s.querySelector('#shut')) s.querySelector('#shut').onclick = () => { L.shut = !L.shut; keep(); s.close(); toast(L.shut ? 'Your palace is closed to visitors' : 'Your friends can visit your palace') };
@@ -1274,7 +1276,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		tape.stop(); document.exitPointerLock?.(); cancelAnimationFrame(raf); raf = 0; keys.clear(); stick.id = null; stick.x = stick.y = edge = 0;
 		gl.getExtension('WEBGL_lose_context')?.loseContext(); el.remove(); el = place_ = target = carry = guest = null; notes = []; taped.clear(); going = false;
 		$('#palaceBtn').classList.toggle('lit', L.queue.length > 0);
-		backdrop.run();
+		backdrop.run(); tilt(false);
 	}
 	// In: to a book's room, the one you were last in, or the hall
 	async function open(key, opts = {}) {
@@ -1294,7 +1296,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		gl = cv.getContext('webgl2', {antialias: devicePixelRatio < 1.5, alpha: false, powerPreference: 'low-power'});
 		if (!gl) { el.remove(); el = null; return toast('Your browser can’t draw the palace (it needs WebGL 2)') }
 		cv.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0 }); cv.addEventListener('webglcontextrestored', () => { if (el) { setup(); enter(place_.key, null, true) } });
-		setup(); bind(cv);
+		setup(); bind(cv); tilt(true);
 		if (fresh) liftNew();
 		enter(key); q$('.veil').style.opacity = 0;
 		arrive(); publish();
@@ -1322,6 +1324,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			else if (p?.id === e.pointerId) { turn(e.clientX - p.x, e.clientY - p.y, .0105); p.x = e.clientX; p.y = e.clientY }
 		};
 		cv.onpointerup = cv.onpointercancel = e => {
+			if (touch(e) && e.type === 'pointerup') askTilt();
 			if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; st.style.display = 'none' }
 			else if (p?.id === e.pointerId) {
 				const q = p; p = null;
@@ -1331,6 +1334,42 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		cv.onpointerleave = () => { edge = 0 };
 		cv.focus();
 	}
+	// Turning the phone turns you, as in tnesh (its controls.js): the gyroscope's rates; the tilt's angles on a phone without them
+	const canTilt = () => isSecureContext && 'DeviceMotionEvent' in window && matchMedia('(pointer: coarse)').matches;
+	const iOS = /iPhone|iPad|iPod/i.test(navigator.userAgent), RAD = Math.PI / 180;
+	let tilted = 0, rates = 0, tiltEvents = 0, was = null, up = null, gravAngle = 90, asked = false;
+	// (which way the screen is turned: some browsers, Brave, say 0 even on its side; then from gravity)
+	const screenAngle = () => { const a = (((+(screen.orientation?.angle ?? window.orientation ?? 0) || 0) % 360) + 360) % 360; return (a % 180 === 0 && innerWidth > innerHeight ? gravAngle : a) * RAD };
+	const tilting = () => el && !L.still && !document.hidden && !document.querySelector('.sheet-bg');
+	function tiltBy(bx, gy, bz) { // (radians about the phone's x, y, z)
+		if (!bx && !gy && !bz) return;
+		const a = screenAngle(), sx = bx * Math.cos(a) - gy * Math.sin(a), sy = bx * Math.sin(a) + gy * Math.cos(a);
+		let t = sy;
+		if (up) { const w = sy * up[1] + bz * up[2]; t = Math.sign(w) * Math.min(Math.abs(w) * 1.41, Math.hypot(sy, bz)) } // (round the world's up, however it's held; a twist of the wrist at full speed)
+		turn(-t * 2.5, -sx * 2, 1);
+	}
+	function onMotion(e) {
+		const now = performance.now(), dt = tilted ? Math.min(.1, (now - tilted) / 1000) : 0, r = e.rotationRate, G = e.accelerationIncludingGravity, g = G?.x != null; tilted = now; tiltEvents++;
+		if (g && Math.abs(G.x) > 5 && Math.abs(G.x) > Math.abs(G.y)) gravAngle = (G.x > 0) !== iOS ? 90 : 270; // (Android's gravity points up, an iPhone's down)
+		if (r?.beta == null) return;
+		rates++;
+		if (!dt || !tilting()) return;
+		if (g) { const a = screenAngle(), k = (iOS ? -1 : 1) / (Math.hypot(G.x, G.y, G.z) || 1); up = [(G.x * Math.cos(a) - G.y * Math.sin(a)) * k, (G.x * Math.sin(a) + G.y * Math.cos(a)) * k, G.z * k] }
+		const v = d => { d = (d || 0) * RAD; return Math.abs(d) < .03 ? 0 : d * dt }; // (not the sensor's drift)
+		// (Android's alpha, beta, gamma are about x, y, z; an iPhone's, as the standard has it, about z, x, y)
+		if (iOS) tiltBy(v(r.beta), v(r.gamma), v(r.alpha)); else tiltBy(v(r.alpha), v(r.beta), v(r.gamma));
+	}
+	function onTilt(e) {
+		if (e.beta == null) return;
+		tiltEvents++;
+		const o = [e.beta, e.gamma], d = was && o.map((v, i) => ((v - was[i] + 540) % 360 - 180) * RAD); was = o;
+		if (d && !rates && tilting() && d.every(v => Math.abs(v) < .3) && d.some(v => Math.abs(v) > .0015)) tiltBy(d[0], d[1], 0);
+	}
+	function tilt(on) { // (listened to only in the palace)
+		const f = on && canTilt() && !L.still ? addEventListener : removeEventListener; tilted = 0; was = null;
+		f('devicemotion', onMotion); f('deviceorientation', onTilt);
+	}
+	const askTilt = () => { if (asked || L.still || !canTilt()) return; asked = true; for (const E of [window.DeviceMotionEvent, window.DeviceOrientationEvent]) E?.requestPermission?.().catch(() => {}) }; // (an iPhone asks you, and only from a touch)
 	const grab = () => { const c = q$('canvas'); if (c && document.pointerLockElement !== c) c.requestPointerLock?.()?.catch?.(() => {}) }; // (browsers let it only from a click or a key)
 	document.addEventListener('pointerlockchange', () => { edge = 0 });
 	const turn = (dx, dy, k) => { yaw += dx * k; pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * k)); wake() };
