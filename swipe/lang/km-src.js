@@ -12,7 +12,7 @@ i18n.add({
 	'Friends: see how far they’ve read': 'មិត្តភក្តិ៖ មើលថាពួកគេអានដល់ណា',
 	'Settings': 'ការកំណត់', 'Close': 'បិទ',
 	// A card
-	'Like': 'ចូលចិត្ត', 'Like it: saved, as swiping right does': 'ចូលចិត្ត៖ រក្សាទុក ដូចអូសទៅស្តាំ',
+	'Like': 'ចូលចិត្ត', 'Like it: saved, as swiping right does. Hold it: your categories': 'ចូលចិត្ត៖ រក្សាទុក ដូចអូសទៅស្តាំ។ ចុចឲ្យជាប់៖ ប្រភេទរបស់អ្នក',
 	'Listen': 'ស្តាប់', 'Pause': 'ផ្អាក', 'Listen (it reads on by itself)': 'ស្តាប់ (វាអានបន្តដោយខ្លួនឯង)',
 	'Record it (read it aloud)': 'ថតវា (អានឮៗ)', 'Comments and commentaries': 'មតិ និងសេចក្តីអធិប្បាយ',
 	'Edit': 'កែ', 'Correct it': 'កែវា', 'Share': 'ចែករំលែក',
@@ -213,6 +213,15 @@ i18n.add({
 	'🏛 {x}: for your palace': '🏛 {x}៖ សម្រាប់វាំងរបស់អ្នក', '🏛 {x} and {n} more: for your palace': '🏛 {x} និង {n} ទៀត៖ សម្រាប់វាំងរបស់អ្នក', '{x}, a new colour ({y})': '{x} ពណ៌ថ្មី ({y})', '{x} (improved)': '{x} (កាន់តែប្រសើរ)',
 	// Verses on the walls
 	'You saved it': 'អ្នកបានរក្សាទុកវា', 'You highlighted it': 'អ្នកបានគូសពណ៌វា', 'As if you’d saved it': 'ដូចជាអ្នកបានរក្សាទុកវា', '{x} saved it': '{x} បានរក្សាទុកវា', '{x} highlighted it': '{x} បានគូសពណ៌វា', 'Go there': 'ទៅទីនោះ', 'An empty frame': 'ស៊ុមទទេ', 'For a verse of yours': 'សម្រាប់ខមួយរបស់អ្នក', 'Choose a verse': 'ជ្រើសរើសខ', 'A verse for this frame': 'ខសម្រាប់ស៊ុមនេះ', 'In place of {x}': 'ជំនួស {x}', 'Take it down': 'ដោះវាចុះ', 'on the wall': 'នៅលើជញ្ជាំង', 'From other books': 'ពីគម្ពីរផ្សេងៗ', 'Save or highlight a verse while you’re reading, and it’s here to choose.': 'រក្សាទុក ឬគូសពណ៌ខមួយពេលអ្នកកំពុងអាន នោះវានឹងនៅទីនេះឲ្យជ្រើសរើស។',
+	// Your categories, and your own wing
+	'Save under': 'រក្សាទុកក្នុង', 'Saved. Put it in a category ›': 'បានរក្សាទុក។ ដាក់ក្នុងប្រភេទមួយ ›', 'A new category: Healing, Promises…': 'ប្រភេទថ្មី៖ ការប្រោសឲ្យជា ព្រះបន្ទូលសន្យា…', 'Each category is a room in your Bible palace, with its verses on the walls.': 'ប្រភេទនីមួយៗជាបន្ទប់មួយក្នុងវាំងព្រះគម្ពីររបស់អ្នក ដោយមានខរបស់វានៅលើជញ្ជាំង។',
+	'That’s as many categories as there’s room for': 'មិនមានកន្លែងសម្រាប់ប្រភេទថែមទៀតទេ', 'Your own wing': 'ច្រកផ្លូវផ្ទាល់ខ្លួនរបស់អ្នក', '{x}’s own wing': 'ច្រកផ្លូវផ្ទាល់ខ្លួនរបស់ {x}', 'Rooms you name': 'បន្ទប់ដែលអ្នកដាក់ឈ្មោះ', '{n} room': '{n} បន្ទប់', '{n} rooms': '{n} បន្ទប់', '{n} on its walls': '{n} នៅលើជញ្ជាំង',
+	'A new room': 'បន្ទប់ថ្មី', 'For the verses you save under a name of your own': 'សម្រាប់ខដែលអ្នករក្សាទុកក្រោមឈ្មោះដែលអ្នកដាក់', 'Name it': 'ដាក់ឈ្មោះ', 'A name for the room: Healing, Promises…': 'ឈ្មោះបន្ទប់៖ ការប្រោសឲ្យជា ព្រះបន្ទូលសន្យា…', 'All that’s in it, its name, who sees it': 'អ្វីៗក្នុងបន្ទប់ ឈ្មោះ និងអ្នកដែលមើលឃើញ', 'Open': 'បើក',
+	'Rename': 'ប្តូរឈ្មោះ', 'Delete the room': 'លុបបន្ទប់', 'Hide it from friends': 'លាក់ពីមិត្តភក្តិ', 'Let friends see it': 'ឲ្យមិត្តភក្តិមើលឃើញ', 'Friends who visit see this room': 'មិត្តភក្តិដែលមកលេងមើលឃើញបន្ទប់នេះ', 'Only you see this room': 'មានតែអ្នកទេដែលមើលឃើញបន្ទប់នេះ',
+	'Delete this room? Its verses stay saved; what you wrote for it goes.': 'លុបបន្ទប់នេះ? ខរបស់វានៅតែរក្សាទុក ប៉ុន្តែអ្វីដែលអ្នកបានសរសេរសម្រាប់វានឹងត្រូវលុប។', 'To put a verse here: hold Like while you’re reading it.': 'ដើម្បីដាក់ខមួយនៅទីនេះ៖ ចុច «ចូលចិត្ត» ឲ្យជាប់ពេលអ្នកកំពុងអានវា។',
+	// Words of your own on the walls
+	'Words of your own': 'ពាក្យផ្ទាល់ខ្លួនរបស់អ្នក', 'A prayer, a thought, a promise to remember.': 'ពាក្យអធិស្ឋាន គំនិត ឬព្រះបន្ទូលសន្យាដែលត្រូវចងចាំ។', 'A prayer, a thought, a promise to remember. Friends who visit can read it.': 'ពាក្យអធិស្ឋាន គំនិត ឬព្រះបន្ទូលសន្យាដែលត្រូវចងចាំ។ មិត្តភក្តិដែលមកលេងអាចអានវាបាន។', 'Write it here': 'សរសេរនៅទីនេះ', 'Put it up': 'ដាក់លើជញ្ជាំង',
+	'Write your own': 'សរសេរដោយខ្លួនឯង', 'Write on it': 'សរសេរលើវា', 'Fill it': 'បំពេញវា', 'For a verse, or words of your own': 'សម្រាប់ខមួយ ឬពាក្យផ្ទាល់ខ្លួនរបស់អ្នក', 'You wrote it': 'អ្នកបានសរសេរវា', '{x} wrote it': '{x} បានសរសេរវា', 'On the wall': 'នៅលើជញ្ជាំង', 'Another in its place': 'ដាក់មួយទៀតជំនួសវា', 'In its place': 'ជំនួសវា', 'For this frame': 'សម្រាប់ស៊ុមនេះ', 'From other rooms': 'ពីបន្ទប់ផ្សេងទៀត', 'Delete it': 'លុបវា', 'Delete it?': 'លុបវា?', 'Categories': 'ប្រភេទ',
 	// The cassette player
 	'The cassette player': 'ម៉ាស៊ីនចាក់កាសែត', '{n} recording of yours': 'ការថត {n} របស់អ្នក', '{n} recordings of yours': 'ការថត {n} របស់អ្នក', '{n} recording by {x}': 'ការថត {n} ដោយ {x}', '{n} recordings by {x}': 'ការថត {n} ដោយ {x}', 'Rewinding…': 'កំពុងខាថយក្រោយ…', '▶ Rewinding…': '▶ កំពុងខាថយក្រោយ…',
 	// Visiting, and messages

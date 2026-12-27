@@ -575,9 +575,46 @@ async function fromSaved(from) {
 // Back again: right, you want it more (later than last time); left, never again (and unsaved).
 const DAY = 864e5, STEPS = [1, 3, 7, 16, 35, 80, 180];
 const likeKey = x => `${x.b} ${x.c}:${x.v1}-${x.v2}`;
-function remember(card) {
-	S.liked[likeKey(card)] ||= {b: card.b, c: card.c, v1: card.v1, v2: card.v2, at: Date.now(), step: 0, due: Date.now() + DAY};
+function remember(card, st = S) {
+	(st.liked ||= {})[likeKey(card)] ||= {b: card.b, c: card.c, v1: card.v1, v2: card.v2, at: Date.now(), step: 0, due: Date.now() + DAY};
 }
+// ---- Your categories: saved verses under names of your own (Healing), each a room in your palace's own wing. S.cats: {id: {name,
+// at, ts, hid: friends don't see it, off: deleted}}; S.filed: {"id gen 1:1-1": when it was put there (less than 0: taken out)};
+// S.walls: {id: {room, text, at, ts}}: what you've written for a palace room's wall (text '': deleted). ts: when it was last
+// changed: the newer is kept, on all your devices ----
+const cats = () => Object.entries(S.cats || {}).filter(([, c]) => !c.off).map(([id, c]) => ({id, ...c})).sort((x, y) => x.at - y.at);
+const newId = () => Math.random().toString(36).slice(2, 9);
+const setCat = (id, o) => { (S.cats ||= {})[id] = {...S.cats[id], ...o, ts: Date.now()}; persist() };
+function newCat(name) {
+	name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 40); if (!name) return null;
+	const was = cats().find(c => c.name.toLowerCase() === name.toLowerCase()); if (was) return was.id;
+	if (cats().length >= 60) { toast('That’s as many categories as there’s room for'); return null }
+	const id = newId(); setCat(id, {name, at: Date.now()}); return id;
+}
+const savedRead = () => ownTrack('read').liked ||= {};
+const inCat = (id, x) => (S.filed?.[`${id} ${likeKey(x)}`] || 0) > 0 && !!savedRead()[likeKey(x)];
+const filed = id => Object.entries(S.filed || {}).filter(([k, t]) => t > 0 && k.startsWith(id + ' ')).map(([k, at]) => { const x = savedRead()[k.slice(id.length + 1)]; return x && {...x, at} }).filter(Boolean).sort((x, y) => y.at - x.at);
+function fileIn(id, x, on) {
+	(S.filed ||= {})[`${id} ${likeKey(x)}`] = on ? Date.now() : -Date.now();
+	if (on && !savedRead()[likeKey(x)]) { remember(x, ownTrack('read')); setLike(x, true) }
+	persist();
+}
+const newer = (a = {}, z = {}) => { const t = x => typeof x === 'number' ? Math.abs(x) : x?.ts || 0, o = {...a}; for (const k in z) if (!(k in o) || t(z[k]) > t(o[k])) o[k] = z[k]; return o };
+// Which it's under (hold Like; or tap what's said when it's saved)
+function openCats(x, done) {
+	const s = sheet('Save under', '<div class="cats"></div>', {onclose: () => done?.()}), body = s.querySelector('.cats');
+	const draw = () => {
+		const xs = cats();
+		body.innerHTML = `<p class="legend" translate="no">${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</p>${xs.length ? `<div class="chips">${xs.map(c => `<button class="chip${inCat(c.id, x) ? ' on' : ''}" data-id="${c.id}" translate="no">${esc(c.name)}</button>`).join('')}</div>` : ''}
+			<div class="row" style="margin-top:12px"><input type="text" maxlength="40" placeholder="A new category: Healing, Promises…"><button class="btn">Add</button></div><p class="legend">Each category is a room in your Bible palace, with its verses on the walls.</p>`;
+		body.querySelectorAll('.chip').forEach(b => b.onclick = () => { fileIn(b.dataset.id, x, !inCat(b.dataset.id, x)); draw(); seen() });
+		const i = body.querySelector('input'), add = () => { const id = newCat(i.value); if (!id) return i.focus(); fileIn(id, x, true); draw(); seen() };
+		body.querySelector('.btn').onclick = add; i.onkeydown = e => { if (e.key === 'Enter') add() };
+	};
+	const seen = () => { const el = deck.querySelector('.card:last-child'); if (current?.kind === 'passage' && el?.querySelector('.lk')) fillCounts(el, current) };
+	draw();
+}
+const savedToast = card => toast('Saved. Put it in a category ›', () => openCats(card));
 
 // ---- Breaks: a psalm or a proverb ----
 // Only when you're swiping left (the second time in a row, and every other time after): never while
@@ -1198,7 +1235,7 @@ async function passageEl(card) {
 			${card.rec ? `<button class="goal" title="Change your goal">🎯 ${S.recGoal === 'all' ? 'Every verse, myself' : 'What nobody has recorded'} ⇄</button><div class="voices"></div><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
 		</div>
 		<div class="rail">
-			<button class="lk" title="Like it: saved, as swiping right does">${ICON.heart}<span>Like</span></button>
+			<button class="lk" title="Like it: saved, as swiping right does. Hold it: your categories">${ICON.heart}<span>Like</span></button>
 			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself). Hold it: speed, repeat, a sleep timer, whose voice">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
 			<button class="rec" title="Record it (read it aloud)"${card.rec ? ' hidden' : ''}>${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
@@ -1222,8 +1259,8 @@ async function passageEl(card) {
 	el.querySelectorAll('.sw').forEach(x => x.onclick = () => { S.hlColor = x.dataset.c; persist(); hlSet() });
 	el.querySelector('.hlbar .done').onclick = () => { hlMode = false; hlSet() };
 	hlSet();
+	holdable(el.querySelector('.lk'), () => S.liked[likeKey(card)] ? unsave(card) : saveHere(), () => openCats(card));
 	holdable(el.querySelector('.tts'), () => speech.toggle(), () => openListen(card));
-	el.querySelector('.lk').onclick = () => S.liked[likeKey(card)] ? unsave(card) : saveHere();
 	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
 	if (card.rec) recordHere(el, card);
 	return el;
@@ -1631,8 +1668,9 @@ function mergeTrack(L, R) {
 const readTotal = () => Object.values(trackOf('read').read || {}).reduce((n, b) => n + Object.values(b).reduce((m, r) => m + expand(r).length, 0), 0);
 const sync = (() => {
 	let busy = null;
+	const NEWER = ['cats', 'filed', 'walls'];
 	const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => a < z ? -1 : a > z)) : v); // (the same, in any order)
-	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}}); // (tagging's progress: by translation)
+	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}, ...Object.fromEntries(NEWER.map(k => [k, S[k] || {}]))}); // (tagging's progress: by translation)
 	async function go() {
 		for (let i = 0; i < 3; i++) {
 			const r = await net(`${server()}/v1/state`, {headers: authed()});
@@ -1641,6 +1679,7 @@ const sync = (() => {
 			const {data, ts} = await r.json(), was = canon(mine()), n = readTotal();
 			for (const t of ['read', 'tag']) if (data?.[t]) mergeTrack(ownTrack(t), data[t]);
 			for (const [k, read] of Object.entries(data?.tagRead || {})) { const x = {read: S.tagRead[k] || {}}; mergeTrack(x, {read}); S.tagRead[k] = x.read }
+			for (const k of NEWER) S[k] = newer(S[k], data?.[k]);
 			linkTag();
 			const now = mine(), changed = canon(now) !== was;
 			if (changed) {
@@ -1947,7 +1986,7 @@ async function go(how) {
 	busy = true;
 	const card = current, el = deck.querySelector('.card:last-child');
 	learn(card, how);
-	if (how === 'save' && card.kind === 'passage' && !card.review) { burst(); remember(card); if (S.track !== 'tag') setLike(card, true) }
+	if (how === 'save' && card.kind === 'passage' && !card.review) { burst(); remember(card); if (S.track !== 'tag') { setLike(card, true); if (cats().length) savedToast(card) } }
 	if (el) {
 		el.classList.remove('snap', 'in-up', 'in-down', 'in-book', 'in-save');
 		el.classList.add('go');
@@ -1980,7 +2019,7 @@ function saveHere() {
 	if (card?.kind !== 'passage') return;
 	burst();
 	if (card.review) return;
-	learn(card, 'save'); remember(card); persist();
+	learn(card, 'save'); remember(card); persist(); savedToast(card);
 	setLike(card, true).then(() => fillCounts(deck.querySelector('.card:last-child'), card));
 }
 // Unliked (the heart again): not saved any more either; a like and a save are one thing
@@ -2709,11 +2748,18 @@ function celebrate(b, nb) {
 	});
 }
 // Saved passages (tap one to read it again)
-function openSaved() {
-	const xs = Object.values(S.liked).sort((x, y) => y.at - x.at);
-	const s = sheet(`Saved · ${xs.length}`, xs.length ? `<p class="legend">Go through them in Saved (at the top): the due ones first. Swipe right on one and it comes back later than last time; left and it’s forgotten.</p>` + xs.map((x, i) => `<button class="saved-item" data-i="${i}"><b>${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</b><small>Saved ${since(x.at)} · due ${x.due <= Date.now() ? 'soon' : 'in ' + Math.ceil((x.due - Date.now()) / DAY) + ' days'}</small></button>`).join('')
-		: '<div class="empty">Swipe right (or double tap) on a passage to save it.</div>');
-	s.querySelectorAll('.saved-item').forEach(bt => bt.onclick = () => { s.close(); const x = xs[+bt.dataset.i]; S.view = 'read'; tabs(); show({kind: 'passage', b: x.b, c: x.c, v1: x.v1, v2: x.v2, fixed: true, reason: 'Saved'}, 'in-book') });
+function openSaved(cat = null) {
+	const all = Object.values(S.liked).sort((x, y) => y.at - x.at), cs = cats();
+	const s = sheet(`Saved · ${all.length}`, all.length ? '<div class="list"></div>' : '<div class="empty">Swipe right (or double tap) on a passage to save it.</div>'), box = s.querySelector('.list');
+	const draw = () => {
+		const xs = cat ? all.filter(x => inCat(cat, x)) : all;
+		box.innerHTML = (cs.length ? `<div class="chips"><button class="chip${cat ? '' : ' on'}" data-c="">All</button>${cs.map(c => `<button class="chip${cat === c.id ? ' on' : ''}" data-c="${c.id}" translate="no">${esc(c.name)}</button>`).join('')}</div>` : '')
+			+ `<p class="legend">Go through them in Saved (at the top): the due ones first. Swipe right on one and it comes back later than last time; left and it’s forgotten.</p>`
+			+ xs.map((x, i) => `<button class="saved-item" data-i="${i}"><b>${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</b><small>Saved ${since(x.at)} · due ${x.due <= Date.now() ? 'soon' : 'in ' + Math.ceil((x.due - Date.now()) / DAY) + ' days'}</small>${cs.some(c => inCat(c.id, x)) ? `<small translate="no"> · ${cs.filter(c => inCat(c.id, x)).map(c => esc(c.name)).join(', ')}</small>` : ''}</button>`).join('');
+		box.querySelectorAll('.chip').forEach(b => b.onclick = () => { cat = b.dataset.c || null; draw() });
+		box.querySelectorAll('.saved-item').forEach(bt => bt.onclick = () => { s.close(); const x = xs[+bt.dataset.i]; S.view = 'read'; tabs(); show({kind: 'passage', b: x.b, c: x.c, v1: x.v1, v2: x.v2, fixed: true, reason: 'Saved'}, 'in-book') });
+	};
+	if (box) draw();
 }
 // Go to a book, a chapter, a verse: one sheet, a step at a time (Books › Genesis › 3), each filled as far as
 // you've read it; or type a reference (john 3:16, 1 co 13, rev), the books narrowing as you type
@@ -2902,10 +2948,11 @@ function clean(html) {
 const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) % 360; return h };
 const since = t => { const a = ago(t); return a === 'now' ? 'just now' : /\d$/.test(a) ? 'on ' + a : a + ' ago' };
 const ago = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'now' : s < 3600 ? `${s / 60 | 0}m` : s < 86400 ? `${s / 3600 | 0}h` : s < 604800 ? `${s / 86400 | 0}d` : new Date(t).toLocaleDateString() };
-function toast(msg) {
+function toast(msg, act) { // (act: what a tap on it does)
 	const t = $('#toast');
+	t.onclick = act ? () => { t.hidden = true; act() } : null; t.style.pointerEvents = act ? 'auto' : '';
 	t.textContent = msg; t.hidden = false; t.style.opacity = 1;
-	clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.opacity = 0; setTimeout(() => t.hidden = true, 300) }, 2600);
+	clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.opacity = 0; setTimeout(() => t.hidden = true, 300) }, act ? 4500 : 2600);
 }
 // A book finished: "It's a match!"
 // A translation made together, started: its name, its language, the translation it's made from -> {id, name, lang, base}

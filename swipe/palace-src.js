@@ -418,6 +418,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const WINGS = [['The Law', 5, 'sand#c8a070', 'sand', 'beams', 'tablets'], ['History', 12, 'stone#a89a88', 'tile#8a6a50', 'beams', 'crown'], ['Wisdom', 5, 'plaster#c8b078', 'mosaic#b08a50', 'flat', 'harp'],
 		['The Prophets', 5, 'marble#a8a0c0', 'marble', 'flat', 'coal'], ['The Twelve', 12, 'rock#a8805c', 'rock#a08a70', 'beams', 'scrolls'], ['Gospels & Acts', 5, 'plaster#e0cfa8', 'plank#8a6a48', 'beams', 'cross'],
 		['Paul’s letters', 13, 'marble#d0b8a8', 'tile#9a4a40', 'flat', 'letter'], ['Letters & Revelation', 9, 'marble#b0c8c8', 'mosaic#6a8ab0', 'flat', 'jerusalem']];
+	// Your own wing: a room for each of your categories (cats(): 'my:' and its id), in one of these looks
+	const LOOKS = ['plaster#e6d8bc|plank|noon+beams||x candles', 'hedge|grass|dawn||x flowers', 'marble|mosaic#8aa0b0|gold+dome||x columns', 'cedar|plank#a87850|dusk+beams||x shelves', 'stone#b8b0a4|tile#7a8a6a|noon||x trellis', 'linen|straw|gold+tent||x pots'];
+	const myCats = () => guest ? (guest.d.cats || []).map(([id, name]) => ({id, name})) : cats();
+	const catOf = key => String(key).startsWith('my:') ? myCats().find(c => c.id === key.slice(3)) : undefined;
+	const exists = key => key === 'hall' || key === 'mine' || !!ROOMS[key] || /^w\d$/.test(key) || !!catOf(key);
+	const raw = t => `<span translate="no">${esc(t)}</span>`; // (your own words: not put in the interface's language)
 	// The great hall's: [its key, the thing, its name, what's counted (numbers()), what it's for (#: how many), how many for it
 	// and then for each better one: bigger, on a finer stand, where it stands already]
 	const FEATS = [['read', 'scroll', 'The scrolls', 'verses', '# verses read', 100, 1000, 5000, 15000], ['books', 'book', 'The bookshelf', 'books', '# books finished', 3, 10, 25, 50], ['ot', 'temple', 'The Old Testament', 'ot', 'All 39 books', 1], ['nt', 'cross', 'The New Testament', 'nt', 'All 27 books', 1],
@@ -531,6 +537,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const own = place => ownOf(place).map(x => ({...x, won: x.mid ? finished(place) : demo ? x.won : !!K().seen[x.key]}));
 	function ownOf(place) {
 		if (place === 'hall') return feats();
+		if (place === 'mine' || place.startsWith('my:')) return [];
 		if (!ROOMS[place]) { const w = WINGS[+place.slice(1)]; return [{key: place + ' all', thing: w[5], name: w[0], sub: 'All of it read', won: booksOf(+place.slice(1)).every(b => times(b)), wing: true}] }
 		return [...thingsOf(place).sort((x, y) => x.c - y.c || (x.v || 0) - (y.v || 0)).map(x => ({...x, sub: `${bookName(place)} ${x.c}${x.v ? ':' + x.v : ''}`, won: earned(x)})),
 			{key: place + ' crown', thing: 'crown', name: `${bookName(place)}, finished`, sub: 'Every verse read', won: times(place) > 0, crown: true},
@@ -578,22 +585,42 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		});
 		publish();
 	}
-	// The verses for book b's walls: saved, the newest first, then highlighted: {b, c, v1, v2, hl}
+	// What goes on the walls of room b (a book's, or a category's): what you've written for it, and its verses, saved, the
+	// newest first, then highlighted: {b, c, v1, v2, hl (a colour), at}, or {b: the room, id, text, at}
 	function versesFor(b) {
-		if (guest) return (guest.d.verses[b] || []).map(([c, v1, v2, hl, at]) => ({b, c, v1, v2, hl: hl || undefined, at}));
-		if (demo) return [...thingsOf(b), ...(b === 'psa' ? chaptersOf(b).slice(1, 60).map(c => ({c})) : [])].filter((x, i, a) => a.findIndex(y => y.c === x.c) === i).map(({c, v = 1}, i) => ({b, c, v1: v, v2: v, hl: [, , 'y', , 'b', , 'p'][i]})).filter(x => versesOf(b, x.c).includes(x.v1));
+		if (guest) return [...(guest.d.texts?.[b] || []).map(([id, text, at]) => ({b, id, text, at})), ...(guest.d.verses[b] || []).map(([c, v1, v2, hl, at, marks, o]) => ({b: o || b, c, v1, v2, hl: hl || undefined, at, marks})).filter(x => has(x.b))];
+		const ws = Object.entries(S.walls || {}).filter(([, x]) => x.room === b && x.text).map(([id, x]) => ({b, id, text: x.text, at: x.at})), col = x => ({...x, hl: x.hl || hlIn(x)});
+		if (catOf(b)) return [...ws, ...filed(b.slice(3)).filter(x => has(x.b)).map(col)].sort((x, y) => y.at - x.at);
+		if (demo) return [...ws, ...thingsOf(b), ...(b === 'psa' ? chaptersOf(b).slice(1, 60).map(c => ({c})) : [])].filter((x, i, a) => x.id || a.findIndex(y => y.c === x.c) === i).map(({c, v = 1}, i) => ({b, c, v1: v, v2: v, hl: [, , 'y', , 'b', , 'p'][i]})).filter(x => versesOf(b, x.c).includes(x.v1));
 		const xs = Object.values(R().liked || {}).filter(x => x.b === b).sort((x, y) => y.at - x.at), on = (c, v) => xs.some(x => x.c === c && x.v1 <= v && x.v2 >= v);
 		for (const [k, h] of Object.entries(S.hl)) { const m = /^\S+ (\S+) (\d+):(\d+)$/.exec(k), hl = Object.keys(h)[0]; if (m?.[1] === b && hl && !on(+m[2], +m[3])) xs.push({b, c: +m[2], v1: +m[3], v2: +m[3], hl}) }
-		return xs.map(x => ({...x, hl: x.hl || Object.keys(S.hl[editKey(primary(b)?.path || '', b, x.c, x.v1)] || {})[0]}));
+		return [...ws, ...xs.map(col)].sort((x, y) => (y.at || 0) - (x.at || 0));
 	}
+	// Your highlights in it: in the translation you highlighted it in, if it's one you're reading: {t, 3: {y: "2-4"}} (the words in verse 3)
+	function marksOf({b, c, v1, v2}) {
+		for (const t of activeTexts()) if (t.books.has(b)) { const m = {}; for (let v = v1; v <= v2; v++) { const h = S.hl[editKey(t.path, b, c, v)]; if (h) m[v] = h } if (Object.keys(m).length) return {t: noteKey(t.path), ...m} }
+	}
+	const hlIn = x => { const m = marksOf(x), v = m && Object.keys(m).find(k => k !== 't'); return v && Object.keys(m[v])[0] };
+	// A verse's words as they're read: in the translation it's highlighted in, its colours on them: {marked, vs: [{v, text, lang, marks: word -> colour}]}
+	async function reading(p) {
+		const on = activeTexts().filter(t => t.books.has(p.b)), m = guest ? p.marks : marksOf(p), h = m && on.find(t => noteKey(t.path) === m.t), t = h || on[0], ch = await t.chapter(p.b, p.c);
+		return {marked: !!h, vs: versesOf(p.b, p.c).filter(v => v >= p.v1 && v <= p.v2).map(v => {
+			const x = guest ? ch.get(v) : verseIn(t, ch, p.b, p.c, v);
+			return {v, text: x?.text || '', lang: langOf(t.path), marks: new Map(h ? Object.entries(m[v] || {}).flatMap(([c, ws]) => expand(ws).map(w => [w, c])) : [])};
+		})};
+	}
+	const titleOf = x => x.id ? x.text.replace(/\s+/g, ' ').slice(0, 60) : `${bookName(x.b)} ${refText(x.b, x.c, x.v1, x.v2)}`;
 	// Which go in book b's n frames: the ones you chose, where you put them (from any book; '': none, left empty); round
 	// them the rest of the book's in order, last the ones you put another in place of, never the ones you took down
 	const wallOf = b => { const w = K().walls[b] ||= {pin: {}, off: []}; w.down ||= []; return w };
-	const vkey = x => `${x.c}:${x.v1}-${x.v2}`, wkey = (b, x) => x && (x.b === b ? '' : x.b + ' ') + vkey(x);
+	const vkey = x => x.id ? '~' + x.id : `${x.c}:${x.v1}-${x.v2}`, wkey = (b, x) => x && (x.b === b ? '' : x.b + ' ') + vkey(x);
 	function hang(b, n) {
-		const {pin, off, down} = wallOf(b), xs = versesFor(b), of = {[b]: xs}, at = {};
-		for (const [i, k] of Object.entries(pin)) if (i < n) { const [v, o = b] = k.split(' ').reverse(), x = k && (of[o] ||= has(o) ? versesFor(o) : []).find(x => vkey(x) === v); if (x || !k) at[i] = x }
-		const own = new Set(Object.values(at)), rest = xs.filter(x => !own.has(x) && !down.includes(vkey(x))).sort((x, y) => off.includes(vkey(x)) - off.includes(vkey(y)));
+		const {pin, off, down} = wallOf(b), xs = versesFor(b), of = {[b]: xs}, at = {}, key = x => wkey(b, x);
+		for (const [i, k] of Object.entries(pin)) if (i < n) {
+			const [v, o = b] = k.split(' ').reverse(), x = k && (xs.find(x => key(x) === k) || (of[o] ||= has(o) || catOf(o) ? versesFor(o) : []).find(x => x.b === o && vkey(x) === v));
+			if (x || !k) at[i] = x;
+		}
+		const used = new Set(Object.values(at).filter(Boolean).map(key)), rest = xs.filter(x => !used.has(key(x)) && !down.includes(key(x))).sort((x, y) => off.includes(key(x)) - off.includes(key(y)));
 		return Array.from({length: n}, (_, i) => i in at ? at[i] : rest.shift());
 	}
 	// Verse x (none: it's taken down) into frame i of book b, where old is; one that's in another frame changes places with it
@@ -602,7 +629,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		w.pin[i] = k || '';
 		if (j >= 0) w.pin[j] = wkey(b, old) || '';
 		w.off = w.off.filter(y => y !== k); w.down = w.down.filter(y => y !== k);
-		if (old && j < 0 && old.b === b) w[x ? 'off' : 'down'].push(vkey(old));
+		if (old && j < 0 && versesFor(b).some(y => wkey(b, y) === wkey(b, old))) w[x ? 'off' : 'down'].push(wkey(b, old));
 		keep();
 	}
 	// What you've recorded, in your translations: book -> [[b, c, v1, v2, its translation]]
@@ -650,10 +677,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const d = {seen: {}, share: {}, times: {}, verses: {}, walls: {}, put: K().put, rooms: K().rooms, queue: [], bag: [...K().queue, ...K().bag]};
 		for (const x of all_().flatMap(own)) if (x.won) d.seen[x.key] = x.level || 1;
 		const pins = new Set(Object.entries(K().walls).flatMap(([b, w]) => Object.values(w.pin).map(k => k.includes(' ') ? k : `${b} ${k}`)));
-		for (const b of CANON.filter(has)) {
-			const s = share(b), n = times(b), vs = versesFor(b); if (s) d.share[b] = +s.toFixed(3); if (n) d.times[b] = n;
-			const w = K().walls[b], up = x => pins.has(`${b} ${vkey(x)}`); if (w) d.walls[b] = w;
-			if (vs.length) d.verses[b] = [...vs.filter(up), ...vs.filter(x => !up(x))].slice(0, 80).map(x => [x.c, x.v1, x.v2, x.hl || '', x.at || 0]);
+		const mineOpen = cats().filter(c => !c.hid); d.cats = mineOpen.map(c => [c.id, c.name]); d.texts = {};
+		for (const b of [...CANON.filter(has), ...mineOpen.map(c => 'my:' + c.id)]) {
+			if (ROOMS[b]) { const s = share(b), n = times(b); if (s) d.share[b] = +s.toFixed(3); if (n) d.times[b] = n }
+			const w = K().walls[b], up = x => pins.has(`${x.b} ${vkey(x)}`), all = versesFor(b).filter(x => up(x) || !w?.down?.includes(wkey(b, x))), xs = [...all.filter(up), ...all.filter(x => !up(x))].slice(0, 50); if (w) d.walls[b] = w;
+			const ts = xs.filter(x => x.id), vs = xs.filter(x => !x.id);
+			if (ts.length) d.texts[b] = ts.map(x => [x.id, x.text, x.at]);
+			if (vs.length) d.verses[b] = vs.map(x => { const m = marksOf(x), o = x.b === b ? '' : x.b; return [x.c, x.v1, x.v2, x.hl || '', x.at || 0, ...(m || o ? [m || 0] : []), ...(o ? [o] : [])] });
 		}
 		return d;
 	}
@@ -800,17 +830,17 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	function build(key) {
 		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
-		const wing = key[0] === 'w' ? +key.slice(1) : -1, room = ROOMS[key], rnd = seeded(key);
+		const cat = catOf(key), wing = /^w\d$/.test(key) ? +key.slice(1) : -1, room = ROOMS[key] || cat && `|8 7.5 ${/hedge|stone/.test(LOOKS[hue(cat.id) % 6]) ? 3 : 4}|${LOOKS[hue(cat.id) % 6]}`, rnd = seeded(key);
 		const P = {key, doors: [], hots: [], solids: [], signs: [], walls: [], light: 1};
 		let sides, rx, rz, H, wall, floor, sky, far = '', decor = [];
 		if (room) {
 			const [name, size, w, f, s, past, furn] = room.split('|'), [n, r, h] = size.split(' ');
 			sides = +n; [rx, rz = rx] = r.split('x').map(Number); H = +(h || 4); [wall, floor, sky, far] = [w, f, s, past]; decor = furn.split(' ').slice(1);
-			P.name = bookName(key); P.sub = subOf(key);
-			P.dark = !share(key) && !times(key); P.light = P.dark ? 1 : .72 + .38 * (times(key) ? 1 : share(key));
-		} else if (wing >= 0) {
-			const n = WINGS[wing][1];
-			[P.name, , wall, floor] = WINGS[wing]; sky = 'noon+' + WINGS[wing][4]; sides = 4; rx = 3.4; rz = Math.ceil(n / 2) * 1.7 + 2; H = 4.4; P.sub = 'Your Bible palace';
+			P.room = true; P.raw = !!cat; P.name = cat ? cat.name : bookName(key); P.sub = cat ? 'Your own wing' : subOf(key);
+			if (!cat) { P.dark = !share(key) && !times(key); P.light = P.dark ? 1 : .72 + .38 * (times(key) ? 1 : share(key)) }
+		} else if (key !== 'hall') {
+			const W = WINGS[wing] || ['Your own wing', Math.max(3, myCats().length), 'plaster#dccba8', 'plank#a07848', 'beams'], n = W[1];
+			[P.name, , wall, floor] = W; sky = 'noon+' + W[4]; sides = 4; rx = 3.4; rz = Math.ceil(n / 2) * 1.7 + 2; H = 4.4; P.sub = 'Your Bible palace';
 		} else { [sides, rx, rz, H, wall, floor, sky] = [8, 11, 11, 7, 'marble', 'marble#d8d0c4', 'gold+dome']; P.name = 'The great hall'; P.sub = 'Your Bible palace'; decor = ['columns'] }
 		const dec = K().rooms[key] || {}, [sky0_, roof] = sky.split('+'), skyName = dec.s || sky0_;
 		P.was = {w: wall, f: floor, s: sky0_, edge: decor[0]}; // (as it comes)
@@ -818,7 +848,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (dec.edge) decor = dec.edge === 'none' ? [] : [dec.edge];
 		const [wc, wm] = mat(WALLS, wall), [fc, fm] = mat(FLOORS, floor), kind = wall.split('#')[0];
 		P.sky = SKIES[skyName]; P.roof = roof; if (roof) H = Math.max(H, DH + 1.15); // (under a roof: above the signs over the doors)
-		const accent = room ? hex(hueOf(key), .55, .5) : AU;
+		const accent = room ? hex(cat ? hue(cat.id) : hueOf(key), .55, .5) : AU;
 		// Walls, from the south one round: their middle, the way in (nx, nz), along (ax, az)
 		for (let i = 0; i < sides; i++) {
 			const t = i * 2 * Math.PI / sides, ox = Math.sin(t), oz = Math.cos(t), r = Math.abs(ox) > .7 && sides === 4 ? rx : sides === 4 ? rz : rx;
@@ -827,8 +857,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		}
 		const wallTo = (x, z) => P.walls.reduce((a, w) => -w.nx * x - w.nz * z > -a.nx * x - a.nz * z + 1e-6 ? w : a);
 		const on = (w, t, y, z = 0) => [w.cx + w.ax * t + w.nx * z, y, w.cz + w.az * t + w.nz * z];
-		const sign = (w, t, y, wd, ht, text, sub, c) => P.signs.push({q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([a, b]) => on(w, t + a * wd / 2, y + b * ht / 2, .09)), text, sub, c});
-		function door(w, t, to, label, sub, h, full, lit) {
+		const sign = (w, t, y, wd, ht, text, sub, c, raw) => P.signs.push({q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([a, b]) => on(w, t + a * wd / 2, y + b * ht / 2, .09)), text, sub, c, raw});
+		function door(w, t, to, label, sub, h, full, lit, raw) {
 			const [x, , z] = on(w, t, 0);
 			at(x, 0, z, w.ry, 1, () => {
 				const c = full ? AU : dim(wc, .72), m = full ? GOLD : wm === CLOTH || wm === SOFT ? PLANK : wm;
@@ -836,23 +866,30 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				box(0, DH, .04, DW * 2 + .8, .26, .44, c, m); box(0, 0, .1, DW * 2, .05, .5, dim(fc, .7), fm);
 				quad([-DW, 0, .07], [DW, 0, .07], [DW, DH, .07], [-DW, DH, .07], ink(hex(h, .6, lit ? .62 : .3), DOOR));
 			});
-			w.doors.push(t); sign(w, t, DH + .56, 1.9, .42, label, sub, full);
+			w.doors.push(t); sign(w, t, DH + .56, 1.9, .42, label, sub, full, raw);
 			const d = {w, t, to, label, x: x + w.nx * .1, z: z + w.nz * .1}; P.doors.push(d);
-			P.hots.push({x, y: 1.3, z, r: .8, far: 7, name: label, sub: sub || 'Walk through', act: () => go(to), verb: 'Go in'});
+			P.hots.push({x, y: 1.3, z, r: .8, far: 7, name: label, sub: sub || 'Walk through', act: () => go(to), verb: 'Go in', raw});
 		}
 		const S_ = wallTo(0, 1), N_ = wallTo(0, -1), E_ = wallTo(1, 0), W_ = wallTo(-1, 0);
 		const book = (w, t, b) => door(w, t, b, bookName(b), `${Math.floor(share(b) * 100)}% read`, hueOf(b), share(b) >= 1, share(b) > 0);
-		if (room) {
+		const mineDoor = (w, t, c) => { const n = versesFor('my:' + c.id).length; door(w, t, 'my:' + c.id, c.name, `${n} on its walls`, hue(c.id), false, n > 0, true) };
+		if (cat) {
+			const cs = myCats(), i = cs.findIndex(c => c.id === cat.id);
+			door(S_, 0, 'mine', 'Your own wing', 'Back to the wing', 40, false, true);
+			if (i) mineDoor(W_, 0, cs[i - 1]);
+			if (cs[i + 1]) mineDoor(E_, 0, cs[i + 1]);
+			sign(N_, 0, Math.max(2.75, Math.min(H - .55, 3.1)), 2.9, .64, cat.name, '', true, true);
+		} else if (room) {
 			const i = CANON.indexOf(key), w = wingOf(key);
 			door(S_, 0, 'w' + w, WINGS[w][0], 'Back to the wing', 40, false, true);
 			if (i) book(W_, 0, CANON[i - 1]);
 			if (i < 65) book(E_, 0, CANON[i + 1]);
 			sign(N_, 0, Math.max(2.75, Math.min(H - .55, 3.1)), 2.9, .64, bookName(key), P.sub, true);
-		} else if (wing >= 0) {
+		} else if (key !== 'hall') {
 			door(S_, 0, 'hall', 'The great hall', '', 45, true, true);
-			booksOf(wing).forEach((b, j) => { const z = rz - 2.4 - (j >> 1) * 3.4; j % 2 ? book(E_, z * E_.az, b) : book(W_, z * W_.az, b) });
+			(wing < 0 ? myCats() : booksOf(wing)).forEach((b, j) => { const z = rz - 2.4 - (j >> 1) * 3.4, w = j % 2 ? E_ : W_; (wing < 0 ? mineDoor : book)(w, z * w.az, b) });
 			sign(N_, 0, 3.4, 3.4, .75, P.name, '', true);
-		} else WINGS.forEach(([name], i) => { const bs = booksOf(i), s = bs.reduce((n, b) => n + share(b), 0) / bs.length; door(P.walls[(4 + 8 - i) % 8], 0, 'w' + i, name, `${Math.floor(s * 100)}% read`, 30 + i * 45, s >= 1, true) });
+		} else WINGS.forEach(([name], i) => { const own = !i && (!guest || myCats().length); if (own) door(N_, 2.1, 'mine', guest ? `${guest.name}’s own wing` : 'Your own wing', myCats().length ? `${myCats().length} room${myCats().length === 1 ? '' : 's'}` : 'Rooms you name', 200, false, true); const bs = booksOf(i), s = bs.reduce((n, b) => n + share(b), 0) / bs.length; door(P.walls[(4 + 8 - i) % 8], own ? -2.1 : 0, 'w' + i, name, `${Math.floor(s * 100)}% read`, 30 + i * 45, s >= 1, true) });
 
 		// The floor, and the ground past it
 		const corners = P.walls.map(w => on(w, w.half, 0)); // (the one before each wall)
@@ -888,7 +925,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const shade = (x, z, r) => cyl(x, .008, z, 0, r, 0, dim(fc, .55), fm, 14);
 		const edge = decor;
 		const say = (x, y, z, r, name, sub, act, verb, extra) => P.hots.push({x, y, z, r, far: 4.5, name, sub, act, verb, ...extra});
-		if (room) {
+		if (cat) {
+			if (fm !== WATER) shade(0, .4, .6);
+			at(0, 0, .4, 0, 1, lectern); P.solids.push([0, .4, .35]);
+			say(0, 1.15, .4, .5, cat.name, guest ? `${versesFor(key).length} on its walls` : 'All that’s in it, its name, who sees it', () => openCat(cat), 'Open', {raw: true});
+		} else if (key === 'mine' && !guest) {
+			at(0, 0, -rz + 1.3, 0, 1, lectern); P.solids.push([0, -rz + 1.3, .4]);
+			say(0, 1.15, -rz + 1.3, .6, 'A new room', 'For the verses you save under a name of your own', makeRoom, 'Name it', {far: 6});
+		} else if (room) {
 			const [c, v] = isDone(key, R()) || demo ? [chaptersOf(key)[0] || 1, 1] : posOf(key); // (finished: from its start, what you've read kept)
 			if (fm !== WATER) shade(0, .4, .6);
 			at(0, 0, .4, 0, 1, lectern); if (P.dark) { cyl(.5, 0, .4, .14, .03, .08, IRON, GOLD); cyl(.5, .08, .4, .025, .025, 1.1, IRON, GOLD); at(.5, 1.05, .4, 0, .6, () => THINGS.candle()) } P.solids.push([0, .4, .35]);
@@ -904,7 +948,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		// (each where you put it; else its usual spot, clockwise from the way in, a quarter at a time: the ways to the doors
 		// are left clear, and what's behind the Bible; moved round a little if something's been put there. Not earned:
 		// nothing there, and nothing said of it. In your hands, or still to be put down: not here)
-		const put = K().put, away = new Set([carry?.key, ...K().queue, ...K().bag]), mineHere = own(key), n = mineHere.filter(x => !x.crown && !x.spot && !x.mid).length, here_ = [];
+		const put = K().put, placed = k => put[k] && exists(put[k].at), away = new Set([carry?.key, ...K().queue, ...K().bag]), mineHere = own(key), n = mineHere.filter(x => !x.crown && !x.spot && !x.mid).length, here_ = [];
 		// The hall's guestbook, to the right as you come in
 		if (hasNotes() && key === 'hall') {
 			const px = 1.9, pz = 3.1;
@@ -919,7 +963,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		};
 		for (const [k, at] of Object.entries(put)) if (at.at === key && !away.has(k)) { const o = byKey(k); if (o?.won) add(o, at.x, at.z, at.r) }
 		mineHere.forEach((o, i) => {
-			if (!o.won || put[o.key] || away.has(o.key)) return;
+			if (!o.won || placed(o.key) || away.has(o.key)) return;
 			const f = (i + .5) / n * 4, q = f | 0;
 			let a = Math.PI / 2 + (q * 90 + [20, 16, 36, 20][q] + (f % 1) * [50, 38, 38, 50][q]) * Math.PI / 180, kx = rx * .62, kz = rz * .62;
 			if (key === 'hall') { a = (i % 8 + .5) * Math.PI / 4; kx = kz = [7.2, 9.3, 5.1][i >> 3] }
@@ -940,7 +984,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				const n = P.tapes.length;
 				P.tape = {x: tx, z}; say(tx, 1, z, .5, 'The cassette player', `${n} recording${n === 1 ? '' : 's'} ${guest ? `by ${guest.name}` : 'of yours'}`, () => tape.toggle(key), 'Play');
 			}
-		} else if (wing >= 0) {
+		} else if (key !== 'hall') {
 			for (let z = rz - .7; z > -rz + 1.5; z -= 3.4) for (const s of [-1, 1]) at(s * (rx - .22), 1.75, z, -s * Math.PI / 2, .7, () => { cyl(0, 0, 0, .04, .16, .2, IRON, GOLD); at(0, .18, 0, 0, .7, () => fire()) });
 			box(0, .006, 0, 1.7, .012, rz * 2 - 1, dim(hex(30 + wing * 45, .5, .4), 1), CLOTH);
 		} else {
@@ -958,7 +1002,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				for (let i = 0; i < n; i++) { const t = (i - (n - 1) / 2) * 1.42; if (w.doors.every(d => Math.abs(d - t) > DW + 1)) slots.push([w, t]) }
 			}
 			// The message board: in the place of the frame nearest to where you look, ahead and to the right, as you come in
-			if (hasNotes() && slots.length) {
+			if (hasNotes() && slots.length && !cat) {
 				const dz = P.doors[0].z - 1.5, off = ([w, t]) => { const [px, , pz] = on(w, t, 0); return Math.abs(Math.atan2(px, dz - pz) - .6) };
 				const [w, t] = slots.splice(slots.indexOf(slots.reduce((a, b) => off(b) < off(a) ? b : a)), 1)[0], [px, y, pz] = on(w, t, 1.72);
 				at(px, y, pz, w.ry, 1, () => { box(0, -.52, .02, 1.3, 1.04, .04, 0xb98a58, SOFT); for (const s of [-1, 1]) { box(s * .66, -.58, .03, .07, 1.16, .07, DARK, PLANK); box(0, s * .55 - .035, .03, 1.39, .07, .07, DARK, PLANK) } });
@@ -969,14 +1013,15 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				say(px, y, pz, .66, 'The message board', count_(key, guest ? 'Leave a message' : 'Nothing yet'), () => openNotes(key), 'Look', {far: 6});
 			}
 			P.hung = hang(key, Math.min(24, slots.length));
+			const next = guest ? -1 : P.hung.indexOf(undefined); // (one more frame, empty: for you to fill)
 			P.hung.forEach((x, i) => {
-				if (x === undefined || guest && !x) return;
+				if (x === undefined && i !== next || guest && !x) return;
 				const [w, t] = slots[i], a = (rnd() - .5) * .05, y = 1.68, [px, , pz] = on(w, t, y), c = Math.cos(a), s = Math.sin(a);
 				at(px, y, pz, w.ry, 1, () => box(0, -.5, .02, 1.3, 1, .05, 0x6a4426, PLANK), 0, a);
 				const change = guest ? {} : {alt: ['Change it', () => chooseVerse(x, i)]};
-				if (!x) { at(px, y, pz, w.ry, 1, () => box(0, -.45, .05, 1.2, .9, .01, 0x3a2a1c, CLOTH), 0, a); return say(px, y, pz, .62, 'An empty frame', 'For a verse of yours', () => chooseVerse(null, i), 'Choose a verse') }
+				if (!x) { at(px, y, pz, w.ry, 1, () => box(0, -.45, .05, 1.2, .9, .01, 0x3a2a1c, CLOTH), 0, a); return say(px, y, pz, .62, 'An empty frame', 'For a verse, or words of your own', () => chooseVerse(null, i), 'Fill it', {alt: ['Write on it', () => writeWords(null, i)]}) }
 				P.papers.push({...x, q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([p, q]) => on(w, t + p * .6 * c - q * .45 * s, y + p * .6 * s + q * .45 * c, .052))});
-				say(px, y, pz, .62, `${bookName(x.b)} ${refText(x.b, x.c, x.v1, x.v2)}`, guest ? `${guest.name} ${x.at ? 'saved' : 'highlighted'} it` : x.at ? 'You saved it' : demo ? 'As if you’d saved it' : 'You highlighted it', () => openVerse(x, i), 'Read', change);
+				say(px, y, pz, .62, titleOf(x), x.id ? guest ? `${guest.name} wrote it` : 'You wrote it' : guest ? `${guest.name} ${x.at ? 'saved' : 'highlighted'} it` : x.at ? 'You saved it' : demo ? 'As if you’d saved it' : 'You highlighted it', () => openVerse(x, i), x.id && !guest ? 'Edit' : 'Read', {...change, raw: !!x.id});
 			});
 		}
 		P.papers.push(...pinned);
@@ -987,13 +1032,32 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 
 	// ---- What's written: the signs and the verses, on one canvas ----
 	const PAPERS = {y: '#fbeea0', g: '#cdeebc', b: '#c4e2f6', p: '#f8cfe0', o: '#fbd9ac'};
-	function lines(g, text, w) {
-		const seg = Intl.Segmenter ? [...new Intl.Segmenter(langOf(S.trs[0]), {granularity: 'word'}).segment(text)].map(s => s.segment) : text.split(/(?<=\s)/), out = [''];
-		for (const s of seg) { if (out.at(-1) && g.measureText(out.at(-1) + s.trimEnd()).width > w) out.push(s.trimStart()); else out[out.length - 1] += s }
+	const INKS = {y: '#ffe066', g: '#a3e8b0', b: '#a6d4ff', p: '#ffb8e0', o: '#ffc689'};
+	// Words, [{s, hl: a colour}], in lines no wider than w; a verse's as they're highlighted (and the spaces between two words of one colour)
+	const wordsIn = (text, lang = langOf(S.trs[0]), marks) => { const xs = wordsOf(text, lang), hl = x => marks?.get(x?.w); return xs.map((x, i) => ({s: x.s.replace(/[{}]/g, ''), hl: x.w != null ? hl(x) : /^\s+$/.test(x.s) && hl(xs[i - 1]) === hl(xs[i + 1]) ? hl(xs[i - 1]) : undefined})) };
+	function lines(g, ws, w) {
+		const out = [[]]; let s = '';
+		for (const x of ws) {
+			if (/\n/.test(x.s)) { out.push([]); s = ''; continue }
+			if (s && x.s.trim() && !/^[\p{Pe}\p{Pf}\p{Po}]+$/u.test(x.s) && g.measureText(s + x.s).width > w) { out.push([]); s = '' }
+			if (!s && !x.s.trim()) continue;
+			out.at(-1).push(x); s += x.s;
+		}
+		for (const l of out) while (l.length && !l.at(-1).s.trim()) l.pop();
 		return out;
 	}
+	// A line, its middle at x: its highlights, then the words
+	function line(g, ws, x, y, z) {
+		const text = ws.map(w => w.s).join(''), W = g.measureText(text).width, rtl = g.direction === 'rtl', ink = g.fillStyle;
+		for (let i = 0, a = ''; i < ws.length;) {
+			const c = ws[i].hl; let b = a; while (i < ws.length && ws[i].hl === c) b += ws[i++].s;
+			if (c) { const p = g.measureText(a).width, q = g.measureText(b).width; g.fillStyle = INKS[c]; g.fillRect(rtl ? x + W / 2 - q - 2 : x - W / 2 + p - 2, y - z * .66, q - p + 4, z * 1.32) }
+			a = b;
+		}
+		g.fillStyle = ink; g.fillText(text, x, y);
+	}
 	async function write(P) {
-		for (const s of P.signs) { s.text = i18n.tr(s.text); s.sub = i18n.tr(s.sub) }
+		for (const s of P.signs) { if (!s.raw) s.text = i18n.tr(s.text); s.sub = i18n.tr(s.sub) }
 		const cv = document.createElement('canvas'), g = cv.getContext('2d'), font = getComputedStyle(document.documentElement).getPropertyValue('--font');
 		const ph = Math.ceil(P.papers.length / 4) * 384, q = [];
 		cv.width = 2048; cv.height = ph + Math.ceil(P.signs.length / 4) * 112;
@@ -1014,16 +1078,18 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		};
 		show(); // (the signs at once; the verses when they've been read out of the Bible)
 		if (P.papers.length) await Promise.all(P.papers.map(async (p, i) => {
-			const x = i % 4 * 512, y = (i >> 2) * 384, t = primary(p.b);
-			let text = p.note?.text || (p.note ? '…' : '');
-			if (!p.note) try { const vs = await t.chapter(p.b, p.c); text = spoken(versesOf(p.b, p.c).filter(v => v >= p.v1 && v <= p.v2).map(v => verseIn(t, vs, p.b, p.c, v)?.text || '').join(' ')) } catch (e) { console.warn(e) }
-			g.fillStyle = PAPERS[p.hl] || '#f6ecd2'; g.fillRect(x, y, 512, 384);
-			g.fillStyle = '#2a1d10'; g.direction = /[\u0590-\u06ff]/.test(text) ? 'rtl' : 'ltr';
-			let z = 46, ls;
-			do { g.font = `500 ${z}px ${font}`; ls = lines(g, text, 452) } while (ls.length * z * 1.4 > 290 && (z -= 2) > 17);
-			const max = Math.floor(290 / z / 1.4); if (ls.length > max) { ls.length = max; ls[max - 1] += '…' }
-			ls.forEach((l, j) => g.fillText(l.trim(), x + 256, y + 168 + (j - (ls.length - 1) / 2) * z * 1.4));
-			g.direction = 'ltr'; g.fillStyle = '#8a4a20'; g.font = `700 27px ${font}`; g.fillText(p.note ? p.note.name : `${bookName(p.b)} ${refText(p.b, p.c, p.v1, p.v2)}`, x + 256, y + 350);
+			const x = i % 4 * 512, y = (i >> 2) * 384;
+			let ws = p.id || p.note ? wordsIn(p.id ? p.text : p.note.text || '…') : [], tint = p.hl;
+			if (!p.id && !p.note) try { const d = await reading(p); if (d.marked) tint = null; ws = d.vs.flatMap((v, j) => [...(j ? [{s: ' '}] : []), ...wordsIn(v.text, v.lang, v.marks)]) } catch (e) { console.warn(e) }
+			// (the colours on the words; the whole of it in the colour where they can't be: a friend's, in a translation you don't have)
+			g.fillStyle = PAPERS[tint] || '#f6ecd2'; g.fillRect(x, y, 512, 384);
+			g.fillStyle = '#2a1d10'; g.direction = /[\u0590-\u06ff]/.test(ws.map(w => w.s).join('')) ? 'rtl' : 'ltr';
+			const most = p.id ? 344 : 290;
+			let z = p.id ? 60 : 46, ls;
+			do { g.font = `500 ${z}px ${font}`; ls = lines(g, ws, 452) } while ((ls.length * z * 1.4 > most || ls.some(l => g.measureText(l.map(w => w.s).join('')).width > 490)) && (z -= 2) > 17);
+			const max = Math.floor(most / z / 1.4); if (ls.length > max) { ls.length = max; ls[max - 1].push({s: '…'}) }
+			ls.forEach((l, j) => line(g, l, x + 256, y + (p.id ? 192 : 168) + (j - (ls.length - 1) / 2) * z * 1.4, z));
+			g.direction = 'ltr'; g.fillStyle = '#8a4a20'; g.font = `700 27px ${font}`; if (!p.id) g.fillText(p.note ? p.note.name : titleOf(p), x + 256, y + 350);
 			place(p, x, y, 512, 384);
 		}));
 		if (P.papers.length) show();
@@ -1047,7 +1113,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 #palace .tape{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 58px);transform:translateX(-50%);background:#000a;border-radius:999px;padding:6px 14px;font-size:13px;white-space:nowrap}#palace .tape[hidden]{display:none}
 #palace .stk{position:absolute;margin:-56px;width:112px;height:112px;border-radius:50%;border:2px solid #fff5;background:#0003;pointer-events:none;display:none}#palace .stk i{position:absolute;left:32px;top:32px;width:44px;height:44px;border-radius:50%;background:#fff8}
 #palace .tip{position:absolute;left:16px;bottom:16px;animation:fade 1s 14s reverse forwards;font-size:12.5px;opacity:.75;text-shadow:0 1px 3px #000;pointer-events:none}@media (pointer:coarse){#palace .tip{display:none}}
-.pal-row{display:grid;grid-template-columns:30px 1fr auto;gap:0 10px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);padding:7px 0;text-align:left;font-size:14px}.pal-row .avatar{width:30px;height:30px;padding:2px;background:conic-gradient(var(--g1) calc(var(--p)*1%),var(--line) 0)}.pal-row .avatar b{font-size:8.5px;border-width:1.5px}.pal-row small{color:var(--muted)}.pal-how{display:grid;grid-template-columns:auto 1fr;gap:10px 16px;align-items:center;margin:14px 0}.pal-how>:nth-child(odd){text-align:center;font-size:18px;white-space:nowrap}.pal-how kbd{font:600 12px/1 system-ui;border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;padding:5px 8px;margin:0 1px;display:inline-block}`;
+.pal-row{display:grid;grid-template-columns:30px 1fr auto;gap:0 10px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);padding:7px 0;text-align:left;font-size:14px}.pal-row .avatar{width:30px;height:30px;padding:2px;background:conic-gradient(var(--g1) calc(var(--p)*1%),var(--line) 0)}.pal-row .avatar b{font-size:8.5px;border-width:1.5px}.read-me [data-hl]{background:color-mix(in srgb,var(--hl) 50%,transparent)}.pal-row small{color:var(--muted)}.pal-how{display:grid;grid-template-columns:auto 1fr;gap:10px 16px;align-items:center;margin:14px 0}.pal-how>:nth-child(odd){text-align:center;font-size:18px;white-space:nowrap}.pal-how kbd{font:600 12px/1 system-ui;border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;padding:5px 8px;margin:0 1px;display:inline-block}`;
 	const q$ = s => el?.querySelector(s);
 
 	function program(vs, fs) {
@@ -1070,9 +1136,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	// Into a place, by the door from where you were (stay: it's only been made again)
 	function enter(key, from, stay) {
+		if (!exists(key)) key = 'hall';
 		const t0 = performance.now(), P = place_ = build(key);
 		gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.STATIC_DRAW);
-		P.ms = performance.now() - t0; tn = 0; if (ROOMS[key] && !guest) room_ = key;
+		P.ms = performance.now() - t0; tn = 0; if (P.room && !guest) room_ = key;
 		const s = P.sky, lin = c => [16, 8, 0].map(k => ((c >> k & 255) / 255) ** 2), e = s[4] * Math.PI / 2 * .9, a = 2.3;
 		const {u, p} = pr, k = P.roof ? .45 : 1; gl.useProgram(p);
 		gl.uniform3f(u.sun, Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)); gl.uniform3fv(u.sunC, lin(s[2]).map(v => v * k * 1.15));
@@ -1082,7 +1149,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (d) { x = d.x + d.w.nx * 1.5; z = d.z + d.w.nz * 1.5; yaw = Math.atan2(d.w.nx, -d.w.nz) } else { x = 0; z = 5; yaw = 0 }
 			pitch = vx = vz = 0;
 		}
-		q$('.ttl').innerHTML = `<b>${esc(P.name)}</b>${esc(guest ? `${guest.name}’s palace` : P.sub)}`; q$('[data-b=deco]').hidden = !!guest;
+		q$('.ttl').innerHTML = `<b${P.raw ? ' translate="no"' : ''}>${esc(P.name)}</b>${esc(guest ? `${guest.name}’s palace` : P.sub)}`; q$('[data-b=deco]').hidden = !!guest;
 		target = null; hud(); write(P).catch(e => console.warn(e)); if (P.tapes) warm(key); wake();
 	}
 	function go(key) {
@@ -1092,30 +1159,72 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	const read = (b, c, v) => { close(); useReading().then(() => pick(b, c, v)) };
 	const useReading = async () => { if (S.view !== 'read') await setView('read') };
+	const redraw = () => enter(place_.key, null, true);
 	function openVerse(p, i) {
 		document.exitPointerLock?.();
-		const t = primary(p.b);
-		t.chapter(p.b, p.c).then(vs => {
-			const s = sheet(`${esc(bookName(p.b))} ${refText(p.b, p.c, p.v1, p.v2)}`, `<p class="read-me">${versesOf(p.b, p.c).filter(v => v >= p.v1 && v <= p.v2).map(v => esc(spoken(verseIn(t, vs, p.b, p.c, v)?.text || ''))).join(' ')}</p><div class="row"><button class="btn">Go there</button>${guest ? '' : '<button class="btn" id="chg">Change it</button>'}</div>`);
+		if (p.id) return guest ? sheet('On the wall', `<p class="read-me" style="white-space:pre-wrap">${esc(p.text)}</p>`) : writeWords(p, i);
+		reading(p).then(({vs}) => {
+			const s = sheet(esc(titleOf(p)), `<p class="read-me">${vs.map(v => verseHtml(v.text, v.lang, v.marks)).join(' ')}</p><div class="row"><button class="btn">Go there</button>${guest ? '' : `${i == null ? '' : '<button class="btn" id="chg">Change it</button>'}<button class="btn" id="cat">Categories</button>`}</div>`);
 			if (s.querySelector('#chg')) s.querySelector('#chg').onclick = () => { s.close(); chooseVerse(p, i) };
+			if (s.querySelector('#cat')) s.querySelector('#cat').onclick = () => { s.close(); openCats(p, () => { if (el) { keep(); redraw() } }) };
 			s.querySelector('.btn').onclick = () => { s.close(); read(p.b, p.c, p.v1) };
 		});
 	}
-	// Another verse for a frame (old's there now): any you've saved or highlighted, this book's first; or none
+	// Words of your own on the wall: new ones (into frame i, where old is), or p's changed
+	function writeWords(p, i, old) {
+		document.exitPointerLock?.();
+		const key = place_.key, s = sheet('Words of your own', `<p class="legend">A prayer, a thought, a promise to remember.${mineShown() && !L.shut && !catOf(key)?.hid ? ' Friends who visit can read it.' : ''}</p>${p ? `<div class="row">${i == null ? '' : '<button class="btn" id="chg">Another in its place</button><button class="btn" id="down">Take it down</button>'}<button class="btn" id="del">Delete it</button></div>` : ''}`,
+			{foot: `<div class="compose"><textarea rows="4" maxlength="400" placeholder="Write it here">${esc(p?.text || '')}</textarea><button class="post">${p ? 'Save' : 'Put it up'}</button></div>`});
+		const ta = s.querySelector('textarea'), on = (q, f) => { const b = s.querySelector(q); if (b) b.onclick = f }, set = (id, o) => { (S.walls ||= {})[id] = {...S.walls[id], ...o, ts: Date.now()}; persist() }, done = () => { s.close(); keep(); redraw() };
+		ta.focus();
+		on('.post', () => {
+			const text = ta.value.trim(); if (!text) return ta.focus();
+			if (p) set(p.id, {text});
+			else { const id = newId(); set(id, {room: key, text, at: Date.now()}); if (i != null) swap(key, i, old, {b: key, id, text}) }
+			done();
+		});
+		on('#chg', () => { s.close(); chooseVerse(p, i) });
+		on('#down', () => { swap(key, i, p, null); done() });
+		on('#del', () => { if (confirm('Delete it?')) { set(p.id, {text: ''}); done() } });
+	}
+	// Another for a frame (old's there now): a verse you've saved or highlighted, or what you've written, this room's first; new words; or none
 	function chooseVerse(old, i) {
 		document.exitPointerLock?.();
-		const key = place_.key, ref = x => `${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}`, up = new Set(place_.hung.filter(Boolean).map(x => wkey(key, x)));
-		const mine = versesFor(key).filter(x => !old || wkey(key, x) !== wkey(key, old)), xs = [...mine, ...demo ? [] : CANON.filter(b => b !== key && has(b)).flatMap(versesFor)].slice(0, 300);
-		const s = sheet(old ? `In place of ${ref(old)}` : 'A verse for this frame', (old ? '<button class="btn" id="down">Take it down</button>' : '')
-			+ (xs.length ? xs.map((x, j) => `${j === mine.length ? '<div class="sec">From other books</div>' : ''}<button class="saved-item" data-j="${j}"><b>${ref(x)}${up.has(wkey(key, x)) ? ' · ' + i18n.tr('on the wall') : ''}</b><small></small></button>`).join('') : '')
+		const key = place_.key, all = x => `${x.b} ${vkey(x)}`, up = new Set(place_.hung.filter(Boolean).map(all));
+		const mine = versesFor(key).filter(x => !old || all(x) !== all(old)), here = new Set([...mine, ...old ? [old] : []].map(all)), xs = [...mine, ...(demo ? [] : [...CANON.filter(has), ...cats().map(c => 'my:' + c.id)].filter(b => b !== key).flatMap(versesFor)).filter(x => !here.has(all(x)) && here.add(all(x)))].slice(0, 300);
+		const s = sheet(old ? 'In its place' : 'For this frame', `<div class="row"><button class="btn" id="own">Write your own</button>${old ? '<button class="btn" id="down">Take it down</button>' : ''}</div>`
+			+ xs.map((x, j) => `${j === mine.length ? '<div class="sec">From other rooms</div>' : ''}<button class="saved-item" data-j="${j}"><b>${esc(titleOf(x))}${up.has(all(x)) ? ' · ' + i18n.tr('on the wall') : ''}</b><small translate="no"></small></button>`).join('')
 			+ `<p class="legend">Save or highlight a verse while you’re reading, and it’s here to choose.</p>`);
-		const put = x => { s.close(); swap(key, i, old, x); enter(place_.key, null, true) };
+		const put = x => { s.close(); swap(key, i, old, x); redraw() };
+		s.querySelector('#own').onclick = () => { s.close(); writeWords(null, i, old) };
 		if (old) s.querySelector('#down').onclick = () => put(null);
+		listed(s, xs, put);
+	}
+	// (a list's rows: each verse's words, and what a tap does)
+	function listed(s, xs, tap) {
 		s.querySelectorAll('.saved-item').forEach(async bt => {
-			const x = xs[+bt.dataset.j], t = primary(x.b);
-			bt.onclick = () => put(x);
-			try { bt.lastElementChild.textContent = spoken(verseIn(t, await t.chapter(x.b, x.c), x.b, x.c, x.v1)?.text || '') } catch (e) { console.warn(e) }
+			const x = xs[+bt.dataset.j];
+			bt.onclick = () => tap(x);
+			if (!x.id) try { bt.lastElementChild.textContent = spoken((await reading({...x, v2: x.v1})).vs[0]?.text) } catch (e) { console.warn(e) }
 		});
+	}
+	// A room of your own: named
+	function makeRoom() {
+		document.exitPointerLock?.();
+		const id = newCat(prompt('A name for the room: Healing, Promises…')); if (!id) return;
+		keep(); go('my:' + id);
+	}
+	// All that's in one of your rooms (its walls hold so many), its name, whether friends see it
+	function openCat(c) {
+		document.exitPointerLock?.();
+		const key = 'my:' + c.id, xs = versesFor(key), on = (q, f) => { const b = s.querySelector(q); if (b) b.onclick = f };
+		const s = sheet(raw(c.name), (guest ? '' : `<div class="row"><button class="btn" id="own">Write your own</button><button class="btn" id="name">Rename</button>${mineShown() ? `<button class="btn" id="hid">${c.hid ? 'Let friends see it' : 'Hide it from friends'}</button>` : ''}<button class="btn" id="del">Delete the room</button></div>`)
+			+ xs.map((x, j) => `<button class="saved-item" data-j="${j}"><b>${esc(titleOf(x))}</b><small translate="no"></small></button>`).join('') + (guest ? '' : '<p class="legend">To put a verse here: hold Like while you’re reading it.</p>'));
+		listed(s, xs, x => { s.close(); openVerse(x) });
+		on('#own', () => { s.close(); writeWords() });
+		on('#name', () => { const n = prompt('A name for the room: Healing, Promises…', c.name)?.replace(/\s+/g, ' ').trim().slice(0, 40); if (n) { setCat(c.id, {name: n}); s.close(); keep(); redraw() } });
+		on('#hid', () => { setCat(c.id, {hid: !c.hid}); s.close(); keep(); redraw(); toast(c.hid ? 'Friends who visit see this room' : 'Only you see this room') });
+		on('#del', () => { if (confirm('Delete this room? Its verses stay saved; what you wrote for it goes.')) { for (const x of xs) if (x.id) S.walls[x.id] = {...S.walls[x.id], text: '', ts: Date.now()}; setCat(c.id, {off: true}); s.close(); keep(); go('mine') } });
 	}
 	// ---- Putting things where you like: in your hands it stands where you look, into other rooms too ----
 	function lift(key, moved) {
@@ -1162,7 +1271,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const s = sheet(`Decorate · ${esc(place_.name)}`, '<div class="deco"></div>', {peek: true}), body = s.querySelector('.deco');
 		s.style.background = 'none';
 		const draw = () => {
-			body.innerHTML = Object.entries(NAMES).filter(([k]) => ROOMS[key] || k !== 'edge' || key === 'hall').map(([k, [title, xs]]) => {
+			body.innerHTML = Object.entries(NAMES).filter(([k]) => place_.room || k !== 'edge' || key === 'hall').map(([k, [title, xs]]) => {
 				const [n, c] = now(k).split('#'), [wn, wc] = (was[k] || 'none').split('#'), have = stock(k), base = k === 'w' ? WALLS : FLOORS;
 				const vs = Object.entries(wn in xs ? xs : {[wn]: 'As it came', ...xs}).filter(([v]) => (have.has(v) || v === n || v === wn)); // (what it came with, too, though you've not got it)
 				const paint = k === 'w' || k === 'f', cs = paint ? [...new Set([wc || base[wn][0].toString(16).padStart(6, '0'), ...colours()])] : [];
@@ -1192,12 +1301,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const mail = room => fresh_(room) ? `${fresh_(room)} new` : '', local = /^(localhost|127\.)/.test(location.hostname);
 		const friends = [...(local ? [{code: 'pretend', name: 'Naomi (pretend)'}] : []), ...(S.auth && social.shared() ? friendsKept()?.friends || [] : [])].filter(f => f.code !== guest?.code);
 		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
+			+ (guest && !myCats().length ? '' : `<div class="sec">${guest ? `${esc(guest.name)}’s own wing` : 'Your own wing'}</div>${myCats().map(c => `<button class="pal-row" data-k="my:${c.id}"><span>🚪</span><span translate="no">${esc(c.name)}</span><small>${versesFor('my:' + c.id).length}</small></button>`).join('')}${guest ? '' : '<div class="row" style="margin-top:8px"><button class="btn" id="newRoom">A new room</button></div>'}`)
 			+ (friends.length ? `<div class="sec">Your friends’ palaces</div>${friends.map(f => `<button class="pal-row" data-f="${esc(f.code)}"><span>🏛</span><span>${esc(f.name)}</span></button>`).join('')}` : '')
 			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>' + (canTilt() ? `<div class="row"><button class="btn" id="tilt">${L.still ? 'Look around by turning the phone' : 'Stop looking around by turning the phone'}</button></div>` : ''));
 		if (s.querySelector('#tilt')) s.querySelector('#tilt').onclick = () => {
 			L.still = !L.still; save('swipe-palace', L); tilt(true); askTilt(); s.close(); const n = tiltEvents;
 			if (!L.still) setTimeout(() => { if (el && tiltEvents - n < 5) toast('This phone isn’t saying how it’s turned: allow motion sensors for this site in the browser’s settings') }, 3500);
 		};
+		if (s.querySelector('#newRoom')) s.querySelector('#newRoom').onclick = () => { s.close(); makeRoom() };
 		s.querySelector('#how').onclick = () => { s.close(); explain() };
 		s.querySelectorAll('[data-f]').forEach(r => r.onclick = () => callOn(r.dataset.f, r.lastElementChild.textContent).then(() => s.close(), e => toast(e.message)));
 		if (s.querySelector('#shut')) s.querySelector('#shut').onclick = () => { L.shut = !L.shut; keep(); s.close(); toast(L.shut ? 'Your palace is closed to visitors' : 'Your friends can visit your palace') };
@@ -1217,7 +1328,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		c.hidden = !t && !carry;
 		const bs = carry ? [['Put it here' + k('E'), () => drop()], ['Turn' + k('R'), turnIt], [(carry.moved ? 'Its usual spot' : 'You choose') + k('X'), () => drop(true)], ['Put away' + k('Q'), () => stow(carry.key)]]
 			: t ? [...(t.act ? [[(t.verb === 'Play' && tape.on ? 'Stop' : t.verb) + k('E'), t.act]] : []), ...(t.alt ? [[t.alt[0] + k('G'), t.alt[1]]] : []), ...(t.key && !guest ? [['Move it' + k('G'), () => pickUp(t.key)], ['Put away' + k('Q'), () => stow(t.key)]] : [])] : [];
-		if (carry || t) { c.innerHTML = `<b>${esc((carry || t).name)}</b><small>${carry ? 'Where would you like it? Take it to any room' : esc(t.sub || '')}</small>${bs.map(([l]) => `<button>${l}</button>`).join(' ')}`; c.querySelectorAll('button').forEach((b, i) => b.onclick = bs[i][1]) }
+		if (carry || t) { c.innerHTML = `<b${!carry && t.raw ? ' translate="no"' : ''}>${esc((carry || t).name)}</b><small>${carry ? 'Where would you like it? Take it to any room' : esc(t.sub || '')}</small>${bs.map(([l]) => `<button>${l}</button>`).join(' ')}`; c.querySelectorAll('button').forEach((b, i) => b.onclick = bs[i][1]) }
 		const n = K().queue.length + K().bag.length; q$('[data-b=new]').hidden = !n || !!carry || !!guest; q$('[data-b=new] i').textContent = n;
 		q$('.tape').hidden = !tape.on; if (tape.on) q$('.tape').textContent = '▶ ' + tape.on;
 	}
@@ -1287,7 +1398,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		shares.clear(); counts.clear(); mine = null;
 		if (!guest) for (const q of ['queue', 'bag']) K()[q] = K()[q].filter(byKey);
 		const fresh = !key && K().queue[0]; // (something new: to its room, in your hands)
-		key ||= fresh ? home(fresh) : room_ || 'hall';
+		key ||= fresh ? home(fresh) : exists(room_) ? room_ : 'hall';
 		if (!$('#palCss')) document.head.insertAdjacentHTML('beforeend', `<style id="palCss">${CSS_}</style>`);
 		el = document.createElement('div'); el.id = 'palace';
 		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
