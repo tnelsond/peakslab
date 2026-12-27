@@ -924,13 +924,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const wallTo = (x, z) => P.walls.reduce((a, w) => -w.nx * x - w.nz * z > -a.nx * x - a.nz * z + 1e-6 ? w : a);
 		const on = (w, t, y, z = 0) => [w.cx + w.ax * t + w.nx * z, y, w.cz + w.az * t + w.nz * z];
 		const sign = (w, t, y, wd, ht, text, sub, c, raw) => P.signs.push({q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([a, b]) => on(w, t + a * wd / 2, y + b * ht / 2, .09)), text, sub, c, raw});
+		// (lit: 0 to 1, how much there is behind it: next to nothing, dark and grey; the more, the brighter)
 		function door(w, t, to, label, sub, h, full, lit, raw) {
-			const [x, , z] = on(w, t, 0);
+			const [x, , z] = on(w, t, 0), g = guest && isShut(to) ? 0 : Math.sqrt(Math.min(1, lit));
 			at(x, 0, z, w.ry, 1, () => {
-				const c = full ? AU : dim(wc, .72), m = full ? GOLD : wm === CLOTH || wm === SOFT || wm === REED ? PLANK : wm;
+				const c = full ? AU : dim(wc, .35 + .4 * g), m = full ? GOLD : wm === CLOTH || wm === SOFT || wm === REED ? PLANK : wm;
 				for (const s of [-1, 1]) { box(s * (DW + .14), 0, .04, .28, DH, .36, c, m); box(s * (DW + .14), 0, .06, .38, .2, .44, c, m) }
 				box(0, DH, .04, DW * 2 + .8, .26, .44, c, m); box(0, 0, .1, DW * 2, .05, .5, dim(fc, .7), fm);
-				quad([-DW, 0, .07], [DW, 0, .07], [DW, DH, .07], [-DW, DH, .07], ink(hex(h, .6, lit ? .62 : .3), DOOR));
+				quad([-DW, 0, .07], [DW, 0, .07], [DW, DH, .07], [-DW, DH, .07], ink(hex(h, .08 + .57 * g, .13 + .51 * g), DOOR));
 			});
 			w.doors.push(t); sign(w, t, DH + .56, 1.9, .42, label, sub, full, raw);
 			if (guest && isShut(to)) return P.hots.push({x, y: 1.3, z, r: .8, far: 7, name: label, sub, raw}); // (theirs alone)
@@ -938,17 +939,17 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			P.hots.push({x, y: 1.3, z, r: .8, far: 7, name: label, sub: sub || 'Walk through', act: () => go(to), verb: 'Go in', raw});
 		}
 		const S_ = wallTo(0, 1), N_ = wallTo(0, -1), E_ = wallTo(1, 0), W_ = wallTo(-1, 0);
-		const book = (w, t, b) => door(w, t, b, bookName(b), guest && isShut(b) ? 'Private' : `${Math.floor(share(b) * 100)}% read`, hueOf(b), share(b) >= 1, share(b) > 0);
-		const mineDoor = (w, t, c) => { const n = onWalls('my:' + c.id); door(w, t, 'my:' + c.id, c.name, `${n} on its walls`, hue(c.id), false, n > 0, true) };
+		const book = (w, t, b) => door(w, t, b, bookName(b), guest && isShut(b) ? 'Private' : `${Math.floor(share(b) * 100)}% read`, hueOf(b), share(b) >= 1, share(b));
+		const mineDoor = (w, t, c) => { const n = onWalls('my:' + c.id); door(w, t, 'my:' + c.id, c.name, `${n} on its walls`, hue(c.id), false, n / 8, true) };
 		if (cat) {
 			const cs = myCats(), i = cs.findIndex(c => c.id === cat.id);
-			door(S_, 0, 'mine', 'Your own wing', 'Back to the wing', 40, false, true);
+			door(S_, 0, 'mine', 'Your own wing', 'Back to the wing', 40, false, .3);
 			if (i) mineDoor(W_, 0, cs[i - 1]);
 			if (cs[i + 1]) mineDoor(E_, 0, cs[i + 1]);
 			sign(N_, 0, Math.max(2.75, Math.min(H - .55, 3.1)), 2.9, .64, cat.name, '', true, true);
 		} else if (room) {
 			const i = CANON.indexOf(key), w = wingOf(key);
-			door(S_, 0, 'w' + w, WINGS[w][0], 'Back to the wing', 40, false, true);
+			door(S_, 0, 'w' + w, WINGS[w][0], 'Back to the wing', 40, false, .3);
 			if (i) book(W_, 0, CANON[i - 1]);
 			if (i < 65) book(E_, 0, CANON[i + 1]);
 			sign(N_, 0, Math.max(2.75, Math.min(H - .55, 3.1)), 2.9, .64, bookName(key), P.sub, true);
@@ -956,7 +957,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			door(S_, 0, 'hall', 'The great hall', '', 45, true, true);
 			(wing < 0 ? myCats() : booksOf(wing)).forEach((b, j) => { const z = rz - 2.4 - (j >> 1) * 3.4, w = j % 2 ? E_ : W_; (wing < 0 ? mineDoor : book)(w, z * w.az, b) });
 			sign(N_, 0, 3.4, 3.4, .75, P.name, '', true);
-		} else WINGS.forEach(([name], i) => { const own = !i && (!guest || myCats().length); if (own) door(N_, 2.1, 'mine', guest ? `${guest.name}’s own wing` : 'Your own wing', myCats().length ? `${myCats().length} room${myCats().length === 1 ? '' : 's'}` : 'Rooms you name', 200, false, true); const bs = booksOf(i), s = bs.reduce((n, b) => n + share(b), 0) / bs.length; door(P.walls[(4 + 8 - i) % 8], own ? -2.1 : 0, 'w' + i, name, `${Math.floor(s * 100)}% read`, 30 + i * 45, s >= 1, true) });
+		} else WINGS.forEach(([name], i) => { const own = !i && (!guest || myCats().length); if (own) door(N_, 2.1, 'mine', guest ? `${guest.name}’s own wing` : 'Your own wing', myCats().length ? `${myCats().length} room${myCats().length === 1 ? '' : 's'}` : 'Rooms you name', 200, false, myCats().reduce((n, c) => n + (guest && isShut('my:' + c.id) ? 0 : onWalls('my:' + c.id)), 0) / 12); const bs = booksOf(i), s = bs.reduce((n, b) => n + share(b), 0) / bs.length; door(P.walls[(4 + 8 - i) % 8], own ? -2.1 : 0, 'w' + i, name, `${Math.floor(s * 100)}% read`, 30 + i * 45, s >= 1, Math.sqrt(bs.reduce((n, b) => n + (guest && isShut(b) ? 0 : share(b) ** 2), 0) / bs.length)) }); // (one book well read among many: worth a visit)
 
 		// The floor, and the ground past it
 		const corners = P.walls.map(w => on(w, w.half, 0)); // (the one before each wall)
@@ -1184,7 +1185,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const CSS_ = `#palace{position:fixed;inset:0;z-index:9;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;color:#fff;font:15px/1.35 var(--font)}
 #palace canvas{width:100%;height:100%;display:block;outline:0}#palace .veil{position:absolute;inset:0;background:#000;transition:opacity .18s;pointer-events:none}
-#palace .ttl{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 12px);text-shadow:0 1px 5px #000;pointer-events:none}#palace .ttl b{font-size:20px;display:block}@media(max-width:560px){#palace .ttl{top:calc(env(safe-area-inset-top) + 54px)}#palace .tape{top:calc(env(safe-area-inset-top) + 104px)!important}}
+#palace .ttl{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 12px);text-shadow:0 1px 5px #000;pointer-events:none}#palace .ttl b{font-size:20px;display:block}@media(max-width:560px){#palace .btns{gap:5px;right:8px}#palace .btns button{padding-left:9px;padding-right:9px}#palace .ttl{top:calc(env(safe-area-inset-top) + 54px)}#palace .tape{top:calc(env(safe-area-inset-top) + 104px)!important}}
 @media(orientation:landscape){#palace.side,.sheet-bg.side{--w:min(50vw,560px)}#palace.side canvas{margin-left:var(--w);width:calc(100% - var(--w))}#palace.side .dot,#palace.side .btns,#palace.side .card_,#palace.side .tip{display:none}.sheet-bg.side{right:auto;width:var(--w)}.sheet-bg.side .sheet{width:100%;height:100%;max-height:none;border-radius:0}}
 .pal-map .sheet{width:min(1100px,100%)}.pal-map .sheet-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 14px;align-items:stretch}.pal-map .sheet-body>.sec,.pal-map .sheet-body>.row{grid-column:1/-1}
 #palace .btns{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:8px}#palace button{border:0;border-radius:999px;background:#0008;color:#fff;padding:9px 15px;font:600 14px/1 var(--font)}
@@ -1234,6 +1235,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		target = null; hud(); write(P).catch(e => console.warn(e)); if (P.tapes) warm(key); wake();
 	}
 	// Who sees the room you're in: friends who visit, or only you
+	// Looking round by turning the phone, on or off (a line through it)
+	function tiltBtn() {
+		const b = q$('[data-b=tilt]'); if (!b) return;
+		b.hidden = !canTilt(); b.title = L.still ? 'Look around by turning the phone: it’s off' : 'Look around by turning the phone'; b.style.opacity = L.still ? .6 : '';
+		b.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M8 5h8v14H8zM4 8c-2 2.500-2 5.500 0 8M20 8c2 2.500 2 5.500 0 8${L.still ? 'M3 3l18 18' : ''}"/></svg>`;
+		b.onclick = () => { setTilt(!L.still); toast(L.still ? 'Turning the phone no longer turns you' : 'Turn the phone to look around') };
+	}
+	const setTilt = still => { L.still = still; save('swipe-palace', L); tiltBtn(); if (still) tilt(false); else tryTilt() };
 	function lockBtn() {
 		const b = q$('[data-b=lock]'), on = isShut(place_.key); b.hidden = !place_.room || !!guest || !mineShown();
 		b.style.background = on ? 'var(--accent)' : '';
@@ -1397,7 +1406,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const mouse = !matchMedia('(pointer: coarse)').matches, key = x => `<kbd>${x}</kbd>`;
 		const xs = mouse ? [[['W', 'A', 'S', 'D'].map(key).join(''), 'Walk'], [key('Shift'), 'Run'], ['🖱', 'Look around: move the mouse'], [key('E'), 'Use what you’re looking at (or click)'], [key('M'), 'The map: go to any room'], [key('C'), 'Decorate the room'], [key('I'), 'What you’ve put away'], [key('Esc'), 'Leave']]
 			: [['◐', 'Walk: drag with your left thumb'], ['◑', 'Look around: drag with your right thumb'], ...(canTilt() ? [['📱', L.still ? 'Look around by turning the phone: it’s off' : 'Or turn the phone: you look the same way']] : []), ['●', 'Tap something to use it']];
-		const turn = canTilt() ? `<p class="legend">${iOS && !L.still ? '<span>Your iPhone will ask about motion: tap Allow.</span> ' : ''}<span>To turn this on or off later: Map, then “Look around by turning the phone”.</span></p>` : '';
+		const turn = canTilt() ? `<p class="legend">${iOS && !L.still ? '<span>Your iPhone will ask about motion: tap Allow.</span> ' : ''}<span>To turn this on or off: the phone button at the top.</span></p>` : '';
 		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p>${turn}<div class="row"><button class="btn">Walk in</button></div>`);
 		s.querySelector('.btn').onclick = () => { s.close(); q$('canvas')?.focus(); if (canTilt() && !L.still) tryTilt() };
 	}
@@ -1406,8 +1415,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const s = sheet('Look around by turning the phone', `<p>Hold the phone up like a window and turn round: you look the same way in the palace. Your right thumb still works too.</p>`
 			+ (no ? `<p><b>This phone isn’t saying how it’s turned.</b></p><p>${iOS ? 'Close Swipe completely and open it again. In the palace, when it asks about motion, tap Allow.' : 'In your browser: open this site’s settings (the icon beside the address), then allow Motion sensors. Then come back and try again.'}</p>`
 				: iOS && !L.still ? '<p class="legend">Your iPhone will ask about motion: tap Allow.</p>' : '')
-			+ `<div class="row"><button class="btn" id="on">${L.still ? 'Turn it on' : no ? 'Try again' : 'OK'}</button>${L.still ? '' : '<button class="btn" id="off">Turn it off</button>'}</div>` + (no ? '' : '<p class="legend">It’s in the Map, at the bottom, whenever you want it on or off.</p>'));
-		const set = still => { L.still = still; save('swipe-palace', L); s.close(); if (still) tilt(false); else tryTilt() };
+			+ `<div class="row"><button class="btn" id="on">${L.still ? 'Turn it on' : no ? 'Try again' : 'OK'}</button>${L.still ? '' : '<button class="btn" id="off">Turn it off</button>'}</div>` + (no ? '' : '<p class="legend">The phone button at the top turns it on or off.</p>'));
+		const set = still => { s.close(); setTilt(still) };
 		s.querySelector('#on').onclick = () => set(false);
 		if (s.querySelector('#off')) s.querySelector('#off').onclick = () => set(true);
 	}
@@ -1423,9 +1432,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[isShut(b) && (guest || mineShown()) ? '🔒' : '', mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
 			+ (guest && !myCats().length ? '' : `<div class="sec">${guest ? `${esc(guest.name)}’s own wing` : 'Your own wing'}</div>${myCats().map(c => `<button class="pal-row" data-k="my:${c.id}"><span>🚪</span><span translate="no">${esc(c.name)}</span><small>${isShut('my:' + c.id) ? '🔒 · ' : ''}${onWalls('my:' + c.id)}</small></button>`).join('')}${guest ? '' : '<div class="row" style="margin-top:8px"><button class="btn" id="newRoom">A new room</button></div>'}`)
 			+ (friends.length ? `<div class="sec">Your friends’ palaces</div>${friends.map(f => `<button class="pal-row" data-f="${esc(f.code)}"><span>🏛</span><span>${esc(f.name)}</span></button>`).join('')}` : '')
-			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>' + (canTilt() ? '<div class="row"><button class="btn" id="tilt">📱 <span>Look around by turning the phone</span></button></div>' : ''));
+			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>');
 		s.classList.add('pal-map');
-		if (s.querySelector('#tilt')) s.querySelector('#tilt').onclick = () => { s.close(); aboutTilt() };
 		if (s.querySelector('#newRoom')) s.querySelector('#newRoom').onclick = () => { s.close(); makeRoom() };
 		s.querySelector('#how').onclick = () => { s.close(); explain() };
 		s.querySelectorAll('[data-f]').forEach(r => r.onclick = () => callOn(r.dataset.f, r.lastElementChild.textContent).then(() => s.close(), e => toast(e.message)));
@@ -1519,13 +1527,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		key ||= fresh ? home(fresh) : exists(room_) ? room_ : 'hall';
 		if (!$('#palCss')) document.head.insertAdjacentHTML('beforeend', `<style id="palCss">${CSS_}</style>`);
 		el = document.createElement('div'); el.id = 'palace';
-		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="lock" title="Who sees this room" hidden></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
+		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="lock" title="Who sees this room" hidden></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="tilt" hidden></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
 		document.body.append(el);
 		const cv = q$('canvas');
 		gl = cv.getContext('webgl2', {antialias: devicePixelRatio < 1.5, alpha: false, powerPreference: 'low-power'});
 		if (!gl) { el.remove(); el = null; return toast('Your browser can’t draw the palace (it needs WebGL 2)') }
 		cv.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0 }); cv.addEventListener('webglcontextrestored', () => { if (el) { setup(); enter(place_.key, null, true) } });
-		setup(); bind(cv); tilt(true);
+		setup(); bind(cv); tilt(true); tiltBtn();
 		if (fresh) liftNew();
 		enter(key); q$('.veil').style.opacity = 0;
 		arrive(); publish();
