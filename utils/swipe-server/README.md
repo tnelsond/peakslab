@@ -31,7 +31,7 @@ its own token, signed with `SESSION_KEY`, good for 180 days. Emails are kept (in
 friends who know yours can ask to add you; they're never sent to anyone.
 Or with a name and password (Google's page stays blank in some phones' home-screen apps): in `logins`, the password never
 sent nor kept, only a signed hash of what the app makes of it. At most 20 tries a name an hour. Change `SESSION_KEY` and
-these stop working too. No email, so no resetting it: see Moderation.
+these stop working too. A forgotten one is reset with a code by email, if they gave one (below), else by you: see Moderation.
 Without `GOOGLE_CLIENT_ID` there's no signing in: anyone can post, under whatever name they type, each copy of the
 app known by a random device id. Either way a person (or an address) can only post so much in an hour.
 
@@ -66,7 +66,7 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - `GET /v1/chapter?b=gen&c=1&d=DEVICE`: the chapter's comments `[{id, v1, v2, name, text, ts, likes, mine}]` and
   likes `[{v1, v2, n, mine}]` and the commentaries' paragraphs' likes `{id: {n, mine}}`
 - `GET /v1/books`: likes by book `{gen: 120, …}` (books liked more come up more)
-- `GET /v1/config`: `{google: the client id, or null, names}`
+- `GET /v1/config`: `{google: the client id, or null, names, reset}`
 - `POST /v1/login {credential}` (Google's ID token) → `{token, user: {id, name, picture}}`; then `Authorization: Bearer TOKEN`
   on every request (`d`, the device, still goes along: it's who you are when not signed in)
 - `POST /v1/signup {name, pw}`, `POST /v1/login {name, pw}` → the same, without Google; `POST /v1/password {name, pw}` (signed in):
@@ -98,6 +98,19 @@ Books are the `.peak` files' three-letter codes (`gen` … `rev`).
 curl -s https://peakslab-swipe.<you>.workers.dev/v1/edits?tr=km-ulb > km-ulb-edits.json
 npx wrangler r2 object get peakslab-swipe-audio/km-ulb/gen/1/1/verse-....webm --remote --file 1.webm
 ```
+
+## Emails to reset a password
+
+Sent with [Resend](https://resend.com) (free: 100 a day). Add your domain there, put the DNS records it shows at your
+domain's registrar, wait until it says Verified, make an API key that can only send, then:
+
+```sh
+npx wrangler secret put RESEND_KEY
+```
+
+They're from `MAIL_FROM` (`wrangler.toml`), which must be at that domain. Until the key's there the app doesn't offer it.
+`POST /v1/forgot {who}` (a name or email) sends an 8-digit code, good for 30 minutes; `POST /v1/reset {name, code, pw}` uses it.
+Not sent? `npx wrangler tail` says why. Resetting doesn't sign out devices already signed in.
 
 ## Moderation
 

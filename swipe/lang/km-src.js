@@ -198,7 +198,11 @@ i18n.add({
 	'Or without Google (if its page stays blank, use this):': 'ឬដោយមិនប្រើ Google (បើទំព័រ Google នៅទទេ សូមប្រើវិធីនេះ)៖',
 	'New here? Choose a name and a password of 8 or more letters. A forgotten password can’t be sent to you: keep it safe.': 'ថ្មីមែនទេ? សូមជ្រើសឈ្មោះ និងពាក្យសម្ងាត់យ៉ាងតិច ៨ តួ។ បើភ្លេចពាក្យសម្ងាត់ យើងមិនអាចផ្ញើវាឱ្យអ្នកបានទេ៖ សូមរក្សាវាឱ្យបានល្អ។',
 	'Sign in to this same account with these, on any device. They replace the ones it had, if any.': 'ប្រើឈ្មោះ និងពាក្យសម្ងាត់នេះ ដើម្បីចូលគណនីដដែលនេះ លើឧបករណ៍ណាក៏បាន។ វាជំនួសអ្វីដែលមានពីមុន។',
-	'Name': 'ឈ្មោះ', 'Wrong name or password': 'ឈ្មោះ ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ', 'That name is taken': 'ឈ្មោះនេះមានគេប្រើហើយ', 'Too many tries: wait an hour': 'ព្យាយាមច្រើនដងពេក៖ សូមរង់ចាំមួយម៉ោង', 'A name is 2 to 40 letters': 'ឈ្មោះត្រូវមានពី ២ ទៅ ៤០ តួ', 'Are you offline?': 'តើអ្នកគ្មានអ៊ីនធឺណិតមែនទេ?',
+	'Name': 'ឈ្មោះ', 'New here? Choose a name and a password of 8 or more letters.': 'ថ្មីមែនទេ? សូមជ្រើសឈ្មោះ និងពាក្យសម្ងាត់យ៉ាងតិច ៨ តួ។', 'Email, to reset a forgotten password (optional)': 'អ៊ីមែល ដើម្បីប្ដូរពាក្យសម្ងាត់ពេលភ្លេច (មិនចាំបាច់)',
+	'Forgot password?': 'ភ្លេចពាក្យសម្ងាត់?', 'Your name or email. If the account has an email, a code is sent to it.': 'ឈ្មោះ ឬអ៊ីមែលរបស់អ្នក។ បើគណនីមានអ៊ីមែល លេខកូដនឹងត្រូវផ្ញើទៅទីនោះ។',
+	'Name or email': 'ឈ្មោះ ឬអ៊ីមែល', 'Send the code': 'ផ្ញើលេខកូដ', 'If there’s an email for it, the code is on its way (look in spam too). It works for 30 minutes.': 'បើគណនីមានអ៊ីមែល លេខកូដកំពុងផ្ញើទៅ (សូមមើលក្នុង spam ផង)។ វាប្រើបាន ៣០ នាទី។',
+	'Code': 'លេខកូដ', 'New password': 'ពាក្យសម្ងាត់ថ្មី', 'Save and sign in': 'រក្សាទុក ហើយចូល', 'Wrong code, or too old': 'លេខកូដខុស ឬហួសពេល', 'That isn’t an email': 'នោះមិនមែនជាអ៊ីមែលទេ',
+	'Wrong name or password': 'ឈ្មោះ ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ', 'That name is taken': 'ឈ្មោះនេះមានគេប្រើហើយ', 'Too many tries: wait an hour': 'ព្យាយាមច្រើនដងពេក៖ សូមរង់ចាំមួយម៉ោង', 'A name is 2 to 40 letters': 'ឈ្មោះត្រូវមានពី ២ ទៅ ៤០ តួ', 'Are you offline?': 'តើអ្នកគ្មានអ៊ីនធឺណិតមែនទេ?',
 	'Create account': 'បង្កើតគណនី', 'Name and password': 'ឈ្មោះ និងពាក្យសម្ងាត់', 'Password': 'ពាក្យសម្ងាត់', 'A password is 8 or more letters': 'ពាក្យសម្ងាត់ត្រូវមានយ៉ាងតិច ៨ តួ',
 
 	// ---- The Bible palace ----

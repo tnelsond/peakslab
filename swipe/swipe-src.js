@@ -1165,9 +1165,9 @@ function signIn() {
 		};
 		signIn.done = ({credential}) => login('login', {credential}).catch(e => toast('Couldn’t sign in: ' + e.message)); // (Google calls it: set up once, it's this sheet's)
 		(async () => {
-			const {google: client, names} = await social.config();
-			if (names) nameForm(s.querySelector('.named'), '<p class="legend"><span>Or without Google (if its page stays blank, use this):</span></p>', '<p class="legend"><span>New here? Choose a name and a password of 8 or more letters. A forgotten password can’t be sent to you: keep it safe.</span></p>',
-				[['Sign in', 'login'], ['Create account', 'signup']], login);
+			const {google: client, names, reset} = await social.config();
+			if (names) nameForm(s.querySelector('.named'), '<p class="legend"><span>Or without Google (if its page stays blank, use this):</span></p>', `<p class="legend"><span>${reset ? 'New here? Choose a name and a password of 8 or more letters.' : 'New here? Choose a name and a password of 8 or more letters. A forgotten password can’t be sent to you: keep it safe.'}</span></p>`,
+				[['Sign in', 'login'], ['Create account', 'signup']], login, {reset});
 			await loadScript('https://accounts.google.com/gsi/client');
 			if (signIn.client !== client) google.accounts.id.initialize({client_id: (signIn.client = client), callback: x => signIn.done(x)});
 			google.accounts.id.renderButton(box, {theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with'});
@@ -1187,24 +1187,53 @@ async function stretch(name, password) {
 	const bits = await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: enc('peakslab-swipe|' + key), iterations: 600000}, k, 256);
 	return btoa(String.fromCharCode(...new Uint8Array(bits))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
-function nameForm(box, above, below, btns, send, name = '') {
-	box.innerHTML = `${above}<form><div class="row"><input name="username" autocomplete="username" autocapitalize="words" spellcheck="false" maxlength="40" placeholder="Name" value="${esc(name)}"><input name="password" type="password" autocomplete="${btns[0][1] === 'login' ? 'current' : 'new'}-password" placeholder="Password"></div><div class="row">${btns.map(([t, p], i) => `<button class="btn" type="${i ? 'button' : 'submit'}" data-p="${p}">${t}</button>`).join('')}</div></form>${below}`;
-	const f = box.querySelector('form'), bs = [...f.querySelectorAll('button')];
+const EMAIL_FOR = 'Email, to reset a forgotten password (optional)';
+// (reset: the server can email a code: an email's asked, when making an account or a new password, and there's Forgot password?)
+function nameForm(box, above, below, btns, send, {name = '', reset} = {}) {
+	const login = btns[0][1] === 'login';
+	box.innerHTML = `${above}<form><div class="row"><input name="username" autocomplete="username" autocapitalize="words" spellcheck="false" maxlength="40" placeholder="Name" value="${esc(name)}"><input name="password" type="password" autocomplete="${login ? 'current' : 'new'}-password" placeholder="Password"></div>${reset ? `<div class="row" id="emRow"${login ? ' hidden' : ''}><input name="email" type="email" autocomplete="email" maxlength="200" placeholder="${EMAIL_FOR}"></div>` : ''}<div class="row">${btns.map(([t, p], i) => `<button class="btn" type="${i ? 'button' : 'submit'}" data-p="${p}">${t}</button>`).join('')}${reset && login ? '<button class="btn" type="button" id="forgot">Forgot password?</button>' : ''}</div></form>${below}`;
+	const f = box.querySelector('form'), bs = [...f.querySelectorAll('[data-p]')], em = f.querySelector('#emRow');
+	if (reset && login) f.querySelector('#forgot').onclick = () => forgotten(f.username.value.trim(), send);
 	const go = async path => {
 		const name = f.username.value.trim(), password = f.password.value;
 		if (!name) return f.username.focus();
 		if (!password) return f.password.focus();
 		if (path !== 'login' && password.length < 8) return toast('A password is 8 or more letters');
+		if (path === 'signup' && em?.hidden) { em.hidden = false; return f.email.focus() } // (asked once; again, with it or not: made)
 		for (const b of bs) b.disabled = true;
-		try { await send(path, {name, pw: await stretch(name, password)}) } catch (e) { toast(e.message) } finally { for (const b of bs) b.disabled = false }
+		try { await send(path, {name, pw: await stretch(name, password), ...(path !== 'login' && em && {email: f.email.value.trim()})}) } catch (e) { toast(e.message) } finally { for (const b of bs) b.disabled = false }
 	};
 	f.onsubmit = e => { e.preventDefault(); go(bs[0].dataset.p) };
 	bs.slice(1).forEach(b => b.onclick = () => go(b.dataset.p));
 }
 // A name and password for the account you're in (Google's too), to sign in with where Google won't; or a new password
-function setPassword() {
-	const s = sheet('Name and password', '<div></div>');
-	nameForm(s.querySelector('.sheet-body > div'), '<p class="legend"><span>Sign in to this same account with these, on any device. They replace the ones it had, if any.</span></p>', '', [['Save', 'password']], async (path, x) => { await account(path, x); s.close(); toast('Saved') }, S.auth.name);
+async function setPassword() {
+	const {reset} = await social.config(), s = sheet('Name and password', '<div></div>');
+	nameForm(s.querySelector('.sheet-body > div'), '<p class="legend"><span>Sign in to this same account with these, on any device. They replace the ones it had, if any.</span></p>', '', [['Save', 'password']], async (path, x) => { await account(path, x); s.close(); toast('Saved') }, {name: S.auth.name, reset});
+}
+// A forgotten password: a code emailed, then it, the name and a new password (send: signs in with them)
+function forgotten(who, send) {
+	const s = sheet('Forgot password?', `<div class="named"><form><p class="legend"><span>Your name or email. If the account has an email, a code is sent to it.</span></p><div class="row"><input name="who" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="Name or email" value="${esc(who)}"><button class="btn" type="submit">Send the code</button></div></form><form hidden><p class="legend"><span>If there’s an email for it, the code is on its way (look in spam too). It works for 30 minutes.</span></p>
+		<div class="row"><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="Code"><input name="username" autocomplete="username" spellcheck="false" maxlength="40" placeholder="Name"><input name="password" type="password" autocomplete="new-password" placeholder="New password"></div><div class="row"><button class="btn" type="submit">Save and sign in</button></div></form></div>`);
+	const [a, z] = s.querySelectorAll('form');
+	const busy = (f, go) => f.onsubmit = async e => {
+		e.preventDefault();
+		const b = f.querySelector('button'); b.disabled = true;
+		try { await go() } catch (e) { toast(e.message) } finally { b.disabled = false }
+	};
+	busy(a, async () => {
+		const who = a.who.value.trim(); if (!who) return a.who.focus();
+		await account('forgot', {who});
+		if (!who.includes('@')) z.username.value = who;
+		z.hidden = false; z.code.focus();
+	});
+	busy(z, async () => {
+		const name = z.username.value.trim(), code = z.code.value.trim(), password = z.password.value;
+		if (!code) return z.code.focus();
+		if (!name) return z.username.focus();
+		if (password.length < 8) return toast('A password is 8 or more letters');
+		await send('reset', {name, code, pw: await stretch(name, password)}); s.close();
+	});
 }
 function signOut() { S.auth = null; localStorage.removeItem('swipe-friends'); persist(); social.reset(); here.check(); window.google?.accounts.id.disableAutoSelect() }
 // Your friends as last loaded (kept for the next time, and for no connection), yours only

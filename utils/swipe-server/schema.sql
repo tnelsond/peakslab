@@ -61,9 +61,12 @@ CREATE TABLE IF NOT EXISTS users ( -- signed in (the email: from Google, else ''
 CREATE TABLE IF NOT EXISTS logins ( -- signing in with a name and password (an account without Google, or with it too)
 	name TEXT PRIMARY KEY, -- in small letters (worker.js: nameKey)
 	id TEXT NOT NULL UNIQUE, -- whose (users)
-	pw TEXT NOT NULL, ts INTEGER NOT NULL -- pw: signed, never the password; '': forgotten, the next one given is it
+	pw TEXT NOT NULL, ts INTEGER NOT NULL, -- pw: signed, never the password; '': forgotten, the next one given is it
+	email TEXT NOT NULL DEFAULT '', -- only to reset the password by (as typed, not checked: not for finding friends)
+	code TEXT, codeAt INTEGER -- a reset code emailed (signed too), when
 );
-CREATE TABLE IF NOT EXISTS tries ( -- sign-ins tried this past hour, to stop guessing: 'n:' a name, 'i:' an address, 's:' an account made from it
+CREATE INDEX IF NOT EXISTS logins_email ON logins (email);
+CREATE TABLE IF NOT EXISTS tries ( -- sign-ins tried this past hour, to stop guessing: 'n:' a name, 'i:' an address, 's:' an account made from it, ... (worker.js: TRIES)
 	who TEXT NOT NULL, ts INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS tries_who ON tries (who);

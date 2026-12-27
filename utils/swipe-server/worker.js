@@ -57,11 +57,14 @@
 //                                     first): each verse anyone's translation of it, as a correction (POST /v1/edit, tr: its id), the
 //                                     most approved shown; base: the translation it's made from (its file, the app's)
 //   POST /v1/collab  {name, lang, base} (signed in) -> {id}: one started (id: its language, "-co", and 6 letters: km-co3f9a2b)
-//   GET  /v1/config -> {google: the Google client id, or null, names: true if a name and password will do too}
+//   GET  /v1/config -> {google: the Google client id, or null, names: true if a name and password will do too, reset: true if a forgotten one can be reset by email}
 //   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
-//   POST /v1/signup {name, pw} -> the same: an account without Google (pw: 32 bytes the app makes of the password, which never leaves it)
+//   POST /v1/signup {name, pw, email} -> the same: an account without Google (pw: 32 bytes the app makes of the password, which never leaves it)
 //   POST /v1/login {name, pw} -> the same
-//   POST /v1/password {name, pw} (signed in, with Google too): the name and password to sign in to this account with, from now on
+//   POST /v1/password {name, pw, email} (signed in, with Google too): the name and password to sign in to this account with, from now on
+//                                     (email: only to reset the password by; none: as it was, or Google's)
+//   POST /v1/forgot {who} (a name or an email): a code emailed to that account's email (the answer's the same if there's none)
+//   POST /v1/reset  {name, code, pw}: the new password, with that code -> as /v1/login
 // Signed in (the token as "Authorization: Bearer …"), you are your Google account on every device: your name is
 // its name, and with GOOGLE_CLIENT_ID set, only those signed in can comment, record and correct.
 // d is the app's random id for the device. Who you are (the device column): "g:" and your Google id when signed in ("u:" and a random one without Google),
@@ -72,7 +75,9 @@ const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
 const LIMIT = {comments: 20, recordings: 120, edits: 200, tags: 600, notes: 30, per: 3600e3}; // At most these an hour from a device (and from an address)
 const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
 const ONLINE = 9 * 60e3; // Online: the app open (/v1/here, every 4 minutes) in the last 9
-const TRIES = {n: 20, i: 100, s: 20}; // At most these an hour: passwords tried for a name, from an address; accounts made from an address
+const TRIES = {n: 20, i: 100, s: 20, r: 10, f: 20, m: 5}; // At most these an hour: passwords tried for a name, from an address; accounts made from
+// an address; reset codes tried for a name; codes asked for from an address; emails sent to an account
+const CODE = 30 * 60e3; // A reset code's good for 30 minutes
 const ASKS = 30; // At most these friend requests a day from a person
 const FLAGS = 3; // Reported by this many people: hidden, until a moderator looks (README)
 const MAX_AUDIO = 1 << 20; // 1 MB: 5 minutes at 24 kbps
@@ -159,26 +164,63 @@ async function tooMany(db, now, ...whos) {
 		...whos.map(w => db.prepare('INSERT INTO tries (who, ts) VALUES (?, ?)').bind(w, now)), ...whos.map(w => db.prepare('SELECT COUNT(*) AS n FROM tries WHERE who = ?').bind(w))]);
 	return whos.some((w, i) => rs[1 + whos.length + i].results[0].n > TRIES[w[0]]);
 }
+// A reset code, by email (Resend: RESEND_KEY, a secret; from MAIL_FROM). A name that could be a link isn't put in it
+async function mail(env, to, name, code) {
+	const who = /[.:\/@]/.test(name) ? '' : ` (${name})`;
+	const r = await fetch(env.MAIL_API || 'https://api.resend.com/emails', {method: 'POST', headers: {Authorization: 'Bearer ' + env.RESEND_KEY, 'Content-Type': 'application/json', 'User-Agent': 'swipe-server'},
+		body: JSON.stringify({from: env.MAIL_FROM, to: [to], subject: `${code} is your PeakSlab Swipe code`, text: `Your code to choose a new PeakSlab Swipe password${who}:\n\n${code}\n\nIt works for 30 minutes. If you didn't ask for it, ignore this email: your password hasn't changed.\n\n---\n\nលេខកូដរបស់អ្នក ដើម្បីជ្រើសពាក្យសម្ងាត់ថ្មីសម្រាប់ PeakSlab Swipe${who}៖ ${code}\n\nវាប្រើបាន ៣០ នាទី។ បើអ្នកមិនបានស្នើទេ សូមកុំខ្វល់នឹងអ៊ីមែលនេះ៖ ពាក្យសម្ងាត់របស់អ្នកមិនបានផ្លាស់ប្ដូរទេ។\n`})});
+	if (!r.ok) console.error('Email not sent:', r.status, (await r.text()).slice(0, 300));
+}
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/, emailOf = s => String(s || '').trim().toLowerCase();
+const byMail = env => !!(env.SESSION_KEY && env.RESEND_KEY && env.MAIL_FROM);
+async function forgot(req, env, db, ctx) {
+	const who = String((await req.json().catch(() => ({}))).who || '').slice(0, 200), now = Date.now(), ip = req.headers.get('CF-Connecting-IP') || '';
+	if (!byMail(env)) return bad(req, 'Not found', 404);
+	if (await tooMany(db, now, 'f:' + ip)) return bad(req, 'Too many tries: wait an hour', 429);
+	const q = "SELECT l.id, l.name, l.email, u.name AS shown FROM logins l JOIN users u ON u.id = l.id WHERE l.email != '' AND ";
+	const xs = (await db.prepare(q + (who.includes('@') ? 'l.email = ? LIMIT 3' : 'l.name = ?')).bind(who.includes('@') ? emailOf(who) : nameKey(who)).all()).results;
+	ctx.waitUntil((async () => { // (after the answer: how long it takes doesn't tell if there's an account)
+		for (const x of xs) {
+			if (await tooMany(db, now, 'm:' + x.id)) continue;
+			const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e8).padStart(8, '0');
+			await db.prepare('UPDATE logins SET code = ?, codeAt = ? WHERE id = ?').bind(await locked(env, 'code|' + x.id, code), now, x.id).run();
+			await mail(env, x.email, x.name, code);
+		}
+	})().catch(e => console.error('Email not sent:', e)));
+	return json(req, {ok: true});
+}
 async function named(req, env, db, path, user) {
 	const p = await req.json().catch(() => ({})), name = cleanName(p.name), key = nameKey(name), now = Date.now(), ip = req.headers.get('CF-Connecting-IP') || '';
 	if (!env.SESSION_KEY) return bad(req, 'Couldn’t sign you in', 401);
 	if (key.length < 2 || name.length > 40) return bad(req, 'A name is 2 to 40 letters');
 	if (!/^[\w-]{43}$/.test(p.pw)) return bad(req, 'Which password?');
-	const was = await db.prepare('SELECT l.id, l.pw, u.name, u.picture FROM logins l JOIN users u ON u.id = l.id WHERE l.name = ?').bind(key).first();
-	const login = id => locked(env, id, p.pw).then(pw => db.prepare('INSERT INTO logins (name, id, pw, ts) VALUES (?, ?, ?, ?)').bind(key, id, pw, now));
+	const was = await db.prepare('SELECT l.id, l.pw, l.code, l.codeAt, u.name, u.picture FROM logins l JOIN users u ON u.id = l.id WHERE l.name = ?').bind(key).first();
+	const email = emailOf(p.email);
+	if (email && (!EMAIL.test(email) || email.length > 200)) return bad(req, 'That isn’t an email');
+	const login = (id, email) => locked(env, id, p.pw).then(pw => db.prepare('INSERT INTO logins (name, id, pw, ts, email) VALUES (?, ?, ?, ?, ?)').bind(key, id, pw, now, email));
 	const give = async u => json(req, {token: await issue(env, {id: u.id, name: u.name}), user: u});
 	if (path === '/v1/password') {
 		if (!user) return bad(req, 'Sign in first', 401);
 		if (was && was.id !== user.id) return bad(req, 'That name is taken', 409);
-		await db.batch([db.prepare('DELETE FROM logins WHERE id = ?').bind(user.id), await login(user.id)]);
+		const had = email ? null : await db.prepare('SELECT l.email AS a, u.email AS g FROM users u LEFT JOIN logins l ON l.id = u.id WHERE u.id = ?').bind(user.id).first();
+		await db.batch([db.prepare('DELETE FROM logins WHERE id = ?').bind(user.id), await login(user.id, email || had?.a || emailOf(had?.g))]);
 		return json(req, {ok: true});
 	}
 	if (path === '/v1/signup') {
 		if (was) return bad(req, 'That name is taken', 409);
 		if (await tooMany(db, now, 's:' + ip)) return bad(req, 'Too many tries: wait an hour', 429);
 		const u = {id: 'u:' + b64u.to(crypto.getRandomValues(new Uint8Array(12))), name, picture: ''};
-		await db.batch([await login(u.id), db.prepare("INSERT INTO users (id, name, email, picture, ts) VALUES (?, ?, '', '', ?)").bind(u.id, name, now)]);
+		await db.batch([await login(u.id, email), db.prepare("INSERT INTO users (id, name, email, picture, ts) VALUES (?, ?, '', '', ?)").bind(u.id, name, now)]);
 		return give(u);
+	}
+	if (path === '/v1/reset') {
+		if (await tooMany(db, now, 'r:' + key, 'i:' + ip)) return bad(req, 'Too many tries: wait an hour', 429);
+		const code = String(p.code || '').replace(/\D/g, '');
+		// (the code's used up in the same statement that checks it)
+		const r = was?.code && was.codeAt > now - CODE && await db.prepare('UPDATE logins SET pw = ?, code = NULL, codeAt = NULL WHERE id = ? AND code = ?').bind(await locked(env, was.id, p.pw), was.id, await locked(env, 'code|' + was.id, code)).run();
+		if (!r?.meta.changes) return bad(req, 'Wrong code, or too old', 401);
+		await db.prepare('DELETE FROM tries WHERE who IN (?, ?)').bind('n:' + key, 'r:' + key).run();
+		return give({id: was.id, name: was.name, picture: was.picture});
 	}
 	if (await tooMany(db, now, 'n:' + key, 'i:' + ip)) return bad(req, 'Too many tries: wait an hour', 429);
 	const pw = was && await locked(env, was.id, p.pw);
@@ -234,12 +276,12 @@ async function fields(req) {
 }
 
 export default {
-	async fetch(req, env) {
+	async fetch(req, env, ctx) {
 		if (req.method === 'OPTIONS') return new Response(null, {headers: cors(req)});
 		const url = new URL(req.url), db = env.DB;
 		try {
 			const user = await signedIn(env, req);
-			if (req.method === 'GET' && url.pathname === '/v1/config') return json(req, {google: env.GOOGLE_CLIENT_ID || null, names: !!env.SESSION_KEY});
+			if (req.method === 'GET' && url.pathname === '/v1/config') return json(req, {google: env.GOOGLE_CLIENT_ID || null, names: !!env.SESSION_KEY, reset: byMail(env)});
 			if (req.method === 'POST' && url.pathname === '/v1/login') {
 				const {credential} = await req.clone().json().catch(() => ({}));
 				if (!credential) return named(req, env, db, url.pathname, user);
@@ -250,7 +292,8 @@ export default {
 					ON CONFLICT (id) DO UPDATE SET name = ?2, email = ?3, picture = ?4, seen = ?5`).bind(u.id, u.name, g.email || '', u.picture, Date.now()).run();
 				return json(req, {token: await issue(env, {id: u.id, name: u.name}), user: u});
 			}
-			if (req.method === 'POST' && ['/v1/signup', '/v1/password'].includes(url.pathname)) return named(req, env, db, url.pathname, user);
+			if (req.method === 'POST' && url.pathname === '/v1/forgot') return forgot(req, env, db, ctx);
+			if (req.method === 'POST' && ['/v1/signup', '/v1/password', '/v1/reset'].includes(url.pathname)) return named(req, env, db, url.pathname, user);
 			if (req.method === 'GET' && url.pathname === '/v1/chapter') {
 				const b = url.searchParams.get('b'), c = +url.searchParams.get('c'), d = user?.id || device(url.searchParams.get('d')) || '';
 				if (!BOOKS.has(b) || !int(c)) return bad(req, 'Which chapter?');
