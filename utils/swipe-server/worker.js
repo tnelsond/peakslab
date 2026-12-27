@@ -358,7 +358,7 @@ export default {
 					const {verses = {}, texts = {}, walls: ws = {}, ...rest} = data;
 					if (room === 'hall') Object.assign(walls, rest, {n: Object.fromEntries((data.cats || []).map(([id]) => ['my:' + id, (verses['my:' + id]?.length || 0) + (texts['my:' + id]?.length || 0)]))});
 					const of = new Set([room, ...Object.values(ws[room]?.pin || {}).filter(k => k.includes(' ')).map(k => k.split(' ')[0])]);
-
+					for (const k of WALLS) walls[k] = Object.fromEntries(Object.entries(data[k] || {}).filter(([r]) => k === 'walls' ? r === room : of.has(r)));
 				}
 				if (room) ns.results = ns.results.filter(x => x.room === (room === 'hall' ? 'guests' : room));
 				return json(req, {name: u.results[0]?.name || '', data: room && data ? walls : data, notes: ns.results.filter(x => !theirs || data && !closed.includes(x.room)).map(x => ({...x, id: String(x.id), mine: !!x.mine}))});
