@@ -47,6 +47,9 @@ const filesJson = (text, etag, map) => new Response(text, {headers: {
 // The URL with ?v=<timestamp>: the CDN caches by URL, and right after a
 // deploy it could still hand out an old copy to be saved as the new one
 const versioned = (p, ts) => ts ? `${p}?v=${ts}` : p;
+// It still did: sent out (Last-Modified: when the site was last deployed) before
+// the version it should be. Not kept as that, or it would never be replaced
+const outdated = (res, ts) => !LOCAL && Date.parse(res.headers.get('last-modified')) / 1000 < ts;
 
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(install()); });
 self.addEventListener('activate', e => e.waitUntil(activate()));
@@ -185,7 +188,7 @@ async function fetchInto(path, ts, cache) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const res = await fetch(versioned(path, ts), {cache: 'no-cache'});
-      if (!res.ok) return false;
+      if (!res.ok || outdated(res, ts)) return false;
       await cache.put(path, await tagged(res, ts));
       return true;
     } catch (e) {
@@ -348,7 +351,7 @@ async function cacheFirst(request, path) {
   try {
     const res = await (ts ? fetch(versioned(path, ts), {cache: 'no-cache'}) : fetch(request));
     // (A dictionary no longer listed is served, not cached)
-    if (res.ok && !(DICT_RE.test(path) && files.size && !files.has(path)))
+    if (res.ok && !outdated(res, ts) && !(DICT_RE.test(path) && files.size && !files.has(path)))
       await cache.put(path, await tagged(res.clone(), ts || Date.now()));
     return res;
   } catch (e) {

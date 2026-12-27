@@ -129,7 +129,14 @@ const engine = (() => {
 		heads: async did => (await ask({type: 'heads', did})).heads,
 		// A slab's files named each of words: [filetype, bytes, its details], or null
 		media: async (did, words) => (await ask({type: 'media', did, words})).files,
-		find: async (did, query, max) => (await ask({type: 'find', did, query, st: 0, max})).hits, // (0: anywhere in the text, * + ! ^ @ as in PeakSlab)
+		find: async (did, query, max) => {
+			// (answered in order: the empty question after it answered first, the worker's one from before there was a search, kept
+			// by mistake as the new one: dropped, and a reload gets it)
+			const r = await Promise.race([ask({type: 'find', did, query, st: 0, max}), ask({type: 'renderlines', did, lines: []})]);
+			if (r.hits) return r.hits;
+			for (const k of await caches.keys()) await (await caches.open(k)).delete('/peakworker.js');
+			throw new Error('old worker');
+		}, // (0: anywhere in the text, * + ! ^ @ as in PeakSlab)
 		render: async (did, lines) => lines.length ? (await ask({type: 'renderlines', did, lines: lines.map(i => [i, 3])})).entries : [], // (3: the first index)
 	};
 })();
@@ -2852,7 +2859,9 @@ function finder(q, out, tap) {
 			const b = out.querySelector('.chip'); if (b) b.onclick = () => { q.value = finder.last; q.dispatchEvent(new Event('input')) };
 			return;
 		}
-		timer = setTimeout(async () => { const found = await findVerses(q.value).catch(e => (console.warn(e), [])); if (me === run) draw(found) }, wait);
+		timer = setTimeout(async () => { try { const found = await findVerses(q.value); if (me === run) draw(found) }
+			catch (e) { console.warn('Search:', e); if (me === run) { out.innerHTML = '<div class="empty">The search needs the newest version of the app.</div><div class="row"><button class="btn">Reload</button></div>'; out.querySelector('.btn').onclick = () => { persist(); location.reload() } } }
+		}, wait);
 	};
 	go(0);
 	return () => go(200);
