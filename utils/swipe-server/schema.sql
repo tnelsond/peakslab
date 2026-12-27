@@ -63,16 +63,14 @@ CREATE TABLE IF NOT EXISTS flags ( -- a comment or recording reported: by whom, 
 	device TEXT NOT NULL, reason TEXT, ts INTEGER NOT NULL,
 	PRIMARY KEY (kind, item, device)
 );
-CREATE TABLE IF NOT EXISTS views ( -- verses looked at (once a day a device)
-	b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL, n INTEGER NOT NULL,
-	PRIMARY KEY (b, c, v)
-);
-CREATE TABLE IF NOT EXISTS viewed ( -- who has seen which verse (signed in: their id; else the device): each counted once from them for what they've read
-	who TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL, day TEXT, rday TEXT, -- day: when they last saw it (theirs,
-	-- YYYY-MM-DD); rday: in the review
-	PRIMARY KEY (who, b, c, v)
+CREATE TABLE IF NOT EXISTS chapter_views ( -- how many times each chapter's been looked at (once a day a person)
+	b TEXT NOT NULL, c INTEGER NOT NULL, n INTEGER NOT NULL,
+	PRIMARY KEY (b, c)
 ) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS viewed_verse ON viewed (b, c, v); -- (who's seen a verse: without it, every row read each time)
+CREATE TABLE IF NOT EXISTS chapter_viewed ( -- who has been in which chapter (signed in: their id; else the device)
+	who TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, day TEXT, -- day: when they last were (theirs, YYYY-MM-DD); null: before views were counted
+	PRIMARY KEY (who, b, c)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS progress ( -- a signed-in person's friend code, and how far they've read (the app's numbers, JSON)
 	id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, data TEXT NOT NULL, ts INTEGER NOT NULL
 );
@@ -119,9 +117,8 @@ CREATE TABLE IF NOT EXISTS tag_votes ( -- a friend's tagging approved (ok 1) or 
 	PRIMARY KEY (tag, device)
 );
 
--- A database made before viewed's day (December 2026): add it, once
---   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE viewed ADD COLUMN day TEXT"
---   and rday: ... --command "ALTER TABLE viewed ADD COLUMN rday TEXT"
+-- A database from when views were by verse (views, viewed: December 2026): by chapter, once, before the new worker.js:
+-- views-by-chapter.sql
 -- A database made before the masters (tnefar recordings, December 2026): add them, once
 --   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE recordings ADD COLUMN master TEXT; ALTER TABLE comments ADD COLUMN master TEXT"
 -- A rate limit's count by address (by device: each table's _device index)

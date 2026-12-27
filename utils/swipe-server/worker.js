@@ -19,9 +19,9 @@
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
 //   POST /v1/delete  {comment, recording or note: id, d}: yours, gone (its recording too); a note, by whose palace it's in too
 //   POST /v1/flag    {comment, recording or note: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
-//   POST /v1/views   {views: [[b, c, v], ...], review, fill, day, d}: verses looked at, counted once a day a person (day: the app's,
-//                                     YYYY-MM-DD); review: looked at in the review, once a day too; the chapter has them: views {v: n}
-//                                     (fill: [[b, c, v], ...], up to 2000: verses you've read, a view each you aren't counted in yet)
+//   POST /v1/views   {views: [[b, c], ...], fill, day, d}: chapters looked at, counted once a day a person (day: the app's,
+//                                     YYYY-MM-DD); the chapter has how many: seen
+//                                     (fill: [[b, c], ...]: chapters you've read in, a view each you aren't counted in yet)
 //   POST /v1/progress {progress} (signed in): how far you've read, for your friends (the app's own numbers: pct, week, streak, ...)
 //   GET  /v1/state (signed in) -> {data, ts}: what you've read, on every device (the app's own: it merges it with
 //                                     its own and sends it back); data null and ts 0, none yet
@@ -51,7 +51,7 @@
 //   GET  /v1/tagreview?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, links, name, ts, base, was}]: your friends' taggings you
 //                                     haven't judged, and changes to yours (base: yours; was: its links now)
 //   POST /v1/tagreview {tag, ok} (signed in): a friend's tagging approved or not; a change to yours taken (yours becomes it) or not
-//   GET  /v1/viewers?b=gen&c=1&v1=1&v2=1 (signed in) -> [{name, picture, day}]: which of your friends have seen it (day: when
+//   GET  /v1/viewers?b=gen&c=1 (signed in) -> [{name, picture, day}]: which of your friends have been in it (day: when
 //                                     they last did, theirs; null: read before views were counted)
 //   GET  /v1/collabs -> [{id, name, lang, base, by, ts, verses, mine}]: the translations made together (the newest
 //                                     first): each verse anyone's translation of it, as a correction (POST /v1/edit, tr: its id), the
@@ -68,7 +68,6 @@
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
 const LIMIT = {comments: 20, recordings: 120, edits: 200, tags: 600, notes: 30, per: 3600e3}; // At most these an hour from a device (and from an address)
 const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
-const EACH = "json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')"; // (a [b, c, v] of a json_each)
 const ONLINE = 150e3; // Online: the app open (/v1/here) in the last 2½ minutes
 const ASKS = 30; // At most these friend requests a day from a person
 const FLAGS = 3; // Reported by this many people: hidden, until a moderator looks (README)
@@ -217,14 +216,14 @@ export default {
 						EXISTS (SELECT 1 FROM follows WHERE who = ?3 AND whom = recordings.device) AS friend,
 						EXISTS (SELECT 1 FROM flags WHERE kind = 'recording' AND item = recordings.id AND device = ?3) AS flagged FROM recordings WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
 					db.prepare(`SELECT id, tr, v, text, name, ts, device = ?3 AS mine, ${VOTES} FROM edits e WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
-					db.prepare('SELECT v, n FROM views WHERE b = ? AND c = ?').bind(b, c),
+					db.prepare('SELECT n FROM chapter_views WHERE b = ? AND c = ?').bind(b, c),
 				]);
 				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine, ...('liked' in x && {liked: !!x.liked}), ...('edited' in x && {edited: !!x.edited}), ...('flagged' in x && {flagged: !!x.flagged}), ...('friend' in x && {friend: !!x.friend})}));
 				return json(req, {
 					comments: ids(cs.results), recordings: ids(rs.results), edits: ids(es.results),
 					likes: ls.results.map(x => ({...x, mine: !!x.mine})),
 					notes: Object.fromEntries(ns.results.map(x => [x.note, {n: x.n, mine: !!x.mine}])),
-					views: Object.fromEntries(vs.results.map(x => [x.v, x.n])),
+					seen: vs.results[0]?.n || 0,
 				});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/friends') { // You and the people you follow, how far each has read
@@ -259,12 +258,13 @@ export default {
 				const data = p.results[0]?.data ? JSON.parse(p.results[0].data) : null, theirs = who !== user.id, closed = data?.closed || []; // (closed: the rooms only they see: their boards too; no palace: no visitors, no messages)
 				return json(req, {name: u.results[0]?.name || '', data, notes: ns.results.filter(x => !theirs || data && !closed.includes(x.room)).map(x => ({...x, id: String(x.id), mine: !!x.mine}))});
 			}
-			if (req.method === 'GET' && url.pathname === '/v1/viewers') { // Which of your friends have seen a passage, the day each last did
+			if (req.method === 'GET' && url.pathname === '/v1/viewers') { // Which of your friends have been in a chapter, the day each last was
 				if (!user) return bad(req, 'Sign in first', 401);
-				const b = url.searchParams.get('b'), c = +url.searchParams.get('c'), v1 = +url.searchParams.get('v1'), v2 = +url.searchParams.get('v2') || v1;
-				if (!BOOKS.has(b) || !int(c) || !int(v1) || !int(v2) || v2 < v1) return bad(req, 'Which verses?');
-				const r = await db.prepare(`SELECT u.name, u.picture, MAX(x.day) AS day FROM viewed x JOIN follows f ON f.who = ?1 AND f.whom = x.who JOIN users u ON u.id = x.who
-					WHERE x.b = ?2 AND x.c = ?3 AND x.v BETWEEN ?4 AND ?5 GROUP BY x.who ORDER BY day DESC LIMIT 200`).bind(user.id, b, c, v1, v2).all();
+				const b = url.searchParams.get('b'), c = +url.searchParams.get('c');
+				if (!BOOKS.has(b) || !int(c)) return bad(req, 'Which chapter?');
+				// (each friend's row looked up, not everyone's in the chapter)
+				const r = await db.prepare(`SELECT u.name, u.picture, x.day FROM follows f CROSS JOIN chapter_viewed x ON x.who = f.whom AND x.b = ?2 AND x.c = ?3 JOIN users u ON u.id = f.whom
+					WHERE f.who = ?1 ORDER BY x.day DESC LIMIT 200`).bind(user.id, b, c).all();
 				return json(req, r.results);
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/collabs') { // The translations made together
@@ -350,18 +350,18 @@ export default {
 			if (user && await db.prepare('SELECT 1 FROM users WHERE id = ? AND banned = 1').bind(user.id).first()) return bad(req, 'You can’t post here', 403);
 			if (user) p.name = user.name;
 			const now = Date.now();
-			if (url.pathname === '/v1/views') { // Verses looked at: counted, once a day a person (and once a day in the review)
-				const list = (x, max) => [...new Map((Array.isArray(x) ? x : []).slice(0, max).filter(x => Array.isArray(x) && BOOKS.has(x[0]) && int(x[1]) && int(x[2])).map(x => [x.slice(0, 3).join(' '), x.slice(0, 3)])).values()];
-				const vs = list(p.views, 300), rv = list(p.review, 300), fill = list(p.fill, 2000), day = /^\d{4}-\d\d-\d\d$/.test(p.day) ? p.day : new Date().toISOString().slice(0, 10);
-				const yet = `NOT EXISTS (SELECT 1 FROM viewed x WHERE x.who = ?2 AND x.b = json_extract(value, '$[0]') AND x.c = json_extract(value, '$[1]') AND x.v = json_extract(value, '$[2]')`; // (…AND what)
-				const count = (xs, when, ...more) => db.prepare(`INSERT INTO views (b, c, v, n) SELECT ${EACH}, 1 FROM json_each(?1) WHERE ${when} ON CONFLICT (b, c, v) DO UPDATE SET n = n + 1`).bind(JSON.stringify(xs), ...more);
-				// (who has seen each, and the day they last did: viewed; the verses read before views were counted (fill): no day)
-				const mark = (xs, col) => db.prepare(`INSERT INTO viewed (who, b, c, v, ${col || 'day'}) SELECT ?2, ${EACH}, ${col ? '?3' : 'NULL'} FROM json_each(?1) WHERE true
-					ON CONFLICT (who, b, c, v) DO UPDATE SET ${col || 'day'} = COALESCE(excluded.${col || 'day'}, ${col || 'day'})`).bind(JSON.stringify(xs), d, ...(col ? [day] : []));
+			if (url.pathname === '/v1/views') { // Chapters looked at: counted once a day a person (by chapter: a row a verse was most of what the database wrote)
+				const list = x => [...new Map((Array.isArray(x) ? x : []).slice(0, 2000).filter(x => Array.isArray(x) && BOOKS.has(x[0]) && int(x[1])).map(x => [x[0] + x[1], x.slice(0, 2)])).values()]; // (an older app's: [b, c, v])
+				const vs = list([...p.views || [], ...p.review || []]), fill = list(p.fill), day = /^\d{4}-\d\d-\d\d$/.test(p.day) ? p.day : new Date().toISOString().slice(0, 10);
+				const BC = "json_extract(value, '$[0]'), json_extract(value, '$[1]')";
+				const count = (xs, seen, ...more) => db.prepare(`INSERT INTO chapter_views (b, c, n) SELECT ${BC}, 1 FROM json_each(?1)
+					WHERE NOT EXISTS (SELECT 1 FROM chapter_viewed x WHERE x.who = ?2 AND (x.b, x.c) = (${BC})${seen}) ON CONFLICT (b, c) DO UPDATE SET n = n + 1`).bind(JSON.stringify(xs), d, ...more);
 				const st = [];
-				if (vs.length) st.push(count(vs, `${yet} AND x.day IS ?3)`, d, day), mark(vs, 'day')); // (seen today already: not again)
-				if (rv.length) st.push(count(rv, `${yet} AND x.rday IS ?3)`, d, day), mark(rv, 'rday')); // (in the review: its own once a day)
-				if (fill.length) st.push(count(fill, `${yet})`, d), mark(fill, null)); // (not counted from you at all yet: once)
+				// (seen today already: not again)
+				if (vs.length) st.push(count(vs, ' AND x.day >= ?3', day), db.prepare(`INSERT INTO chapter_viewed (who, b, c, day) SELECT ?2, ${BC}, ?3 FROM json_each(?1) WHERE true
+					ON CONFLICT (who, b, c) DO UPDATE SET day = excluded.day WHERE day IS NULL OR day < excluded.day`).bind(JSON.stringify(vs), d, day));
+				// (read before views were counted: once, no day)
+				if (fill.length) st.push(count(fill, ''), db.prepare(`INSERT INTO chapter_viewed (who, b, c) SELECT ?2, ${BC} FROM json_each(?1) WHERE true ON CONFLICT DO NOTHING`).bind(JSON.stringify(fill), d));
 				if (st.length) await db.batch(st);
 				return json(req, {ok: true, filled: fill.length});
 			}

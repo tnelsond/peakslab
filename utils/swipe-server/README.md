@@ -12,7 +12,7 @@ It's a [Cloudflare Worker](https://developers.cloudflare.com/workers/) with a D1
 - recordings: a verse read aloud, in a translation (one per device a verse: recording it again replaces it).
   Listen plays them in place of the phone's speech.
 - corrections: a verse's text as someone thinks it should be, in a translation (one per device a verse)
-- views: how many times each verse has been looked at
+- views: how many times each chapter has been looked at (once a day a person), and by which of your friends
 - friends (both ways: added by friend code, or asked, from the suggestions or by email, and accepted), how far each
   signed-in person has read, and when they last had the app open (who's online)
 
@@ -72,7 +72,7 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - `POST /v1/comment {b, c, v1, v2, name, text, d}`; spoken, a multipart form with `tr`, `dur` (seconds) and `audio` (the file) too
 - `POST /v1/recording` (multipart) `{b, c, v1, v2, tr, name, dur, d, audio}`
 - `POST /v1/edit {b, c, v, tr, text, name, d}` (empty `text`: taken back)
-- `POST /v1/views {views: [[b, c, v], ...], d}`: verses looked at; `GET /v1/chapter` has them as `views: {v: n}`
+- `POST /v1/views {views: [[b, c], ...], d}`: chapters looked at; `GET /v1/chapter` has how many times: `seen`
 - Friends (signed in): `POST /v1/progress {progress}`, `POST /v1/follow {code, off}`, `GET /v1/friends` → `{me, friends: [{code, name, picture, progress, ts}]}`. Adding a code makes friends both ways; removing, too.
   Each person gets a friend code the first time their progress is sent.
 - Translating together: `GET /v1/collabs`, `POST /v1/collab {name, lang, base}` → `{id}`. A collaborative translation's verses are corrections (`POST /v1/edit` with `tr` its id), the most approved one shown.

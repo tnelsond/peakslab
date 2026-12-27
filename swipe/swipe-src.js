@@ -389,7 +389,7 @@ function markRead(b, c, v1, v2, count = true, st = S) {
 			if (set.has(v) && !st.readDay.k.includes(k)) st.again[k] = (st.again[k] || 0) + 1;
 			if (!st.readDay.k.includes(k)) st.readDay.k.push(k);
 			st.days[d] = (st.days[d] || 0) + 1;
-			if (st === S && (S.track || 'read') === 'read') views.add(b, c, v); // (read: a view, however quickly)
+			if (st === S && (S.track || 'read') === 'read') views.add(b, c); // (read: a view, however quickly)
 		}
 		set.add(v);
 	}
@@ -975,7 +975,7 @@ const social = {
 			// (yours still in the outbox: as if sent)
 			// (views not sent yet, or in the outbox: counted, as they will be)
 			views.unsent(d, b, c);
-			if (d.views) for (const [, , v] of (await outbox.all().catch(() => [])).filter(o => o.path === 'views').flatMap(o => [...o.body.views, ...(o.body.review || [])].filter(x => x[0] === b && x[1] === c))) d.views[v] = (d.views[v] || 0) + 1;
+			if (d.seen != null) d.seen += (await outbox.all().catch(() => [])).filter(o => o.path === 'views' && o.body.views.some(x => x[0] === b && x[1] === c)).length;
 			for (const {key, path, body: x, ts} of await outbox.all().catch(() => [])) {
 				if (x.b !== b || x.c !== c) continue;
 				const it = {...x, id: key, ts, mine: true, pending: true, likes: 0, name: x.name || myName(), ...(x.audio instanceof Blob && {audio: key.replace('out:', 'idb:out') + 'a'})};
@@ -1037,7 +1037,7 @@ const social = {
 		const likes = d.likes.filter(over);
 		return {likes: likes.reduce((n, l) => n + l.n, 0), liked: likes.some(l => l.mine && l.v1 === card.v1 && l.v2 === card.v2),
 			comments: [...d.comments.filter(over).filter(m => myLangs().includes(langOf(m.tr || ''))), ...jotsOn(card)].sort((x, y) => x.ts - y.ts), notes: d.notes || {}, offline: d.offline,
-			views: d.views && Object.entries(d.views).reduce((n, [v, k]) => n + (+v >= card.v1 && +v <= card.v2 ? k : 0), 0),
+			views: d.seen, // (its chapter's)
 			recordings: (d.recordings || []).filter(over), edits: (d.edits || []).filter(e => e.v >= card.v1 && e.v <= card.v2 && !e.mine)};
 	},
 };
@@ -1561,17 +1561,17 @@ async function fillCounts(el, card) {
 	m.innerHTML = social.shared() && s.views != null ? `<button class="vw">${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}</button>` : '';
 	m.querySelector('.vw')?.addEventListener('click', () => openViews(card, s.views));
 }
-// A passage's views: how many, how many times you've read it, and which of your friends have seen it (and when)
+// A passage's: its chapter's views, how many times you've read it, and which of your friends have been in the chapter (and when)
 async function openViews(card, n) {
 	const {b, c, v1, v2} = card, t = Math.min(...versesOf(b, c).filter(v => v >= v1 && v <= v2).map(v => timesRead(b, c, v)), Infinity);
-	const s = sheet(`Views · ${esc(bookName(b))} ${refText(b, c, v1, v2)}`, `<div class="set">
-		<p><b>${n.toLocaleString()}</b> view${n === 1 ? '' : 's'}</p>
-		<p>${t && t < Infinity ? `You’ve read it <b>${t === 1 ? 'once' : `${t} times`}</b>` : 'You haven’t read it yet'}</p>
-		<h4>Your friends who’ve seen it</h4><div class="rows" id="vwho"><p class="legend">Loading…</p></div></div>`);
+	const s = sheet(`Views · ${esc(bookName(b))} ${c}`, `<div class="set">
+		<p><b>${n.toLocaleString()}</b> <span>${n === 1 ? 'view of this chapter' : 'views of this chapter'}</span></p>
+		<p><b translate="no">${refText(b, c, v1, v2)}</b> · ${t && t < Infinity ? `<span>You’ve read it</span> <b>${t === 1 ? 'once' : `${t} times`}</b>` : '<span>You haven’t read it yet</span>'}</p>
+		<h4>Your friends who’ve been in this chapter</h4><div class="rows" id="vwho"><p class="legend">Loading…</p></div></div>`);
 	const box = s.querySelector('#vwho');
 	if (!S.auth) return box.innerHTML = '<p class="legend">Sign in (Settings) to see which of your friends have.</p>';
 	try {
-		const r = await net(`${server()}/v1/viewers?b=${b}&c=${c}&v1=${v1}&v2=${v2}`, {headers: authed()});
+		const r = await net(`${server()}/v1/viewers?b=${b}&c=${c}`, {headers: authed()});
 		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
 		const fs = await r.json(), day = d => !d ? 'before views were counted' : d === today() ? 'today' : d === today(1) ? 'yesterday' : new Date(d + 'T12:00').toLocaleDateString();
 		box.innerHTML = fs.map(f => `<div class="trrow">${f.picture ? `<img class="me" src="${esc(f.picture)}" alt="" referrerpolicy="no-referrer">` : `<span class="av" style="background:hsl(${hue(f.name)} 55% 48%)">${esc((f.name || '?')[0].toUpperCase())}</span>`}<span class="nm"><b>${esc(f.name || 'Anonymous')}</b><small>${day(f.day)}</small></span></div>`).join('')
@@ -1588,53 +1588,49 @@ async function notesFor(card) {
 	}));
 	return out.filter(Boolean);
 }
-// ---- Views: each verse you look at (2 seconds or more), once a day a device; sent now and then ----
+// ---- Views: each chapter you look at (a verse of it for 2 seconds, or read), once a day; sent now and then. (Which verses
+// you've read, and how often, is kept here: S.read, S.again; the server's only told the chapter) ----
 const views = (() => {
 	const q = [];
 	let timer = null;
 	const flush = keepalive => {
 		clearTimeout(timer); timer = null;
 		if (!q.length || !server()) return;
-		const xs = q.splice(0);
-		social.post('views', {views: xs.filter(x => !x[3]).map(x => x.slice(0, 3)), review: xs.filter(x => x[3]).map(x => x.slice(0, 3)), day: today()}, {keepalive}).catch(() => {});
+		social.post('views', {views: q.splice(0).map(x => x.slice(0, 2)), day: today()}, {keepalive}).catch(() => {});
 	};
 	addEventListener('visibilitychange', () => document.hidden && flush(true));
-	// A verse seen: counted once a day (the server: once a day a person, whatever the device), and once a day in the review;
-	// here at once too (the chapter's counts, as the server will have them)
-	const add = (b, c, v, review = false) => {
+	// Counted here at once too (as the server will: once a day a person, whatever the device)
+	const add = (b, c) => {
 		if (!server()) return;
 		if (S.viewed?.day !== today()) S.viewed = {day: today(), k: []};
-		const k = `${review ? 'review ' : ''}${b} ${c}:${v}`; // (once a day reading, once a day in the review)
+		const k = `${b} ${c}`;
 		if (S.viewed.k.includes(k)) return;
 		S.viewed.k.push(k);
-		const x = [b, c, v, review];
+		const x = [b, c];
 		q.push(x);
 		social.chapter(b, c).then(d => count(d, x)).catch(() => {});
 		timer ||= setTimeout(flush, 15000); // (sent 15 seconds after the first, however many come meanwhile)
 	};
-	// A card looked at (2 seconds): its verses seen. (A verse marked read is seen too: markRead)
+	// A card looked at (2 seconds): its chapter seen. (A verse marked read: it is too: markRead)
 	const shown = card => setTimeout(async () => {
 		if (current !== card || !server()) return;
-		for (let v = card.v1; v <= card.v2; v++) add(card.b, card.c, v, !!card.review || card.kind === 'tagrev');
+		add(card.b, card.c);
 		persist();
 		await social.chapter(card.b, card.c).catch(() => {});
 		if (current === card && card.kind === 'passage') fillCounts(deck.querySelector('.card:last-child'), card);
 	}, 2000);
-	// (one not sent yet counted in a chapter's counts: once, whether here or when they're fetched)
-	const count = (d, x) => { if (d.views && x.in !== d) { d.views[x[2]] = (d.views[x[2]] || 0) + 1; x.in = d } };
+	// (one not sent yet counted in a chapter's: once, whether here or when it's fetched)
+	const count = (d, x) => { if (d.seen != null && x.in !== d) { d.seen++; x.in = d } };
 	return Object.assign(shown, {add, unsent: (d, b, c) => q.filter(x => x[0] === b && x[1] === c).forEach(x => count(d, x))});
 })();
-// The verses you've read: a view each that you aren't counted in yet (read before views were counted), once for
+// The chapters you've read in: a view each that you aren't counted in yet (read before views were counted), once for
 // each of you (signed in, or this device); the server knows whose views it has, so other devices count nothing more
 async function fillViews() {
 	const who = S.auth?.id || S.device;
 	if (S.viewsFilled === who || !server()) return;
-	const all = [];
-	for (const [b, cs] of Object.entries(trackOf('read').read || {})) for (const [c, r] of Object.entries(cs)) for (const v of expand(r)) all.push([b, +c, v]);
-	for (let i = 0; i < all.length; i += 2000) {
-		const r = await net(`${server()}/v1/views`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({views: [], fill: all.slice(i, i + 2000), d: S.device})});
-		if (!r.ok || (await r.json()).filled == null) return; // (a server from before fill: next time)
-	}
+	const fill = Object.entries(trackOf('read').read || {}).flatMap(([b, cs]) => Object.keys(cs).map(c => [b, +c]));
+	const r = await net(`${server()}/v1/views`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({views: [], fill, d: S.device})});
+	if (!r.ok) return; // (next time)
 	S.viewsFilled = who; persist(); social.reset();
 }
 
@@ -1656,7 +1652,7 @@ const sendProgress = (() => {
 	const send = keepalive => { clearTimeout(t); t = null; sync(); return S.auth && server() ? net(`${server()}/v1/progress`, {method: 'POST', keepalive, headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({progress: progress(), d: S.device})}).catch(() => {}) : Promise.resolve() };
 	addEventListener('visibilitychange', () => document.hidden && t && send(true));
 	addEventListener('online', () => send(false));
-	return {soon: () => { t ||= setTimeout(send, 20000) }, now: () => send(false)};
+	return {soon: () => { t ||= setTimeout(send, 120e3) }, now: () => send(false)};
 })();
 // ---- Your reading on every device (signed in): each track's verses read, times again, days, places, saved
 // verses, kept on the server; the server's merged with this device's (verses read: both; counts: the higher;
