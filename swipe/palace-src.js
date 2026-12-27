@@ -1100,7 +1100,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		P.hung.forEach((x, i) => {
 			const [w, t, y, k] = slots[i], big = k > 2, a = big ? 0 : (rnd() - .5) * .05, [px, , pz] = on(w, t, y), c = Math.cos(a) * k, s = Math.sin(a) * k, r = .62 * k, far = big ? 18 : 4.5;
 			at(px, y, pz, w.ry, k, () => { box(0, -.5, .02, 1.3, 1, .05, big ? AU : 0x6a4426, big ? GOLD : PLANK); if (!x) box(0, -.45, .05, 1.2, .9, .01, 0x3a2a1c, CLOTH) }, 0, a);
-			if (!x) return guest ? 0 : say(px, y, pz, r, 'An empty frame', 'For a verse, or words of your own', () => chooseVerse(null, i), 'Fill it', {far, alt: ['Write on it', () => writeWords(null, i)]});
+			if (!x) return guest ? 0 : say(px, y, pz, r, 'An empty frame', 'For a verse, or words of your own', () => chooseVerse(null, i), 'Find a verse', {far, alt: ['Write on it', () => writeWords(null, i)]});
 			P.papers.push({...x, q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([p, q]) => on(w, t + p * .6 * c - q * .45 * s, y + p * .6 * s + q * .45 * c, .052 * k))});
 			say(px, y, pz, r, titleOf(x), x.id ? guest ? `${guest.name} wrote it` : 'You wrote it' : guest ? `${guest.name} ${x.at ? 'saved' : 'highlighted'} it` : x.at ? 'You saved it' : demo ? 'As if you’d saved it' : 'You highlighted it', () => openVerse(x, i), x.id && !guest ? 'Edit' : 'Read', {far, ...(guest ? {} : {alt: ['Change it', () => chooseVerse(x, i)]}), raw: !!x.id});
 		});
@@ -1272,7 +1272,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// Words of your own on the wall: new ones (into frame i, where old is), or p's changed
 	function writeWords(p, i, old) {
 		document.exitPointerLock?.();
-		const key = place_.key, s = sheet('Words of your own', `<p class="legend">A prayer, a thought, a promise to remember.${mineShown() && !L.shut && !isShut(key) ? ' Friends who visit can read it.' : ''}</p>${p ? `<div class="row">${i == null ? '' : '<button class="btn" id="chg">Another in its place</button><button class="btn" id="down">Take it down</button>'}<button class="btn" id="del">Delete it</button></div>` : ''}`,
+		const key = place_.key, s = sheet('Words of your own', `<p class="legend">A prayer, a thought, a promise to remember.${mineShown() && !L.shut && !isShut(key) ? ' Friends who visit can read it.' : ''}</p>${p ? `<div class="row">${i == null ? '' : '<button class="btn" id="chg">Another in its place</button><button class="btn" id="down">Take it down</button>'}<button class="btn" id="del">Delete it</button></div>` : i == null ? '' : '<div class="row"><button class="btn" id="chg">Find a verse instead</button></div>'}`,
 			{foot: `<div class="compose"><textarea rows="4" maxlength="400" placeholder="Write it here">${esc(p?.text || '')}</textarea><button class="post">${p ? 'Save' : 'Put it up'}</button></div>`});
 		const ta = s.querySelector('textarea'), on = (q, f) => { const b = s.querySelector(q); if (b) b.onclick = f }, set = (id, o) => { (S.walls ||= {})[id] = {...S.walls[id], ...o, ts: Date.now()}; persist() }, done = () => { s.close(); keep(); redraw() };
 		ta.focus();
@@ -1282,35 +1282,32 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			else { const id = newId(); set(id, {room: key, text, at: Date.now()}); if (i != null) swap(key, i, old, {b: key, id, text}) }
 			done();
 		});
-		on('#chg', () => { s.close(); chooseVerse(p, i) });
+		on('#chg', () => { s.close(); chooseVerse(p || old, i) });
 		on('#down', () => { swap(key, i, p, null); done() });
 		on('#del', () => { if (confirm('Delete it?')) { set(p.id, {text: ''}); done() } });
+	}
+	// Any verse in the Bible: a reference, or words in it, typed in s's box (what's in .kept hidden meanwhile). It's saved too,
+	// which is what keeps it on the wall
+	const FIND = '<input class="goto-q" type="search" placeholder="John 3:16, or words to find" autocomplete="off" enterkeyhint="search"><div class="hits"></div>';
+	function anyVerse(s, key, then) {
+		const q = s.querySelector('.goto-q'); if (!q) return;
+		const c = catOf(key), out = s.querySelector('.hits'), find = finder(q, out, x => { if (c) fileIn(c.id, x, true); else saveToo(x); then(x) });
+		q.oninput = () => { s.querySelector('.kept').hidden = !!q.value.trim(); find() };
+		q.onkeydown = e => { if (e.key === 'Enter') { q.blur(); const xs = out.querySelectorAll('.hit'); if (xs.length === 1) xs[0].click() } };
 	}
 	// Another for a frame (old's there now): a verse you've saved or highlighted, or what you've written, this room's first; new words; or none
 	function chooseVerse(old, i) {
 		document.exitPointerLock?.();
 		const key = place_.key, all = x => `${x.b} ${vkey(x)}`, up = new Set(place_.hung.filter(Boolean).map(all));
 		const mine = versesFor(key).filter(x => !old || all(x) !== all(old)), here = new Set([...mine, ...old ? [old] : []].map(all)), xs = [...mine, ...(demo ? [] : [...CANON.filter(has), ...cats().map(c => 'my:' + c.id), ...HALLS].filter(b => b !== key).flatMap(versesFor)).filter(x => !here.has(all(x)) && here.add(all(x)))].slice(0, 300);
-		const s = sheet(old ? 'In its place' : 'For this frame', `<div class="row"><button class="btn" id="own">Write your own</button>${old ? '<button class="btn" id="down">Take it down</button>' : ''}</div>`
-			+ (demo ? '' : '<input class="goto-q" type="search" placeholder="John 3:16, or words to find" autocomplete="off" enterkeyhint="search"><div class="at"></div><div class="hits"></div>') + '<div class="kept">'
+		const s = sheet(old ? 'In its place' : 'For this frame', (demo ? '' : FIND) + `<div class="kept"><div class="row"><button class="btn" id="own">Write your own</button>${old ? '<button class="btn" id="down">Take it down</button>' : ''}</div>`
 			+ xs.map((x, j) => `${j === mine.length ? '<div class="sec">From other rooms</div>' : ''}<button class="saved-item" data-j="${j}"><b>${esc(titleOf(x))}${up.has(all(x)) ? ' · ' + i18n.tr('on the wall') : ''}</b><small translate="no"></small></button>`).join('')
 			+ `<p class="legend">Save or highlight a verse while you’re reading, and it’s here to choose.</p></div>`);
 		const put = x => { s.close(); swap(key, i, old, x); redraw() };
 		s.querySelector('#own').onclick = () => { s.close(); writeWords(null, i, old) };
 		if (old) s.querySelector('#down').onclick = () => put(null);
 		listed(s, xs, put);
-		// (any verse in the Bible: a reference, or words in it. It's saved too, which is what keeps it on the wall)
-		const q = s.querySelector('.goto-q'); if (!q) return;
-		const at = s.querySelector('.at'), take = x => { const c = catOf(key); if (c) fileIn(c.id, x, true); else saveToo(x); put(x) }, find = finder(q, s.querySelector('.hits'), take);
-		q.oninput = () => {
-			const r = refOf(q.value, CANON), x = r?.v && {b: r.b, c: r.c, v1: r.v, v2: r.v2};
-			s.querySelector('.kept').hidden = !!q.value.trim();
-			at.innerHTML = x ? `<button class="saved-item" data-j="0"><b>${esc(titleOf(x))}</b><small translate="no"></small></button>` : '';
-			s.querySelector('.hits').hidden = !!x;
-			if (x) listed(at, [x], take);
-			find();
-		};
-		q.onkeydown = e => { if (e.key === 'Enter') { q.blur(); at.firstElementChild?.click() } };
+		anyVerse(s, key, put);
 	}
 	// (a list's rows: each verse's words, and what a tap does)
 	function listed(s, xs, tap) {
@@ -1330,9 +1327,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function openCat(c) {
 		document.exitPointerLock?.();
 		const key = 'my:' + c.id, xs = versesFor(key), on = (q, f) => { const b = s.querySelector(q); if (b) b.onclick = f };
-		const s = sheet(raw(c.name), (guest ? '' : `<div class="row"><button class="btn" id="own">Write your own</button><button class="btn" id="name">Rename</button>${mineShown() ? `<button class="btn" id="hid">${isShut(key) ? 'Let friends see it' : 'Hide it from friends'}</button>` : ''}<button class="btn" id="del">Delete the room</button></div>`)
-			+ xs.map((x, j) => `<button class="saved-item" data-j="${j}"><b>${esc(titleOf(x))}</b><small translate="no"></small></button>`).join('') + (guest ? '' : '<p class="legend">To put a verse here: hold Like while you’re reading it.</p>'));
-		listed(s, xs, x => { s.close(); openVerse(x) });
+		const s = sheet(raw(c.name), (guest || demo ? '' : FIND) + '<div class="kept">' + (guest ? '' : `<div class="row"><button class="btn" id="own">Write your own</button><button class="btn" id="name">Rename</button>${mineShown() ? `<button class="btn" id="hid">${isShut(key) ? 'Let friends see it' : 'Hide it from friends'}</button>` : ''}<button class="btn" id="del">Delete the room</button></div>`)
+			+ xs.map((x, j) => `<button class="saved-item" data-j="${j}"><b>${esc(titleOf(x))}</b><small translate="no"></small></button>`).join('') + (guest ? '' : '<p class="legend">To put a verse here: find it above, or hold Like while you’re reading it.</p>') + '</div>');
+		listed(s, xs, x => { s.close(); openVerse(x) }); anyVerse(s, key, () => { s.close(); keep(); redraw(); openCat(c) });
 		on('#own', () => { s.close(); writeWords() });
 		on('#name', () => { const n = prompt('A name for the room: Healing, Promises…', c.name)?.replace(/\s+/g, ' ').trim().slice(0, 40); if (n) { setCat(c.id, {name: n}); s.close(); keep(); redraw() } });
 		on('#hid', () => { setShut(key, !isShut(key)); s.close(); redraw() });

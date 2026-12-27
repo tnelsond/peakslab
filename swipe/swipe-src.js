@@ -2872,9 +2872,14 @@ function openSaved(cat = null) {
 // you've read it; or type a reference (john 3:16, 1 co 13, rev), the books narrowing as you type
 const norm = x => String(x).toLowerCase().replace(/[\s.]/g, '');
 // A reference typed (john 3:16-17, 1 co 13, rev): {b, c, v, v2}, as much of it as there is; null: no such book
+// (a book's usual short forms, beyond its name's first letters: phi 2.3, 1 cor 13, jn 3:16)
+const SHORT = Object.fromEntries(('gen gn,exo ex,lev lv,num nm nb,deu dt,jos jsh,jdg jg jdgs,rut rt ru,1sa 1sm,2sa 2sm,1ki 1kgs 1kg,2ki 2kgs 2kg,1ch 1chr,2ch 2chr,job jb,psa ps pss psalm,pro pr prv,ecc ec qoh,sol sos sg ss song canticles,isa is,jer jr,lam la,eze ezk,dan dn,hos ho,joe jl,amo am,oba ob,jon jnh,mic mi,nah na,hab hb,zep zp,hag hg,zec zc zch,mal ml,' +
+	'mat mt,mar mk mrk,luk lk,joh jn jhn,act ac,rom rm ro,1co 1cor,2co 2cor,gal ga,phi php phil pp,col cl,1th 1thess,2th 2thess,1ti 1tm,2ti 2tm,tit ti,phm phlm pm philem,jam jas jm,1pe 1pt 1pet,2pe 2pt 2pet,1jo 1jn 1jhn,2jo 2jn 2jhn,3jo 3jn 3jhn,jud jd jde,rev rv re apocalypse').split(',').flatMap(l => { const [b, ...xs] = l.split(' '); return [b, ...xs].map(x => [x, b]) }));
 function refOf(q, bs) {
-	const m = /^\s*(.*?)\s*(?:(\d+)(?:\s*[:.]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?)?\s*$/.exec(q), name = m[1] || '', xs = name ? bookMatch(name, bs.filter(has)) : [], b = xs.find(x => norm(bookName(x)) === norm(name)) || xs[0];
+	q = q.replace(/^\s*(i{1,3})\s+(?=\p{L})/iu, (_, n) => n.length + ' '); // (II Tim)
+	const m = /^\s*(.*?)\s*(?:(\d+)(?:\s*[:.,\s]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?)?\s*$/.exec(q), name = m[1] || '', xs = name ? bookMatch(name, bs.filter(has)) : [], s = SHORT[norm(name)], b = xs.find(x => norm(bookName(x)) === norm(name)) || (bs.includes(s) && has(s) ? s : xs[0]);
 	if (!b) return null;
+	if (m[2] > 1 && !m[3] && chaptersOf(b).length === 1) [m[2], m[3]] = [1, m[2]]; // (Jude 3)
 	const c = m[2] && chaptersOf(b).includes(+m[2]) ? +m[2] : null, vs = c ? versesOf(b, c) : [], v = vs.includes(+m[3]) ? +m[3] : null;
 	return {b, c, v, v2: v && +m[4] > v && vs.includes(+m[4]) ? +m[4] : v};
 }
@@ -2919,8 +2924,17 @@ function finder(q, out, tap) {
 		out.querySelectorAll('.hit').forEach(b => b.onclick = () => { finder.last = q.value.trim(); const {b: bk, c, v1, v2} = f.xs[+b.dataset.j]; tap({b: bk, c, v1, v2}) });
 		const m = out.querySelector('.more'); if (m) m.onclick = () => draw(found, at, n + 200);
 	};
+	// A reference (phi 2.3, 1 cor 13): its verse, or the chapter's, to tap
+	const refs = async ({b, c, v, v2}, me) => {
+		const xs = v ? [[v, v2]] : versesOf(b, c).map(x => [x, x]), t = activeTexts().find(t => t.books.has(b));
+		out.innerHTML = xs.map(([v1, v2], i) => `<button class="saved-item hit" data-j="${i}" translate="no"><b>${esc(bookName(b))} ${refText(b, c, v1, v2)}</b><small lang="${langOf(t.path)}"></small></button>`).join('');
+		const bs = out.querySelectorAll('.hit');
+		bs.forEach((x, i) => x.onclick = () => { finder.last = q.value.trim(); tap({b, c, v1: xs[i][0], v2: xs[i][1]}) });
+		const ch = await t.chapter(b, c); if (me === run) bs.forEach((x, i) => x.lastElementChild.textContent = spoken(verseIn(t, ch, b, c, xs[i][0])?.text));
+	};
 	const go = wait => {
-		const me = ++run; clearTimeout(timer);
+		const me = ++run, r = refOf(q.value, CANON); clearTimeout(timer);
+		if (r?.c) return refs(r, me).catch(e => console.warn(e));
 		if ([...q.value.trim()].length < 2) { // (nothing typed: the last one, to go back to)
 			out.innerHTML = !q.value && finder.last ? `<div class="chips"><button class="chip" translate="no">🔍 ${esc(finder.last)}</button></div>` : '';
 			const b = out.querySelector('.chip'); if (b) b.onclick = () => { q.value = finder.last; q.dispatchEvent(new Event('input')) };
@@ -2944,7 +2958,7 @@ function openGoto(b0 = null, c0 = null, here = null) {
 	function draw() {
 		h.innerHTML = crumb();
 		if (!b) { // The books
-			const bs = bookMatch(q.value.replace(/\s*\d+([:.]\d*)?\s*$/, ''), T.books);
+			const bs = refOf(q.value, T.books)?.c ? [] : bookMatch(q.value, T.books);
 			if (q.value.trim() && !bs.length) return box.innerHTML = ''; // (words, not a book)
 			box.innerHTML = `<p class="legend"><a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a> · ${R ? `Recording ${esc(label(rec.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve ${T.word}.</p>
 				<div class="shelf">${bs.map(x => `<button data-b="${x}" class="${x === jb ? 'here' : ''} ${T.count(x) >= totalVerses(x) ? 'done' : ''}">${avatar(x)}${esc(bookName(x))}${x === jb ? '<small class="now">Your journey</small>' : ''}</button>`).join('')}</div>`;
