@@ -486,7 +486,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	};
 	// ---- What you've earned ----
 	// {seen: {"gen 7 ark": 1}: given to you, and yours; queue: [things]: given, not put down yet; bag: [things]: put away; put: {thing: {at: place, x, z, r}}: where you put it (else its usual spot, in its own room); did: {comment: n}:
-	// what you've posted; rooms: {place: {w: "stone#aabbcc", f, s, edge}}: how you've decorated it; walls: {gen: {pin:
+	// what you've posted; rooms: {place (and 'gen bare': before its book's finished, so its own look is still to come): {w: "stone#aabbcc", f, s, edge}}: how you've decorated it; walls: {gen: {pin:
 	// {frame: verse}, off: [verses]}}: the verses you chose for a room's frames, and the ones they took the place of}
 	const blank = o => { for (const k of ['seen', 'put', 'did', 'rooms', 'walls']) o[k] ||= {}; o.queue ||= []; o.bag ||= []; return o };
 	const L = blank(load('swipe-palace', {})), trial = blank({queue: ['gen 7 ark', 'gen x2', 'hall f3']});
@@ -547,9 +547,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const paints = () => { numbers(); return PAINTS.map(([c, name, sub, test]) => ({key: 'c ' + c, c, name, sub, paint: true, won: !!test(mine)})) };
 	const colours = () => ['f4ecd8', 'd8c4a0', '8d8a86', ...PAINTS.map(x => x[0]).filter(c => demo ? demo === 'all' || hue(c) % 2 : L.seen['c ' + c])];
 	// The materials you have, of a kind (w, f, s, edge)
-	function stock(kind) {
-		const xs = {w: ['stone', 'plaster'], f: ['plank', 'rock'], s: ['noon'], edge: ['none']}[kind];
-		for (const b of CANON) if (finished(b)) { const p = ROOMS[b].split('|'), [, ...edge] = p[6].split(' '); xs.push(...{w: [p[2].split('#')[0]], f: [p[3].split('#')[0]], s: [p[4].split('+')[0]], edge}[kind]) }
+	// (bare: a room whose book isn't finished: only what everyone has)
+	function stock(kind, bare) {
+		const xs = {w: ['stone', 'plaster', 'plank'], f: ['plank', 'rock', 'straw'], s: ['noon', 'dusk'], edge: ['none', 'pots', 'candles']}[kind];
+		if (!bare) for (const b of CANON) if (finished(b)) { const p = ROOMS[b].split('|'), [, ...edge] = p[6].split(' '); xs.push(...{w: [p[2].split('#')[0]], f: [p[3].split('#')[0]], s: [p[4].split('+')[0]], edge}[kind]) }
 		return new Set(xs);
 	}
 	// All you've earned and not yet been given: given now. The first time ever, for someone who's read a lot already,
@@ -813,12 +814,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			const n = WINGS[wing][1];
 			[P.name, , wall, floor] = WINGS[wing]; sky = 'noon+' + WINGS[wing][4]; sides = 4; rx = 3.4; rz = Math.ceil(n / 2) * 1.7 + 2; H = 4.4; P.sub = 'Your Bible palace';
 		} else { [sides, rx, rz, H, wall, floor, sky] = [8, 11, 11, 7, 'marble', 'marble#d8d0c4', 'gold+dome']; P.name = 'The great hall'; P.sub = 'Your Bible palace'; decor = ['columns'] }
-		const dec = !P.bare && K().rooms[key] || {}, [sky0_, roof] = sky.split('+'), skyName = dec.s || sky0_;
+		const dec = K().rooms[P.deco = P.bare ? key + ' bare' : key] || {}, [sky0_, roof] = sky.split('+'), skyName = dec.s || sky0_;
 		P.was = {w: wall, f: floor, s: sky0_, edge: decor[0]}; // (as it comes)
 		wall = dec.w || wall; floor = dec.f || floor;
 		if (dec.edge) decor = dec.edge === 'none' ? [] : [dec.edge];
 		const [wc, wm] = mat(WALLS, wall), [fc, fm] = mat(FLOORS, floor), kind = wall.split('#')[0];
-		P.sky = SKIES[skyName]; P.roof = roof;
+		P.sky = SKIES[skyName]; P.roof = roof; if (roof) H = Math.max(H, DH + 1.15); // (under a roof: above the signs over the doors)
 		const accent = room ? hex(hueOf(key), .55, .5) : AU;
 		// Walls, from the south one round: their middle, the way in (nx, nz), along (ax, az)
 		for (let i = 0; i < sides; i++) {
@@ -1040,7 +1041,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const CSS_ = `#palace{position:fixed;inset:0;z-index:9;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;color:#fff;font:15px/1.35 var(--font)}
 #palace canvas{width:100%;height:100%;display:block;outline:0}#palace .veil{position:absolute;inset:0;background:#000;transition:opacity .18s;pointer-events:none}
-#palace .ttl{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 12px);text-shadow:0 1px 5px #000;pointer-events:none}#palace .ttl b{font-size:20px;display:block}
+#palace .ttl{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 12px);text-shadow:0 1px 5px #000;pointer-events:none}#palace .ttl b{font-size:20px;display:block}@media(max-width:560px){#palace .ttl{top:calc(env(safe-area-inset-top) + 54px)}#palace .tape{top:calc(env(safe-area-inset-top) + 104px)!important}}
 #palace .btns{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:8px}#palace button{border:0;border-radius:999px;background:#0008;color:#fff;padding:9px 15px;font:600 14px/1 var(--font)}
 #palace .dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fffc;box-shadow:0 0 3px #000;pointer-events:none}
 #palace .card_{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);max-width:min(440px,88vw);background:#0b0910cc;border-radius:16px;padding:11px 18px;text-align:center}#palace .card_[hidden]{display:none}#palace .card_ b{font-size:17px;display:block}#palace .card_ small{opacity:.8;display:block}#palace .card_ button{background:var(--accent);margin:8px 2px 0}#palace .card_ button~button{background:#fff3}#palace kbd{font:600 11px/1 system-ui;opacity:.7;border:1px solid #fff6;border-radius:4px;padding:1px 4px;margin-left:3px}#palace [data-b=new]:not([hidden]){display:flex;align-items:center;gap:5px}#palace [data-b=new] i{font-style:normal}#palace [hidden]{display:none}#palace .card_{width:max-content;max-width:min(94vw,440px)}
@@ -1048,7 +1049,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 #palace .tape{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 58px);transform:translateX(-50%);background:#000a;border-radius:999px;padding:6px 14px;font-size:13px;white-space:nowrap}#palace .tape[hidden]{display:none}
 #palace .stk{position:absolute;margin:-56px;width:112px;height:112px;border-radius:50%;border:2px solid #fff5;background:#0003;pointer-events:none;display:none}#palace .stk i{position:absolute;left:32px;top:32px;width:44px;height:44px;border-radius:50%;background:#fff8}
 #palace .tip{position:absolute;left:16px;bottom:16px;animation:fade 1s 14s reverse forwards;font-size:12.5px;opacity:.75;text-shadow:0 1px 3px #000;pointer-events:none}@media (pointer:coarse){#palace .tip{display:none}}
-.pal-row{display:grid;grid-template-columns:30px 1fr auto;gap:0 10px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);padding:7px 0;text-align:left;font-size:14px}.pal-row .avatar{width:30px;height:30px;padding:2px;background:conic-gradient(var(--g1) calc(var(--p)*1%),var(--line) 0)}.pal-row .avatar b{font-size:8.5px;border-width:1.5px}.pal-row small{color:var(--muted)}`;
+.pal-row{display:grid;grid-template-columns:30px 1fr auto;gap:0 10px;align-items:center;width:100%;border:0;border-bottom:1px solid var(--line);background:none;color:var(--text);padding:7px 0;text-align:left;font-size:14px}.pal-row .avatar{width:30px;height:30px;padding:2px;background:conic-gradient(var(--g1) calc(var(--p)*1%),var(--line) 0)}.pal-row .avatar b{font-size:8.5px;border-width:1.5px}.pal-row small{color:var(--muted)}.pal-how{display:grid;grid-template-columns:auto 1fr;gap:10px 16px;align-items:center;margin:14px 0}.pal-how>:nth-child(odd){text-align:center;font-size:18px;white-space:nowrap}.pal-how kbd{font:600 12px/1 system-ui;border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;padding:5px 8px;margin:0 1px;display:inline-block}`;
 	const q$ = s => el?.querySelector(s);
 
 	function program(vs, fs) {
@@ -1158,19 +1159,18 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		s: ['Light', {dawn: 'Dawn', noon: 'Noon', gold: 'Golden', dusk: 'Dusk', red: 'Red', night: 'Night', storm: 'Storm', aurora: 'Aurora'}],
 		edge: ['In the corners', {none: 'Nothing', flowers: 'Flowers', willows: 'Willows', columns: 'Columns', goldcolumns: 'Gold columns', banners: 'Banners', torches: 'Torches', candles: 'Candles', shelves: 'Shelves', pots: 'Pots', barrels: 'Barrels', rocks: 'Rocks', trellis: 'Roses', crystals: 'Crystals'}]};
 	function openDecor() {
-		if (place_.bare) return toast(`Finish ${place_.name} to decorate its room`);
 		document.exitPointerLock?.();
-		const key = place_.key, D = K().rooms[key] ||= {}, was = place_.was, now = k => D[k] || was[k] || 'none';
+		const {key, bare} = place_, D = K().rooms[place_.deco] ||= {}, was = place_.was, now = k => D[k] || was[k] || 'none';
 		const s = sheet(`Decorate · ${esc(place_.name)}`, '<div class="deco"></div>', {peek: true}), body = s.querySelector('.deco');
 		s.style.background = 'none';
 		const draw = () => {
 			body.innerHTML = Object.entries(NAMES).filter(([k]) => ROOMS[key] || k !== 'edge' || key === 'hall').map(([k, [title, xs]]) => {
-				const [n, c] = now(k).split('#'), [wn, wc] = (was[k] || 'none').split('#'), have = stock(k), base = k === 'w' ? WALLS : FLOORS;
+				const [n, c] = now(k).split('#'), [wn, wc] = (was[k] || 'none').split('#'), have = stock(k, bare), base = k === 'w' ? WALLS : FLOORS;
 				const vs = Object.entries(wn in xs ? xs : {[wn]: 'As it came', ...xs}).filter(([v]) => (have.has(v) || v === n || v === wn)); // (what it came with, too, though you've not got it)
 				const paint = k === 'w' || k === 'f', cs = paint ? [...new Set([wc || base[wn][0].toString(16).padStart(6, '0'), ...colours()])] : [];
 				return `<div class="sec">${title}</div><div class="chips">${vs.map(([v, name]) => `<button class="chip${v === n ? ' on' : ''}" data-k="${k}" data-v="${v}">${name}</button>`).join('')}</div>`
 					+ (paint ? `<div class="chips sw">${cs.filter(x => x !== 'any').map(x => `<button data-k="${k}" data-c="${x}" class="${x === c ? 'on' : ''}" style="background:#${x}" title="${PAINTS.find(p => p[0] === x)?.[1] || ''}"></button>`).join('')}${cs.includes('any') ? `<input type="color" data-k="${k}" value="#${c || cs[0]}" title="Any colour">` : ''}</div>` : '');
-			}).join('') + '<p class="legend">There’s more to be found.</p><div class="row" style="margin-top:16px"><button class="btn" id="asWas">As it was</button></div>';
+			}).join('') + `<p class="legend">${bare ? `Finish ${esc(place_.name)} for its own look, and more to choose from.` : 'There’s more to be found.'}</p>` + '<div class="row" style="margin-top:16px"><button class="btn" id="asWas">As it was</button></div>';
 			const set = (k, v) => { if (v === was[k]) delete D[k]; else D[k] = v; done() }; // (what it came with: always there to go back to)
 			const done = () => { keep(); enter(key, null, true); const t = body.parentElement.scrollTop; draw(); body.parentElement.scrollTop = t };
 			body.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { const k = b.dataset.k, c = D[k]?.split('#')[1], [wn, wc] = (was[k] || 'none').split('#'); set(k, b.dataset.v === wn && (!c || c === wc) ? was[k] || 'none' : b.dataset.v + (c ? '#' + c : '')) });
@@ -1180,13 +1180,23 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		};
 		draw();
 	}
+	// How to get about: shown the first time, and from the map
+	function explain() {
+		document.exitPointerLock?.();
+		const mouse = !matchMedia('(pointer: coarse)').matches, key = x => `<kbd>${x}</kbd>`;
+		const xs = mouse ? [[['W', 'A', 'S', 'D'].map(key).join(''), 'Walk'], [key('Shift'), 'Run'], ['🖱', 'Look around: move the mouse'], [key('E'), 'Use what you’re looking at (or click)'], [key('M'), 'The map: go to any room'], [key('C'), 'Decorate the room'], [key('I'), 'What you’ve put away'], [key('Esc'), 'Leave']]
+			: [['◐', 'Walk: drag with your left thumb'], ['◑', 'Look around: drag with your right thumb'], ['●', 'Tap something to use it']];
+		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p><div class="row"><button class="btn">Walk in</button></div>`);
+		s.querySelector('.btn').onclick = () => { s.close(); q$('canvas')?.focus() };
+	}
 	function openMap() {
 		document.exitPointerLock?.();
 		const mail = room => fresh_(room) ? `${fresh_(room)} new` : '', local = /^(localhost|127\.)/.test(location.hostname);
 		const friends = [...(local ? [{code: 'pretend', name: 'Naomi (pretend)'}] : []), ...(S.auth && social.shared() ? friendsKept()?.friends || [] : [])].filter(f => f.code !== guest?.code);
 		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
 			+ (friends.length ? `<div class="sec">Your friends’ palaces</div>${friends.map(f => `<button class="pal-row" data-f="${esc(f.code)}"><span>🏛</span><span>${esc(f.name)}</span></button>`).join('')}` : '')
-			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : ''));
+			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>');
+		s.querySelector('#how').onclick = () => { s.close(); explain() };
 		s.querySelectorAll('[data-f]').forEach(r => r.onclick = () => callOn(r.dataset.f, r.lastElementChild.textContent).then(() => s.close(), e => toast(e.message)));
 		if (s.querySelector('#shut')) s.querySelector('#shut').onclick = () => { L.shut = !L.shut; keep(); s.close(); toast(L.shut ? 'Your palace is closed to visitors' : 'Your friends can visit your palace') };
 		s.querySelectorAll('[data-k]').forEach(r => r.onclick = () => { s.close(); if (r.dataset.k) go(r.dataset.k); else leave(null) });
@@ -1278,7 +1288,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		key ||= fresh ? home(fresh) : room_ || 'hall';
 		if (!$('#palCss')) document.head.insertAdjacentHTML('beforeend', `<style id="palCss">${CSS_}</style>`);
 		el = document.createElement('div'); el.id = 'palace';
-		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
+		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
 		document.body.append(el);
 		const cv = q$('canvas');
 		gl = cv.getContext('webgl2', {antialias: devicePixelRatio < 1.5, alpha: false, powerPreference: 'low-power'});
@@ -1288,12 +1298,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (fresh) liftNew();
 		enter(key); q$('.veil').style.opacity = 0;
 		arrive(); publish();
+		if (!L.told) { L.told = 1; save('swipe-palace', L); explain() }
 	}
 	function bind(cv) {
 		const locked = () => document.pointerLockElement === cv, use = h => { if (carry) drop(); else if (h?.act) h.act() };
 		const mode = q$('[data-b=demo]'), label = () => { if (mode) mode.textContent = {all: 'Demo: everything', half: 'Demo: half'}[demo] || 'Yours' };
 		label(); if (mode) mode.onclick = () => { demo = demo === 'all' ? 'half' : demo === 'half' ? null : 'all'; label(); if (guest) return leave(null); carry = null; notes = []; arrive(); enter(place_.key, null, true); cv.focus() };
-		q$('[data-b=map]').onclick = openMap; q$('[data-b=deco]').onclick = openDecor; q$('[data-b=new]').onclick = openBag; q$('[data-b=x]').onclick = close;
+		q$('[data-b=map]').onclick = openMap; q$('[data-b=friends]').onclick = () => { document.exitPointerLock?.(); openFriends() }; q$('[data-b=deco]').onclick = openDecor; q$('[data-b=new]').onclick = openBag; q$('[data-b=x]').onclick = close;
 		// As in tnesh. A mouse turns you as it moves, captured or not (not: held at the screen's edge it goes on turning);
 		// a click captures it, then uses what's in the middle. Touch: the left side is a stick, wherever you put your thumb;
 		// the right side looks, and a quick tap there uses what's tapped
