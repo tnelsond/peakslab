@@ -873,8 +873,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// The middle of the great hall's floor: a design in a colour (c), and what it's for if you can't walk on it (how wide)
 	const allRead = () => { const xs = own('hall'); return !!(xs.find(x => x.key === 'hall ot').won && xs.find(x => x.key === 'hall nt').won) };
 	const disc = (r, y, c, m, n = 32) => cyl(0, y, 0, 0, r, 0, c, m, n);
-	// (n petals or points round: from r0 out to r, w wide at k of the way)
-	const points = (n, r0, r, w, k, y, c, m, turn = 0) => { for (let i = 0; i < n; i++) { const t = turn + i * 2 * Math.PI / n, p = (d, s) => [Math.sin(t) * d + Math.cos(t) * s, y, Math.cos(t) * d - Math.sin(t) * s], h = r0 + (r - r0) * k; tri(p(r0, 0), p(h, w), p(r, 0), ink(c, m)); tri(p(r0, 0), p(r, 0), p(h, -w), ink(dim(c, .72), m)) } };
+	// (n petals or points round: from r0 out to r, w wide at k of the way; no wider than where they meet: over each other at the
+	// same height, they'd flicker)
+	const points = (n, r0, r, w, k, y, c, m, turn = 0) => { for (let i = 0; i < n; i++) { const t = turn + i * 2 * Math.PI / n, p = (d, s) => [Math.sin(t) * d + Math.cos(t) * s, y, Math.cos(t) * d - Math.sin(t) * s], h = r0 + (r - r0) * k; w = Math.min(w, h * Math.tan(Math.PI / n)); tri(p(r0, 0), p(h, w), p(r, 0), ink(c, m)); tri(p(r0, 0), p(r, 0), p(h, -w), ink(dim(c, .72), m)) } };
 	const MIDDLE = {
 		mosaic(c) { disc(4.4, .012, c, TILE, 24) }, city(c) { MIDDLE.mosaic(c) },
 		star(c) { disc(4.4, .012, dim(c, .55), MARBLE); disc(4.15, .02, 0xeae2d2, MARBLE); points(8, 0, 3.2, .62, .3, .028, dim(c, .8), MARBLE, Math.PI / 8); points(8, 0, 4.1, .7, .28, .036, c, MARBLE); disc(.45, .044, AU, GOLD, 16) },
@@ -1013,7 +1014,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const put = K().put, placed = k => put[k] && exists(put[k].at), away = new Set([carry?.key, ...K().queue, ...K().bag]), mineHere = own(key), n = mineHere.filter(x => !x.crown && !x.spot && !x.mid).length, here_ = [];
 		const add = (o, px, pz, r, h = .55) => {
 			const flat = o.thing === 'carpet';
-			if (flat) at(px, 0, pz, r, 1, () => carpet(key)); else { stand(px, pz, o, h, r); here_.push([px, pz, wide(o)]) }
+			if (flat) at(px, key === 'hall' ? .06 : 0, pz, r, 1, () => carpet(key)); // (over the hall's design)
+			else { stand(px, pz, o, h, r); here_.push([px, pz, wide(o)]) }
 			say(px, flat ? 0 : o.mid ? .9 : h + .5, pz, flat ? .9 : o.mid ? wide(o) * .7 : .6, o.name, o.sub, o.c ? () => read(o.b, o.c, o.v) : null, 'Read it again', {key: o.key});
 		};
 		for (const [k, at] of Object.entries(put)) if (at.at === key && !away.has(k)) { const o = byKey(k); if (o?.won) add(o, at.x, at.z, at.r) }
