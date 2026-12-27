@@ -56,6 +56,7 @@ self.addEventListener('activate', e => e.waitUntil(activate()));
 self.addEventListener('message', e => {
   if (e.data?.type === 'getstatus') e.waitUntil(sendStatus(e.source));
   if (e.data?.type === 'checkupdate') e.waitUntil(checkFiles()); // The app back in the foreground
+  if (e.data?.type === 'update') e.waitUntil(forceUpdate().then(() => e.ports[0]?.postMessage({ok: true}), x => e.ports[0]?.postMessage({error: x.message}))); // (asked for by hand)
   if (e.data?.type === 'keep') e.waitUntil(keep(e.data.paths)); // A page's files, all of them offline (Swipe's)
 });
 self.addEventListener('fetch', e => {
@@ -184,10 +185,10 @@ async function install() {
 
 // One file into the cache, tagged with its timestamp; once more if the
 // network failed (not for a 404: it won't appear)
-async function fetchInto(path, ts, cache) {
+async function fetchInto(path, ts, cache, force) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch(versioned(path, ts), {cache: 'no-cache'});
+      const res = await fetch(force ? `${path}?v=${ts}&f=${force}` : versioned(path, ts), {cache: force ? 'reload' : 'no-cache'});
       if (!res.ok || outdated(res, ts)) return false;
       await cache.put(path, await tagged(res, ts));
       return true;
@@ -230,6 +231,22 @@ async function keepNow(paths) {
 // Pages' CDN caches that long anyway), shared by triggers at the same time
 let filesCheck = null;
 const checkFiles = () => filesCheck ||= checkFilesNow().catch(e => console.warn('files.json check failed:', e)).finally(() => { filesCheck = null; });
+// By hand: asked now, past every cache on the way, and the app's own files (those cached) downloaded again even if they
+// look current: one could be an old copy kept as the new one. Any that can't be had: said so, the copies there are stay
+async function forceUpdate() {
+  const force = Date.now(), cache = await caches.open(await currentCache());
+  const res = await fetch(`/files.json?f=${force}`, {cache: 'reload', signal: AbortSignal.timeout(30e3)}).catch(() => null);
+  if (!res?.ok) throw new Error('Are you offline?');
+  const text = await res.text(), map = listed(JSON.parse(text)), next = new Map();
+  const into = {put: async (p, r) => { next.set(p, r); }}; // (all of them first, then all kept: never half of each)
+  const mine = (await Promise.all(coreOf(JSON.parse(text)).map(async p => await cache.match(p) && p))).filter(Boolean);
+  if ((await Promise.all(mine.map(p => fetchInto(p, map.get(p), into, force)))).includes(false)) throw new Error('Couldn’t download it all: try again in a few minutes');
+  await Promise.all([...next].map(([p, r]) => cache.put(p, r)));
+  const shell = await cache.match('/404.html');
+  if (shell) await cache.put('/', shell);
+  await cache.put('/files.json', filesJson(text, res.headers.get('etag'), map));
+  files = map;
+}
 async function checkFilesNow() {
   if (self.registration.installing || self.registration.waiting) return; // Its install gets files.json
   const name = await currentCache();

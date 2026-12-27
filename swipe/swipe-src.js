@@ -3151,6 +3151,20 @@ async function startCollab(froms, langs) {
 		};
 	});
 }
+// When the app's files were last changed, as this device has them
+const appVersion = f => new Date(Math.max(...f.core.filter(c => /^\/?(swipe\/|peakworker|sw\.js)/.test(c[0])).map(c => c[1])) * 1000).toLocaleString([], {day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit'});
+// The newest app, now: the service worker's own new version first, if there's one, then its files, all downloaded again
+async function updateApp() {
+	if (!navigator.onLine) throw new Error('Are you offline?');
+	const reg = await navigator.serviceWorker?.getRegistration();
+	if (!reg) return; // (nothing's kept: a reload has it)
+	const wait = (ms, go) => new Promise((res, rej) => { setTimeout(() => rej(new Error('Couldn’t download it all: try again in a few minutes')), ms); go(res) });
+	await Promise.race([reg.update().catch(() => {}), new Promise(r => setTimeout(r, 6e3))]); // (it can wait on what the worker's busy with: not for ever)
+	const w = reg.installing || reg.waiting;
+	if (w) await wait(90e3, res => { const on = () => ['activated', 'redundant'].includes(w.state) && res(); w.addEventListener('statechange', on); on() });
+	const r = await wait(90e3, res => { const c = new MessageChannel(); c.port1.onmessage = e => res(e.data); reg.active.postMessage({type: 'update'}, [c.port2]) });
+	if (r.error) throw new Error(r.error);
+}
 async function openSettings() {
 	const f = await engine.files, ab = f.abbr || {};
 	const bibles = f.dicts.filter(d => d[0].includes('/bible/text/'));
@@ -3182,6 +3196,8 @@ async function openSettings() {
 		<div class="row" id="acct"></div>
 		<div class="row" id="nmRow"><input type="text" id="nm" maxlength="40" value="${esc(S.name)}" placeholder="Your name (on comments): Anonymous"></div>
 		<div class="row"><button class="btn" id="prog">Progress</button><button class="btn" id="savedList">Saved verses <small translate="no">(${Object.keys(S.liked).length})</small></button></div>
+		<h4>The app</h4>
+		<div class="row"><button class="btn" id="upd">Update now</button><span class="legend"><span>Version</span> <span translate="no" id="ver">${appVersion(f)}</span></span></div>
 		<details class="lang"><summary>More</summary>
 			<div class="sub">Comments server</div>
 			<div class="row"><input type="url" id="srv" value="${esc(S.server)}" placeholder="${esc(COMMENTS_SERVER || 'None: comments stay on this device')}"></div>
@@ -3250,6 +3266,10 @@ async function openSettings() {
 		try { if (c.dataset.l !== 'en') await fetch(langFile(c.dataset.l)).then(r => { if (!r.ok) throw new Error(r.status) }) } catch (e) { return toast(`Couldn’t load it: ${e.message}`) }
 		S.ui = c.dataset.l; persist(); location.reload();
 	});
+	s.querySelector('#upd').onclick = async e => {
+		const b = e.target; b.disabled = true; b.textContent = 'Updating…';
+		try { await updateApp(); s.close(); location.reload() } catch (x) { toast(x.message); b.disabled = false; b.textContent = 'Update now' }
+	};
 	s.querySelector('#savedList').onclick = () => { s.close(); openSaved() };
 	s.querySelector('#reset').onclick = () => {
 		if (!confirm('Start over? Your place in every book is forgotten (your comments stay).')) return;
