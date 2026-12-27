@@ -274,7 +274,7 @@ const spoken = text => (text || '').replace(/[{}]/g, '');
 const editKey = (path, b, c, v) => `${noteKey(path)} ${b} ${c}:${v}`;
 const verseIn = (t, ch, b, c, v) => { const e = S.edits[editKey(t.path, b, c, v)], x = ch.get(v); return e == null || !x ? x : {...x, text: e, strongs: null, html: verseHtml(e, langOf(t.path)), edited: true} };
 // Highlights: the words you highlighted, in a translation, by colour: S.hl["km-ulb gen 1:1"] = {y: "2-4", g: "9"} (the words' numbers)
-const HL = ['y', 'g', 'b', 'p', 'o']; // (yellow, green, blue, pink, orange: index.html has them; x: the eraser)
+const HL = ['y', 'o', 'r', 'p', 'v', 'b', 't', 'g', 'n']; // (yellow, orange, red, pink, purple, blue, teal, green, brown: index.html has them, and the palace; x: the eraser)
 let hlMode = false; // (🖍 on: a touch on a word highlights it, no holding)
 const hlOf = (path, b, c, v) => new Map(Object.entries(S.hl[editKey(path, b, c, v)] || {}).flatMap(([c, r]) => expand(r).map(w => [w, c])));
 

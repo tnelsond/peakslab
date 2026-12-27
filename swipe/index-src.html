@@ -125,12 +125,12 @@ button { font: inherit; color: inherit; cursor: pointer }
 .rail .lk.on svg { fill: var(--accent); stroke: var(--accent) }
 .card { -webkit-touch-callout: none }
 .card-body [data-hl] { background: color-mix(in srgb, var(--hl) 50%, transparent) }
-[data-hl=y], .sw[data-c=y] { --hl: #ffd84d } [data-hl=g], .sw[data-c=g] { --hl: #6fe08a } [data-hl=b], .sw[data-c=b] { --hl: #6cc0ff } [data-hl=p], .sw[data-c=p] { --hl: #ff8fd0 } [data-hl=o], .sw[data-c=o] { --hl: #ffa64d }
+[data-hl=y], .sw[data-c=y] { --hl: #ffd84d } [data-hl=g], .sw[data-c=g] { --hl: #6fe08a } [data-hl=b], .sw[data-c=b] { --hl: #6cc0ff } [data-hl=p], .sw[data-c=p] { --hl: #ff8fd0 } [data-hl=o], .sw[data-c=o] { --hl: #ffa64d } [data-hl=r], .sw[data-c=r] { --hl: #ff5a52 } [data-hl=v], .sw[data-c=v] { --hl: #a472ff } [data-hl=t], .sw[data-c=t] { --hl: #2fd0c4 } [data-hl=n], .sw[data-c=n] { --hl: #b5835a }
 .hlbar { display: none; position: absolute; bottom: 100%; left: 0; margin-bottom: 10px; gap: 9px; align-items: center; padding: 7px 10px; border-radius: 22px; background: #000b; text-shadow: none }
-.hling .hlbar { display: flex }
+.hling .hlbar { display: grid; grid-template-columns: repeat(5, 28px) auto }
 .hlbar .sw { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff6; background: var(--hl, #333); color: #fff; font-size: 14px; padding: 0 }
 .hlbar .sw.on { border-color: #fff; box-shadow: 0 0 0 2px #fff8 }
-.hlbar .done { border: 0; background: none; color: #fff; font: 700 13px system-ui, sans-serif; padding: 0 4px }
+.hlbar .done { border: 0; background: none; color: #fff; font: 700 13px system-ui, sans-serif; padding: 0 4px; grid-area: 1 / 6 / 3 / 7; align-self: stretch }
 .rail .hlb.on svg { stroke: #ffd84d }
 .card-body .said { background: color-mix(in srgb, var(--theme-glow) 38%, transparent); border-radius: 3px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme-glow) 38%, transparent) } /* (the word being said: the audio Bible's) */
 .card-body .tr.said { box-shadow: none; background: color-mix(in srgb, var(--theme-glow) 14%, transparent) }
@@ -442,9 +442,9 @@ details.lang .chips { padding: 6px 0 4px }
 	.tagcard .card-body > * { grid-column: 1 } .tagcard .ed-who { grid-row: 1; font-size: 12px } .tagcard .tg-tools { grid-row: 2 } .tagcard .tg-verse { grid-row: 3; max-height: none; min-height: 0 } .tagcard .tg-orig { grid-column: 2; grid-row: 1 / -1 }
 	.tagcard .caption, .tagcard.rev .caption { left: 16px; bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 8px); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px } .tagcard .caption > * { margin: 0 }
 	.judge { bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 8px) } .judge button { padding: 10px 0 } .tagcard.rev .judge { left: 45% } .tagcard.rev .caption { right: 56% }
-	.hling .hlbar { position: absolute; left: 0; bottom: 0; margin: 0 } .hling .why, .hling .metarow { visibility: hidden } /* (its colours in the views' place: not over the verse) */
+	.hling .hlbar { display: flex; gap: 6px; position: absolute; left: 0; bottom: 0; margin: 0 } .hling .why, .hling .metarow { visibility: hidden } /* (its colours in the views' place: not over the verse) */
 }
-@media (max-height: 500px) and (orientation: landscape) and (max-width: 700px) { .rail span:not(.n) { display: none } .rail { gap: 11px } .hlbar { gap: 4px; padding: 7px 4px } .card:has(.rail) .caption { right: 290px } #modes { gap: 7px } #modes button { font-size: 13.5px } .card .refbtn { gap: 6px; max-width: calc(100% - 325px) } .card .refbtn .avatar { width: 26px; height: 26px } .card .refbtn i, .card .caption .why { display: none } .card .refbtn span > b { font-size: 14.5px } }
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 700px) { .rail span:not(.n) { display: none } .rail { gap: 11px } .hling .hlbar { gap: 3px; padding: 7px 4px } .hlbar .sw { width: 25px; height: 25px } .card:has(.rail) .caption { right: 290px } #modes { gap: 7px } #modes button { font-size: 13.5px } .card .refbtn { gap: 6px; max-width: calc(100% - 325px) } .card .refbtn .avatar { width: 26px; height: 26px } .card .refbtn i, .card .caption .why { display: none } .card .refbtn span > b { font-size: 14.5px } }
 @media (prefers-reduced-motion: reduce) { .card.in-up, .card.in-down, .card.in-book, .card.in-save { animation-duration: .01s } #bg canvas.scene { transition: opacity .3s } }
 </style>
 </head>

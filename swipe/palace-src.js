@@ -1098,8 +1098,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 
 	// ---- What's written: the signs and the verses, on one canvas ----
-	const PAPERS = {y: '#fbeea0', g: '#cdeebc', b: '#c4e2f6', p: '#f8cfe0', o: '#fbd9ac'};
-	const INKS = {y: '#ffe066', g: '#a3e8b0', b: '#a6d4ff', p: '#ffb8e0', o: '#ffc689'};
+	const PAPERS = {y: '#fbeea0', g: '#cdeebc', b: '#c4e2f6', p: '#f8cfe0', o: '#fbd9ac', r: '#f9c2bc', v: '#dccbf8', t: '#bdebe5', n: '#e2ccb4'};
+	const INKS = {y: '#ffe066', g: '#a3e8b0', b: '#a6d4ff', p: '#ffb8e0', o: '#ffc689', r: '#ff958c', v: '#c9a8ff', t: '#86e3da', n: '#d3ad87'};
 	// Words, [{s, hl: a colour}], in lines no wider than w; a verse's as they're highlighted (and the spaces between two words of one colour)
 	const wordsIn = (text, lang = langOf(S.trs[0]), marks) => { const xs = wordsOf(text, lang), hl = x => marks?.get(x?.w); return xs.map((x, i) => ({s: x.s.replace(/[{}]/g, ''), hl: x.w != null ? hl(x) : /^\s+$/.test(x.s) && hl(xs[i - 1]) === hl(xs[i + 1]) ? hl(xs[i - 1]) : undefined})) };
 	function lines(g, ws, w) {
