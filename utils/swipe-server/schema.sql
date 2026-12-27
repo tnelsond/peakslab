@@ -52,12 +52,21 @@ CREATE TABLE IF NOT EXISTS edit_votes ( -- a correction approved (ok 1) or not (
 	edit INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (edit, device)
 );
-CREATE TABLE IF NOT EXISTS users ( -- signed in with Google (the email is for moderation and for friends to find you by, never sent out)
-	id TEXT PRIMARY KEY, -- "g:" and the Google id
+CREATE TABLE IF NOT EXISTS users ( -- signed in (the email: from Google, else ''; for moderation and for friends to find you by, never sent out)
+	id TEXT PRIMARY KEY, -- "g:" and the Google id; "u:" and a random one without Google
 	name TEXT NOT NULL, email TEXT NOT NULL, picture TEXT NOT NULL,
 	ts INTEGER NOT NULL, seen INTEGER, -- seen: when the app was last open (online: a moment ago)
 	banned INTEGER NOT NULL DEFAULT 0 -- 1: can't post (UPDATE users SET banned = 1 WHERE email = ...)
 );
+CREATE TABLE IF NOT EXISTS logins ( -- signing in with a name and password (an account without Google, or with it too)
+	name TEXT PRIMARY KEY, -- in small letters (worker.js: nameKey)
+	id TEXT NOT NULL UNIQUE, -- whose (users)
+	pw TEXT NOT NULL, ts INTEGER NOT NULL -- pw: signed, never the password; '': forgotten, the next one given is it
+);
+CREATE TABLE IF NOT EXISTS tries ( -- sign-ins tried this past hour, to stop guessing: 'n:' a name, 'i:' an address, 's:' an account made from it
+	who TEXT NOT NULL, ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tries_who ON tries (who);
 CREATE TABLE IF NOT EXISTS flags ( -- a comment or recording reported: by whom, why
 	kind TEXT NOT NULL, item INTEGER NOT NULL, -- 'comment', 'recording' or 'note', its id
 	device TEXT NOT NULL, reason TEXT, ts INTEGER NOT NULL,

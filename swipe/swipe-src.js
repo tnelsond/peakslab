@@ -395,7 +395,6 @@ function markRead(b, c, v1, v2, count = true, st = S) {
 	}
 	const more = set.size > expand(book[c]).length;
 	book[c] = ranges(set);
-	if (count) sendProgress.soon();
 	if (count && st === trackOf('read') && (more ? versesOf(b, c).every(v => set.has(v)) : v2 >= versesOf(b, c).at(-1))) earn({b, c}); // (the chapter's done, or done again)
 }
 const today = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago); return d.toLocaleDateString('en-CA') }; // (YYYY-MM-DD, here)
@@ -1012,7 +1011,7 @@ const social = {
 		if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => ({}))).error || r.status), {status: r.status});
 		return true;
 	},
-	// The server's settings: {google: its Google client id (signing in), or null}
+	// The server's settings: {google: its Google client id (signing in), or null, names: a name and password will do too}
 	config() {
 		return this._config ||= server() ? net(`${server()}/v1/config`).then(r => r.json()).catch(() => { this._config = null; return {} }) : Promise.resolve({});
 	},
@@ -1138,7 +1137,7 @@ function editComment(bt, redraw) {
 	};
 }
 const bindAud = el => el.querySelectorAll('.aud').forEach(b => b.onclick = () => player.toggle(b, b.dataset.a));
-// ---- Who you are: signed in with Google (when the comments server has it), else a name you type ----
+// ---- Who you are: signed in (when the comments server has it), else a name you type ----
 const authed = () => S.auth ? {Authorization: 'Bearer ' + S.auth.token} : {};
 const myName = () => S.auth?.name || S.name;
 // Before you post: signed in (if the server wants it), else your name asked once
@@ -1151,29 +1150,61 @@ const loadScript = src => loadScript[src] ||= new Promise((res, rej) => {
 	t.src = src; t.onload = res; t.onerror = () => { delete loadScript[src]; rej(new Error('are you offline?')) };
 	document.head.append(t);
 });
-// Sign in with Google: true once you are, false if you close it
+// Sign in, with Google or a name and password: true once you are, false if you close it
 // What you post is everyone's: said where you sign in
 const PUBLIC = 'Everything you post here (comments, recordings, corrections, taggings and translations) is dedicated to the public domain (CC0), so that Bible resources can be free for anyone, in any language, to use and share.';
 function signIn() {
 	return new Promise(res => {
 		let done = false;
-		const s = sheet('Sign in', `<p class="legend">Sign in to comment, record and correct. Your Google name shows on what you post; your email is never shown (a friend who knows it can ask to add you).</p><p class="legend pd">${PUBLIC}</p><div class="gbtn"></div>`, {onclose: () => done || res(false)});
+		const s = sheet('Sign in', `<p class="legend">Sign in to comment, record and correct. Your name shows on what you post; an email never does (a friend who knows yours can ask to add you).</p><div class="gbtn"></div><div class="named"></div><p class="legend pd">${PUBLIC}</p>`, {onclose: () => done || res(false)});
 		const box = s.querySelector('.gbtn');
-		signIn.done = async ({credential}) => { // (Google calls it: set up once, it's this sheet's)
-			try {
-				const r = await net(`${server()}/v1/login`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({credential})}), j = await r.json();
-				if (!r.ok) throw new Error(j.error || r.status);
-				S.auth = {token: j.token, ...j.user}; persist(); social.reset(); here.check(); sync().then(fillViews);
-				done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
-			} catch (e) { toast('Couldn’t sign in: ' + e.message) }
+		const login = async (path, x) => {
+			const j = await account(path, x);
+			S.auth = {token: j.token, ...j.user}; persist(); social.reset(); here.check(); sync().then(fillViews);
+			done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
 		};
+		signIn.done = ({credential}) => login('login', {credential}).catch(e => toast('Couldn’t sign in: ' + e.message)); // (Google calls it: set up once, it's this sheet's)
 		(async () => {
-			const {google: client} = await social.config();
+			const {google: client, names} = await social.config();
+			if (names) nameForm(s.querySelector('.named'), '<p class="legend"><span>Or without Google (if its page stays blank, use this):</span></p>', '<p class="legend"><span>New here? Choose a name and a password of 8 or more letters. A forgotten password can’t be sent to you: keep it safe.</span></p>',
+				[['Sign in', 'login'], ['Create account', 'signup']], login);
 			await loadScript('https://accounts.google.com/gsi/client');
 			if (signIn.client !== client) google.accounts.id.initialize({client_id: (signIn.client = client), callback: x => signIn.done(x)});
 			google.accounts.id.renderButton(box, {theme: 'outline', size: 'large', shape: 'pill', text: 'signin_with'});
 		})().catch(e => { box.textContent = 'Couldn’t open Google sign-in: ' + e.message });
 	});
+}
+async function account(path, x) {
+	const r = await net(`${server()}/v1/${path}`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify(x)}).catch(() => { throw new Error('Are you offline?') }), j = await r.json().catch(() => ({}));
+	if (!r.ok) throw new Error(j.error || r.status);
+	return j;
+}
+// A name and password, asked: then what's done with them (send: the server's path, {name, pw}). The password stays here:
+// what's sent is made from it, slowly, so it can't be guessed back (the name as the server's nameKey has it)
+async function stretch(name, password) {
+	const enc = x => new TextEncoder().encode(x), key = name.normalize('NFKC').replace(/\s+/g, ' ').trim().replace(/\p{C}/gu, '').toLowerCase();
+	const k = await crypto.subtle.importKey('raw', enc(password.normalize('NFKC')), 'PBKDF2', false, ['deriveBits']);
+	const bits = await crypto.subtle.deriveBits({name: 'PBKDF2', hash: 'SHA-256', salt: enc('peakslab-swipe|' + key), iterations: 600000}, k, 256);
+	return btoa(String.fromCharCode(...new Uint8Array(bits))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function nameForm(box, above, below, btns, send, name = '') {
+	box.innerHTML = `${above}<form><div class="row"><input name="username" autocomplete="username" autocapitalize="words" spellcheck="false" maxlength="40" placeholder="Name" value="${esc(name)}"><input name="password" type="password" autocomplete="${btns[0][1] === 'login' ? 'current' : 'new'}-password" placeholder="Password"></div><div class="row">${btns.map(([t, p], i) => `<button class="btn" type="${i ? 'button' : 'submit'}" data-p="${p}">${t}</button>`).join('')}</div></form>${below}`;
+	const f = box.querySelector('form'), bs = [...f.querySelectorAll('button')];
+	const go = async path => {
+		const name = f.username.value.trim(), password = f.password.value;
+		if (!name) return f.username.focus();
+		if (!password) return f.password.focus();
+		if (path !== 'login' && password.length < 8) return toast('A password is 8 or more letters');
+		for (const b of bs) b.disabled = true;
+		try { await send(path, {name, pw: await stretch(name, password)}) } catch (e) { toast(e.message) } finally { for (const b of bs) b.disabled = false }
+	};
+	f.onsubmit = e => { e.preventDefault(); go(bs[0].dataset.p) };
+	bs.slice(1).forEach(b => b.onclick = () => go(b.dataset.p));
+}
+// A name and password for the account you're in (Google's too), to sign in with where Google won't; or a new password
+function setPassword() {
+	const s = sheet('Name and password', '<div></div>');
+	nameForm(s.querySelector('.sheet-body > div'), '<p class="legend"><span>Sign in to this same account with these, on any device. They replace the ones it had, if any.</span></p>', '', [['Save', 'password']], async (path, x) => { await account(path, x); s.close(); toast('Saved') }, S.auth.name);
 }
 function signOut() { S.auth = null; localStorage.removeItem('swipe-friends'); persist(); social.reset(); here.check(); window.google?.accounts.id.disableAutoSelect() }
 // Your friends as last loaded (kept for the next time, and for no connection), yours only
@@ -1609,7 +1640,7 @@ const views = (() => {
 		const x = [b, c];
 		q.push(x);
 		social.chapter(b, c).then(d => count(d, x)).catch(() => {});
-		timer ||= setTimeout(flush, 15000); // (sent 15 seconds after the first, however many come meanwhile)
+		timer ||= setTimeout(flush, 300e3); // (sent 5 minutes after the first, or on leaving, however many come meanwhile)
 	};
 	// A card looked at (2 seconds): its chapter seen. (A verse marked read: it is too: markRead)
 	const shown = card => setTimeout(async () => {
@@ -1647,13 +1678,6 @@ function progress() {
 		today: R.days[today()] || 0, streak, books: seq.filter(b => isDone(b, R)).length, at: R.readAt ? `${R.readAt.b} ${R.readAt.c}:${R.readAt.v1}` : '',
 		tagPct: +bibleTotal(T).toFixed(3), tagWeek: week(T)};
 }
-const sendProgress = (() => {
-	let t = null;
-	const send = keepalive => { clearTimeout(t); t = null; sync(); return S.auth && server() ? net(`${server()}/v1/progress`, {method: 'POST', keepalive, headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({progress: progress(), d: S.device})}).catch(() => {}) : Promise.resolve() };
-	addEventListener('visibilitychange', () => document.hidden && t && send(true));
-	addEventListener('online', () => send(false));
-	return {soon: () => { t ||= setTimeout(send, 120e3) }, now: () => send(false)};
-})();
 // ---- Your reading on every device (signed in): each track's verses read, times again, days, places, saved
 // verses, kept on the server; the server's merged with this device's (verses read: both; counts: the higher;
 // places, saves: the newer; a book started again: its reading from before forgotten) and sent back ----
@@ -1682,8 +1706,27 @@ const sync = (() => {
 	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed'];
 	const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => a < z ? -1 : a > z)) : v); // (the same, in any order)
 	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}, ...Object.fromEntries(NEWER.map(k => [k, S[k] || {}]))}); // (tagging's progress: by translation)
-	async function go() {
+	// S.synced: what the server had when last asked or sent (ts), and this device's then (h: its hash): the same, nothing's sent
+	// or asked. (Kept in S: if S wasn't saved, nor was this, and the server's is asked for again, not written over)
+	const EVERY = 290e3;
+	let sent = 0;
+	const hash = x => { let h = 5381; for (let i = 0; i < x.length; i++) h = (h * 33 ^ x.charCodeAt(i)) >>> 0; return h + '.' + x.length };
+	// theirs: the ts the server has now (here.check), when it's known: newer, and another device has sent its own.
+	// (then what's yours goes at most every 5 minutes; else at once)
+	async function go(theirs) {
+		const who = server() + ' ' + S.auth.id;
+		let kept = S.synced || {}, ask = kept.who !== who || theirs > kept.ts;
+		const keep_ = (ts, h) => { S.synced = kept = {who, ts, h}; persist() };
 		for (let i = 0; i < 3; i++) {
+			if (!ask) {
+				const now = mine(), how = progress(), h = hash(canon([now, how]));
+				if (h === kept.h || (theirs != null && !i && Date.now() - sent < EVERY)) return;
+				const body = JSON.stringify({data: now, base: kept.ts, progress: how});
+				const p = await net(`${server()}/v1/state`, {method: 'POST', keepalive: document.hidden && body.length < 2e4, headers: {'Content-Type': 'application/json', ...authed()}, body});
+				if (p.status === 401) return signOut();
+				if (p.ok) { sent = Date.now(); return keep_((await p.json()).ts, h) }
+				if (p.status !== 409) return;
+			} // (409: another device sent its own meanwhile: merged)
 			const r = await net(`${server()}/v1/state`, {headers: authed()});
 			if (r.status === 401) return signOut();
 			if (!r.ok) return;
@@ -1694,23 +1737,19 @@ const sync = (() => {
 			linkTag();
 			const now = mine(), changed = canon(now) !== was;
 			if (changed) {
-				persist(); sendProgress.soon();
+				persist();
 				const more = readTotal() - n;
 				if (more > 0) toast(`${more} verse${more > 1 ? 's' : ''} you read on your other devices`);
 			}
-			if (data && canon(data) === canon(now)) return; // (the server has it all)
-			const p = await net(`${server()}/v1/state`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({data: now, base: ts})});
-			if (p.status !== 409) return; // (409: another device sent its own meanwhile: merged again)
+			ask = false; keep_(ts, data && canon(data) === canon(now) ? hash(canon([now, progress()])) : ''); // (the server has it all: nothing to send)
 		}
 	}
-	const run = () => S.auth && server() ? (busy ||= go().catch(() => {}).finally(() => { busy = null })) : Promise.resolve();
-	addEventListener('online', run);
-	document.addEventListener('visibilitychange', run); // (back in the app: what you read elsewhere; leaving it: what you read here)
-	setInterval(() => document.hidden || run(), 120e3);
+	const run = theirs => !S.auth || !server() ? Promise.resolve() : busy ? busy.then(() => run(theirs)) : (busy = go(theirs).catch(() => {}).finally(() => { busy = null }));
+	document.addEventListener('visibilitychange', () => document.hidden && run()); // (leaving the app: what you read here; what you read elsewhere: here.check)
 	return run;
 })();
-// The friends button: how many are online (they have the app open) and how many people have asked you. Asked each
-// minute it's open, which is also what makes you online to them
+// The friends button: how many are online (they have the app open) and how many people have asked you. Asked
+// every 4 minutes it's open, which is also what makes you online to them, and says if another device of yours has sent more
 const here = (() => {
 	const b = $('#friendsBtn'), on = b.querySelector('.on'), n = b.querySelector('.n');
 	const show = j => {
@@ -1718,19 +1757,21 @@ const here = (() => {
 		if (j?.note > (load('swipe-palace', {}).noteSeen || 0)) $('#palaceBtn').classList.add('lit'); // (a friend's left you a message there)
 		if (j) { on.textContent = `${j.online} online`; on.classList.toggle('none', !j.online); n.textContent = j.requests }
 	};
+	let last = 0;
 	async function check() {
 		if (!server() || !S.auth) return show(null);
 		if (document.hidden) return;
+		last = Date.now();
 		const me = S.auth.id;
 		let j = null;
 		try {
 			const r = await net(`${server()}/v1/here`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({d: S.device})});
 			if (r.ok) j = await r.json();
 		} catch (e) { /* no connection: just the button */ }
-		if (S.auth?.id === me) show(j);
+		if (S.auth?.id === me) { show(j); if (j) sync(j.state ?? Infinity) } // (an older server doesn't say: asked)
 	}
-	setInterval(check, 60e3);
-	document.addEventListener('visibilitychange', check);
+	setInterval(check, 240e3);
+	document.addEventListener('visibilitychange', () => Date.now() - last > 60e3 && check());
 	addEventListener('online', check); addEventListener('offline', () => show(null));
 	return {check};
 })();
@@ -1744,13 +1785,13 @@ async function openFriends(add) {
 	const draw = async () => {
 		if (!server()) { body.innerHTML = '<div class="empty">Friends need the comments server (Settings).</div>'; return }
 		if (!S.auth) {
-			body.innerHTML = '<p class="legend">Sign in to add friends, see how far they’ve read, and keep each other going.</p><div class="row" style="justify-content:center"><button class="btn" id="in">Sign in with Google</button></div>';
+			body.innerHTML = '<p class="legend">Sign in to add friends, see how far they’ve read, and keep each other going.</p><div class="row" style="justify-content:center"><button class="btn" id="in">Sign in</button></div>';
 			body.querySelector('#in').onclick = async () => { if (await signIn()) draw() };
 			return;
 		}
 		const was = friendsKept();
 		if (was) paint(was); // (the last ones at once; then what's new)
-		await sendProgress.now().catch(() => {});
+		await sync();
 		if (add) { const code = add; add = null; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { toast(e.message) } }
 		let j;
 		try { const r = await net(`${server()}/v1/friends`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
@@ -1847,7 +1888,7 @@ async function show(card, enter = 'in-up') {
 	if (card.kind === 'passage' && !card.review) seen(card.b);
 	if (card.kind === 'passage' && !card.review && !card.ad && !inList()) { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
 	if ((card.kind === 'passage' && !card.rec && S.view !== 'tag') || card.kind === 'edit' || card.kind === 'tagrev') views(card); // (Review's: each time)
-	if (card.kind === 'passage' && !inList()) S.readAt = {at: Date.now(), b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
+	if (card.kind === 'passage' && !inList()) S.readAt = {at: ['b', 'c', 'v1', 'v2'].every(k => S.readAt?.[k] === card[k]) ? S.readAt.at : Date.now(), b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
 	persist();
 	if (card.kind === 'empty') { speech.stop(); return showEmpty() }
 	backdrop.set(themeOf(card.b, card.c));
@@ -1881,7 +1922,7 @@ function showEmpty() {
 			: !S.auth ? ['Review people’s corrections', 'Sign in to see the corrections people suggest for your translations, before and after, and approve them or not.']
 			: [edList.length ? 'That’s all of them' : 'Nothing to review', `No more corrections or taggings to look at in ${esc(trs)}. (Your friends’ taggings come here, and changes people make to yours.) Thank you!`];
 		el.innerHTML = `<div class="card-body"><h2>${h}</h2><div class="hint">${p}</div><div class="row" style="justify-content:center">
-			${!R && server() && !S.auth ? '<button class="pill in">Sign in with Google</button>' : `<button class="pill again">${R ? 'Start again' : 'Look again'}</button>`}<button class="pill read">Read</button></div></div>`;
+			${!R && server() && !S.auth ? '<button class="pill in">Sign in</button>' : `<button class="pill again">${R ? 'Start again' : 'Look again'}</button>`}<button class="pill read">Read</button></div></div>`;
 		el.querySelector('.in')?.addEventListener('click', async () => { if (await signIn()) openList(S.view) });
 		el.querySelector('.again')?.addEventListener('click', () => openList(S.view));
 	} else el.innerHTML = `<div class="card-body"><h2>${any ? 'All caught up' : 'Nothing saved yet'}</h2>
@@ -3190,12 +3231,13 @@ async function openSettings() {
 	drawChips();
 	// Signed in (with a picture, and a way out), or a button to, if the server has Google; else your name, typed
 	const drawAcct = async () => {
-		const g = (await social.config()).google, a = s.querySelector('#acct');
+		const {google: g, names} = await social.config(), a = s.querySelector('#acct');
 		s.querySelector('#nmRow').hidden = !!(g || S.auth);
-		a.innerHTML = S.auth ? `${S.auth.picture ? `<img class="me" src="${esc(S.auth.picture)}" alt="" referrerpolicy="no-referrer">` : ''}<span>Signed in as <b>${esc(S.auth.name)}</b></span><button class="btn" id="out">Sign out</button>`
-			: g ? '<button class="btn" id="in">Sign in with Google</button><span class="legend">to comment, record and correct</span>' : '';
+		a.innerHTML = S.auth ? `${S.auth.picture ? `<img class="me" src="${esc(S.auth.picture)}" alt="" referrerpolicy="no-referrer">` : ''}<span>Signed in as <b>${esc(S.auth.name)}</b></span><button class="btn" id="out">Sign out</button>${names ? '<button class="btn" id="pw">Name and password</button>' : ''}`
+			: g ? '<button class="btn" id="in">Sign in</button><span class="legend">to comment, record and correct</span>' : '';
 		a.insertAdjacentHTML('afterend', s.querySelector('#pd') ? '' : `<p class="legend" id="pd">${PUBLIC}</p>`);
 		a.querySelector('#out')?.addEventListener('click', () => { signOut(); drawAcct() });
+		a.querySelector('#pw')?.addEventListener('click', setPassword);
 		a.querySelector('#in')?.addEventListener('click', async () => { await signIn(); drawAcct() });
 	};
 	drawAcct();

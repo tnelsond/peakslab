@@ -29,6 +29,9 @@ account on every device: your Google name is on what you post, and your likes, r
 wherever you sign in. Google's ID token is checked once against Google's keys (`/v1/login`); the server then gives
 its own token, signed with `SESSION_KEY`, good for 180 days. Emails are kept (in `users`) for moderation and so
 friends who know yours can ask to add you; they're never sent to anyone.
+Or with a name and password (Google's page stays blank in some phones' home-screen apps): in `logins`, the password never
+sent nor kept, only a signed hash of what the app makes of it. At most 20 tries a name an hour. Change `SESSION_KEY` and
+these stop working too. No email, so no resetting it: see Moderation.
 Without `GOOGLE_CLIENT_ID` there's no signing in: anyone can post, under whatever name they type, each copy of the
 app known by a random device id. Either way a person (or an address) can only post so much in an hour.
 
@@ -63,9 +66,11 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - `GET /v1/chapter?b=gen&c=1&d=DEVICE`: the chapter's comments `[{id, v1, v2, name, text, ts, likes, mine}]` and
   likes `[{v1, v2, n, mine}]` and the commentaries' paragraphs' likes `{id: {n, mine}}`
 - `GET /v1/books`: likes by book `{gen: 120, …}` (books liked more come up more)
-- `GET /v1/config`: `{google: the client id, or null}`
+- `GET /v1/config`: `{google: the client id, or null, names}`
 - `POST /v1/login {credential}` (Google's ID token) → `{token, user: {id, name, picture}}`; then `Authorization: Bearer TOKEN`
   on every request (`d`, the device, still goes along: it's who you are when not signed in)
+- `POST /v1/signup {name, pw}`, `POST /v1/login {name, pw}` → the same, without Google; `POST /v1/password {name, pw}` (signed in):
+  a name and password for the account you're in. `pw`: 32 bytes (base64url) the app makes of the password (PBKDF2, 600,000 rounds)
 - `GET /v1/audio/KEY`: a recording
 - `GET /v1/recordings?tr=km-ulb`, `GET /v1/edits?tr=km-ulb`: all of a translation's (`[{b, c, v1, v2, name, audio, dur, ts}]`,
   `[{b, c, v, text, name, ts}]`), to take them out
@@ -76,7 +81,7 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - Friends (signed in): `POST /v1/progress {progress}`, `POST /v1/follow {code, off}`, `GET /v1/friends` → `{me, friends: [{code, name, picture, progress, ts}]}`. Adding a code makes friends both ways; removing, too.
   Each person gets a friend code the first time their progress is sent.
 - Translating together: `GET /v1/collabs`, `POST /v1/collab {name, lang, base}` → `{id}`. A collaborative translation's verses are corrections (`POST /v1/edit` with `tr` its id), the most approved one shown.
-- Syncing (signed in): `GET /v1/state` → `{data, ts}`, `POST /v1/state {data, base}` → `{ts}` (or 409 if another device saved since `base`: the app merges again). What you've read, kept for your other devices.
+- Syncing (signed in): `GET /v1/state` → `{data, ts}`, `POST /v1/state {data, base, progress}` → `{ts}` (or 409 if another device saved since `base`: the app merges again). What you've read, kept for your other devices.
 - Friend requests (signed in): `/v1/friends` also has `requests: [{ref, name, picture, mutual}]` (who's asked you) and
   `suggested: [{ref, name, picture, mutual, asked}]` (friends' friends, then people who've posted lately).
   `POST /v1/ask {to: ref}` or `{email}` asks; `POST /v1/answer {from: ref, ok}` accepts or not. Asking by email answers the
@@ -112,4 +117,11 @@ npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE comments SET h
 npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE recordings SET hidden = 1 WHERE id = 45"
 npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE edits SET hidden = 1 WHERE id = 67"
 npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE users SET banned = 1 WHERE email = 'spammer@example.com'"
+```
+
+Someone's forgotten their password (be sure it's them): clear it, and have them sign in at once with the name and a new
+password (the first one given is it):
+
+```sh
+npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE logins SET pw = '' WHERE name = 'their name in small letters'"
 ```

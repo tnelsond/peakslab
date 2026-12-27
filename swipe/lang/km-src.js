@@ -194,7 +194,12 @@ i18n.add({
 	'Keeping to {x} where there’s one ·': 'ប្រើ {x} នៅកន្លែងដែលមាន ·', 'stop': 'ឈប់', 'the audio Bible': 'ព្រះគម្ពីរជាសំឡេង', 'the phone’s voice': 'សំឡេងទូរស័ព្ទ', 'your recordings': 'ការថតរបស់អ្នក',
 	// Signing in: what you post is everyone's
 	'Everything you post here (comments, recordings, corrections, taggings and translations) is dedicated to the public domain (CC0), so that Bible resources can be free for anyone, in any language, to use and share.': 'អ្វីៗទាំងអស់ដែលអ្នកផ្សាយនៅទីនេះ (មតិ ការថត ការកែ ការភ្ជាប់ពាក្យ និងការបកប្រែ) ត្រូវបានឧទ្ទិសជាដែនសាធារណៈ (CC0) ដើម្បីឲ្យធនធានព្រះគម្ពីរអាចប្រើ និងចែករំលែកដោយសេរី សម្រាប់មនុស្សគ្រប់គ្នា ជាគ្រប់ភាសា។',
-	'Sign in to comment, record and correct. Your Google name shows on what you post; your email is never shown (a friend who knows it can ask to add you).': 'ចូលគណនី ដើម្បីបញ្ចេញមតិ ថត និងកែ។ ឈ្មោះ Google របស់អ្នកបង្ហាញជាមួយអ្វីដែលអ្នកផ្សាយ។ អ៊ីមែលរបស់អ្នកមិនត្រូវបានបង្ហាញឡើយ (មិត្តដែលស្គាល់វាអាចស្នើសុំបន្ថែមអ្នកជាមិត្ត)។',
+	'Sign in to comment, record and correct. Your name shows on what you post; an email never does (a friend who knows yours can ask to add you).': 'ចូលគណនី ដើម្បីបញ្ចេញមតិ ថត និងកែ។ ឈ្មោះរបស់អ្នកបង្ហាញជាមួយអ្វីដែលអ្នកផ្សាយ។ អ៊ីមែលមិនត្រូវបានបង្ហាញឡើយ (មិត្តដែលស្គាល់អ៊ីមែលរបស់អ្នកអាចស្នើបន្ថែមអ្នកបាន)។',
+	'Or without Google (if its page stays blank, use this):': 'ឬដោយមិនប្រើ Google (បើទំព័រ Google នៅទទេ សូមប្រើវិធីនេះ)៖',
+	'New here? Choose a name and a password of 8 or more letters. A forgotten password can’t be sent to you: keep it safe.': 'ថ្មីមែនទេ? សូមជ្រើសឈ្មោះ និងពាក្យសម្ងាត់យ៉ាងតិច ៨ តួ។ បើភ្លេចពាក្យសម្ងាត់ យើងមិនអាចផ្ញើវាឱ្យអ្នកបានទេ៖ សូមរក្សាវាឱ្យបានល្អ។',
+	'Sign in to this same account with these, on any device. They replace the ones it had, if any.': 'ប្រើឈ្មោះ និងពាក្យសម្ងាត់នេះ ដើម្បីចូលគណនីដដែលនេះ លើឧបករណ៍ណាក៏បាន។ វាជំនួសអ្វីដែលមានពីមុន។',
+	'Name': 'ឈ្មោះ', 'Wrong name or password': 'ឈ្មោះ ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ', 'That name is taken': 'ឈ្មោះនេះមានគេប្រើហើយ', 'Too many tries: wait an hour': 'ព្យាយាមច្រើនដងពេក៖ សូមរង់ចាំមួយម៉ោង', 'A name is 2 to 40 letters': 'ឈ្មោះត្រូវមានពី ២ ទៅ ៤០ តួ', 'Are you offline?': 'តើអ្នកគ្មានអ៊ីនធឺណិតមែនទេ?',
+	'Create account': 'បង្កើតគណនី', 'Name and password': 'ឈ្មោះ និងពាក្យសម្ងាត់', 'Password': 'ពាក្យសម្ងាត់', 'A password is 8 or more letters': 'ពាក្យសម្ងាត់ត្រូវមានយ៉ាងតិច ៨ តួ',
 
 	// ---- The Bible palace ----
 	// Round the palace

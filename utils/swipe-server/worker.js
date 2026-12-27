@@ -25,13 +25,13 @@
 //   POST /v1/progress {progress} (signed in): how far you've read, for your friends (the app's own numbers: pct, week, streak, ...)
 //   GET  /v1/state (signed in) -> {data, ts}: what you've read, on every device (the app's own: it merges it with
 //                                     its own and sends it back); data null and ts 0, none yet
-//   POST /v1/state   {data, base} (signed in) -> {ts}: it, kept, if what's kept is still base (the ts it was merged
+//   POST /v1/state   {data, base, progress} (signed in; progress: as /v1/progress, the two in one) -> {ts}: it, kept, if what's kept is still base (the ts it was merged
 //                                     with); else a 409, and the app merges again
 //   POST /v1/follow  {code, off} (signed in): a friend, by their friend code: friends both ways, or not any more
 //   POST /v1/ask     {to} (someone suggested: their ref) or {email} (signed in): asked to be your friend, for them to say yes to
 //                                     (by email, the answer's the same whether anyone has that email or not)
 //   POST /v1/answer  {from, ok} (signed in): someone who asked you (their ref): friends, or not (they aren't told)
-//   POST /v1/here    (signed in; the app sends it each minute it's open) -> {online, requests, note}: how many friends have it
+//   POST /v1/here    (signed in; the app sends it every 4 minutes it's open) -> {online, requests, note, state (the ts of what's kept: /v1/state)}: how many friends have it
 //                                     open now, how many people have asked you, when a friend last left a message in your palace
 //   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress, stats}, friends: [{code, name, picture, progress, stats, ts, online}],
 //                                     requests: [{ref, name, picture, mutual}], suggested: [{ref, name, picture, mutual, asked}]}
@@ -57,18 +57,22 @@
 //                                     first): each verse anyone's translation of it, as a correction (POST /v1/edit, tr: its id), the
 //                                     most approved shown; base: the translation it's made from (its file, the app's)
 //   POST /v1/collab  {name, lang, base} (signed in) -> {id}: one started (id: its language, "-co", and 6 letters: km-co3f9a2b)
-//   GET  /v1/config -> {google: the Google client id, or null}
+//   GET  /v1/config -> {google: the Google client id, or null, names: true if a name and password will do too}
 //   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
+//   POST /v1/signup {name, pw} -> the same: an account without Google (pw: 32 bytes the app makes of the password, which never leaves it)
+//   POST /v1/login {name, pw} -> the same
+//   POST /v1/password {name, pw} (signed in, with Google too): the name and password to sign in to this account with, from now on
 // Signed in (the token as "Authorization: Bearer …"), you are your Google account on every device: your name is
 // its name, and with GOOGLE_CLIENT_ID set, only those signed in can comment, record and correct.
-// d is the app's random id for the device. Who you are (the device column): "g:" and your Google id when signed in,
+// d is the app's random id for the device. Who you are (the device column): "g:" and your Google id when signed in ("u:" and a random one without Google),
 // else the device: it keeps one like per person, one recording and correction a verse, and counts posts for the limit.
 
 // The pages allowed to use it (the app's address); '*' for any
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
 const LIMIT = {comments: 20, recordings: 120, edits: 200, tags: 600, notes: 30, per: 3600e3}; // At most these an hour from a device (and from an address)
 const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
-const ONLINE = 150e3; // Online: the app open (/v1/here) in the last 2½ minutes
+const ONLINE = 9 * 60e3; // Online: the app open (/v1/here, every 4 minutes) in the last 9
+const TRIES = {n: 20, i: 100, s: 20}; // At most these an hour: passwords tried for a name, from an address; accounts made from an address
 const ASKS = 30; // At most these friend requests a day from a person
 const FLAGS = 3; // Reported by this many people: hidden, until a moderator looks (README)
 const MAX_AUDIO = 1 << 20; // 1 MB: 5 minutes at 24 kbps
@@ -144,6 +148,50 @@ async function signedIn(env, req) {
 	} catch (e) { return null }
 }
 
+// ---- Signing in with a name and password: a name whatever its case, spaces and invisible characters. The app stretches
+// the password (PBKDF2); kept: that, signed with SESSION_KEY, no use to anyone without it ----
+const cleanName = s => String(s || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+const nameKey = s => cleanName(s).replace(/\p{C}/gu, '').toLowerCase();
+const locked = async (env, id, pw) => b64u.to(await crypto.subtle.sign('HMAC', await hmac(env), enc(`pw|${id}|${pw}`)));
+// One more try by each of these ("n:" a name, "i:" an address, "s:" an account made from it): too many this past hour?
+async function tooMany(db, now, ...whos) {
+	const rs = await db.batch([db.prepare('DELETE FROM tries WHERE ts < ?').bind(now - 3600e3),
+		...whos.map(w => db.prepare('INSERT INTO tries (who, ts) VALUES (?, ?)').bind(w, now)), ...whos.map(w => db.prepare('SELECT COUNT(*) AS n FROM tries WHERE who = ?').bind(w))]);
+	return whos.some((w, i) => rs[1 + whos.length + i].results[0].n > TRIES[w[0]]);
+}
+async function named(req, env, db, path, user) {
+	const p = await req.json().catch(() => ({})), name = cleanName(p.name), key = nameKey(name), now = Date.now(), ip = req.headers.get('CF-Connecting-IP') || '';
+	if (!env.SESSION_KEY) return bad(req, 'Couldn’t sign you in', 401);
+	if (key.length < 2 || name.length > 40) return bad(req, 'A name is 2 to 40 letters');
+	if (!/^[\w-]{43}$/.test(p.pw)) return bad(req, 'Which password?');
+	const was = await db.prepare('SELECT l.id, l.pw, u.name, u.picture FROM logins l JOIN users u ON u.id = l.id WHERE l.name = ?').bind(key).first();
+	const login = id => locked(env, id, p.pw).then(pw => db.prepare('INSERT INTO logins (name, id, pw, ts) VALUES (?, ?, ?, ?)').bind(key, id, pw, now));
+	const give = async u => json(req, {token: await issue(env, {id: u.id, name: u.name}), user: u});
+	if (path === '/v1/password') {
+		if (!user) return bad(req, 'Sign in first', 401);
+		if (was && was.id !== user.id) return bad(req, 'That name is taken', 409);
+		await db.batch([db.prepare('DELETE FROM logins WHERE id = ?').bind(user.id), await login(user.id)]);
+		return json(req, {ok: true});
+	}
+	if (path === '/v1/signup') {
+		if (was) return bad(req, 'That name is taken', 409);
+		if (await tooMany(db, now, 's:' + ip)) return bad(req, 'Too many tries: wait an hour', 429);
+		const u = {id: 'u:' + b64u.to(crypto.getRandomValues(new Uint8Array(12))), name, picture: ''};
+		await db.batch([await login(u.id), db.prepare("INSERT INTO users (id, name, email, picture, ts) VALUES (?, ?, '', '', ?)").bind(u.id, name, now)]);
+		return give(u);
+	}
+	if (await tooMany(db, now, 'n:' + key, 'i:' + ip)) return bad(req, 'Too many tries: wait an hour', 429);
+	const pw = was && await locked(env, was.id, p.pw);
+	if (!was || (was.pw && was.pw !== pw)) return bad(req, 'Wrong name or password', 401);
+	if (!was.pw) await db.prepare("UPDATE logins SET pw = ? WHERE name = ? AND pw = ''").bind(pw, key).run(); // (forgotten, and cleared by a moderator: the next one given is it)
+	await db.prepare('DELETE FROM tries WHERE who = ?').bind('n:' + key).run();
+	return give({id: was.id, name: was.name, picture: was.picture});
+}
+
+// How far they've read, for their friends (their friend code made the first time)
+const keepProgress = (db, id, data, now) => db.prepare('INSERT INTO progress (id, code, data, ts) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data, ts = excluded.ts WHERE data != excluded.data')
+	.bind(id, [...crypto.getRandomValues(new Uint8Array(6))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join(''), data, now).run();
+
 // Someone as you're shown them before you're friends: a ref good only for you. (Never their friend code, which would
 // make you friends without their yes, nor their id.) byRef: which of these people a ref is
 const refOf = async (env, me, id) => b64u.to(await crypto.subtle.sign('HMAC', await hmac(env), enc(`ref|${me}|${id}`))).slice(0, 22);
@@ -191,15 +239,18 @@ export default {
 		const url = new URL(req.url), db = env.DB;
 		try {
 			const user = await signedIn(env, req);
-			if (req.method === 'GET' && url.pathname === '/v1/config') return json(req, {google: env.GOOGLE_CLIENT_ID || null});
+			if (req.method === 'GET' && url.pathname === '/v1/config') return json(req, {google: env.GOOGLE_CLIENT_ID || null, names: !!env.SESSION_KEY});
 			if (req.method === 'POST' && url.pathname === '/v1/login') {
-				const g = env.GOOGLE_CLIENT_ID && env.SESSION_KEY && await google(env, (await req.json().catch(() => ({}))).credential).catch(() => null);
+				const {credential} = await req.clone().json().catch(() => ({}));
+				if (!credential) return named(req, env, db, url.pathname, user);
+				const g = env.GOOGLE_CLIENT_ID && env.SESSION_KEY && await google(env, credential).catch(() => null);
 				if (!g) return bad(req, 'Couldn’t sign you in', 401);
 				const u = {id: 'g:' + g.sub, name: String(g.name || g.email || 'Anonymous').slice(0, 40), picture: g.picture || ''};
 				await db.prepare(`INSERT INTO users (id, name, email, picture, ts) VALUES (?1, ?2, ?3, ?4, ?5)
 					ON CONFLICT (id) DO UPDATE SET name = ?2, email = ?3, picture = ?4, seen = ?5`).bind(u.id, u.name, g.email || '', u.picture, Date.now()).run();
 				return json(req, {token: await issue(env, {id: u.id, name: u.name}), user: u});
 			}
+			if (req.method === 'POST' && ['/v1/signup', '/v1/password'].includes(url.pathname)) return named(req, env, db, url.pathname, user);
 			if (req.method === 'GET' && url.pathname === '/v1/chapter') {
 				const b = url.searchParams.get('b'), c = +url.searchParams.get('c'), d = user?.id || device(url.searchParams.get('d')) || '';
 				if (!BOOKS.has(b) || !int(c)) return bad(req, 'Which chapter?');
@@ -354,7 +405,10 @@ export default {
 				if (data.length > 1 << 20) return bad(req, 'Too much', 413);
 				const r = await db.prepare('INSERT INTO state (id, data, ts) VALUES (?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET data = excluded.data, ts = excluded.ts WHERE state.ts = ?4')
 					.bind(user.id, data, ts, base).run();
-				return r.meta.changes ? json(req, {ts}) : bad(req, 'Changed since', 409);
+				if (!r.meta.changes) return bad(req, 'Changed since', 409);
+				const pr = JSON.stringify(p.progress || null);
+				if (p.progress && pr.length <= 2000) await keepProgress(db, user.id, pr, ts);
+				return json(req, {ts});
 			}
 			if (req.method !== 'POST') return bad(req, 'Not found', 404);
 			const p = await fields(req).catch(() => ({})), d = user?.id || device(p.d), ip = req.headers.get('CF-Connecting-IP') || '';
@@ -381,8 +435,7 @@ export default {
 			if (url.pathname === '/v1/progress') {
 				const data = JSON.stringify(p.progress || {});
 				if (!user || data.length > 2000) return bad(req, 'Which progress?');
-				const code = [...crypto.getRandomValues(new Uint8Array(6))].map(x => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[x % 32]).join(''); // (your friend code, the first time)
-				await db.prepare('INSERT INTO progress (id, code, data, ts) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data, ts = excluded.ts').bind(user.id, code, data, now).run();
+				await keepProgress(db, user.id, data, now);
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/palace') { // Your palace, for your friends to visit (null: not any more)
@@ -426,13 +479,14 @@ export default {
 			}
 			if (url.pathname === '/v1/here') { // The app's open: you're online; how many friends are, and who's asked you
 				if (!user) return bad(req, 'Sign in first', 401);
-				const [, on, rq, nt] = await db.batch([
-					db.prepare('UPDATE users SET seen = ? WHERE id = ?').bind(now, user.id),
+				const [on, rq, nt, st] = await db.batch([
 					db.prepare('SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id = f.whom WHERE f.who = ? AND u.seen > ?').bind(user.id, now - ONLINE),
 					db.prepare("SELECT COUNT(*) AS n FROM friend_requests r JOIN users u ON u.id = r.who WHERE r.whom = ? AND r.status = 'pending' AND u.banned = 0").bind(user.id),
 					db.prepare('SELECT MAX(ts) AS ts FROM notes WHERE owner = ?1 AND device != ?1 AND hidden = 0').bind(user.id),
+					db.prepare('SELECT ts FROM state WHERE id = ?').bind(user.id),
+					db.prepare('UPDATE users SET seen = ?1 WHERE id = ?2 AND (seen IS NULL OR seen < ?1 - 200000)').bind(now, user.id), // (an older app says so each minute)
 				]);
-				return json(req, {online: on.results[0].n, requests: rq.results[0].n, note: nt.results[0].ts || 0});
+				return json(req, {state: st.results[0]?.ts || 0, online: on.results[0].n, requests: rq.results[0].n, note: nt.results[0].ts || 0});
 			}
 			if (url.pathname === '/v1/ask') { // Asked to be friends: someone suggested, or by their email
 				if (!user) return bad(req, 'Sign in first', 401);
