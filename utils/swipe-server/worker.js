@@ -350,17 +350,15 @@ export default {
 				const [u, p, ns] = await db.batch([db.prepare('SELECT name FROM users WHERE id = ?').bind(who), db.prepare('SELECT data FROM palaces WHERE id = ?').bind(who),
 					db.prepare('SELECT id, room, name, text, ts, device = ?2 AS mine FROM notes WHERE owner = ?1 AND hidden = 0 ORDER BY ts DESC LIMIT 500').bind(who, user.id)]);
 				const data = p.results[0]?.data ? JSON.parse(p.results[0].data) : null, theirs = who !== user.id, closed = data?.closed || []; // (closed: the rooms only they see: their boards too; no palace: no visitors, no messages)
-				// (room: only what's in it, as a visitor walks: hall: the palace, but what's on the rooms' walls; a room: its walls (and the
-				// verses hung there from others). None, or an older app: all of it)
+				// (room: only what's in it, as a visitor walks: its walls (and the verses hung there from others); hall: the palace too, but
+				// what's on the other walls. None, or an older app: all of it)
 				const room = url.searchParams.get('room'), walls = {}, WALLS = ['verses', 'texts', 'walls'];
 				if (room && data) {
 					if (theirs && closed.includes(room)) return bad(req, 'This room is private', 403);
 					const {verses = {}, texts = {}, walls: ws = {}, ...rest} = data;
 					if (room === 'hall') Object.assign(walls, rest, {n: Object.fromEntries((data.cats || []).map(([id]) => ['my:' + id, (verses['my:' + id]?.length || 0) + (texts['my:' + id]?.length || 0)]))});
-					else {
-						const of = new Set([room, ...Object.values(ws[room]?.pin || {}).filter(k => k.includes(' ')).map(k => k.split(' ')[0])]);
-						for (const k of WALLS) walls[k] = Object.fromEntries(Object.entries(data[k] || {}).filter(([r]) => k === 'walls' ? r === room : of.has(r)));
-					}
+					const of = new Set([room, ...Object.values(ws[room]?.pin || {}).filter(k => k.includes(' ')).map(k => k.split(' ')[0])]);
+
 				}
 				if (room) ns.results = ns.results.filter(x => x.room === (room === 'hall' ? 'guests' : room));
 				return json(req, {name: u.results[0]?.name || '', data: room && data ? walls : data, notes: ns.results.filter(x => !theirs || data && !closed.includes(x.room)).map(x => ({...x, id: String(x.id), mine: !!x.mine}))});

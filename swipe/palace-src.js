@@ -44,7 +44,7 @@ void main() {
 	else if (m == 2) { vec2 b = floor(q); k *= (mod(b.x + b.y, 2.) < .5 ? .55 : 1.) * (1. - .4 * far * line(fract(q), vec2(.015))); gl = .25; }
 	else if (m == 3) { vec2 b = flatt ? q * vec2(4.5, .45) : q.yx * vec2(4.5, .45); b.y += h(vec2(floor(b.x), 3.)) * 7.; k *= (.72 + .45 * h(floor(b))) * (.85 + .3 * n(b * vec2(6, 22))) * (1. - .55 * far * line(fract(b), vec2(.05, .006))); }
 	else if (m == 4) k *= .55 + .5 * n(q * 1.7) + .4 * n(q * 11.) * far;
-	else if (m == 5 || m == 13) { float w = n(p.xz * 2.2 + o.x * .5) + n(p.xz * 3.1 - o.x * .4); k = mix(k, sky1, .25 + .3 * pow(1. + v.y, 3.)) * (.65 + .35 * w) + pow(w * .5, 9.) * 1.5; }
+	else if (m == 5 || m == 13) { float w = n(p.xz * 2.2 + o.x * .5) + n(p.xz * 3.1 - o.x * .4); k = mix(k, sky1, (.25 + .3 * pow(1. + v.y, 3.)) * (m == 13 ? .25 : 1.)) * (.65 + .35 * w) + pow(w * .5, 9.) * 1.5; }
 	else if (m == 8) { float w = n(q * 1.3 + n(q * 3.) * 2.); k *= .93 + .1 * n(q * 6.) - .3 * smoothstep(.06, 0., abs(w - .5)); gl = .3; }
 	else if (m == 9) { float w = sin(q.x * 14.); k *= (mod(floor(q.x * 1.1), 2.) < .5 ? .7 : 1.) * (.88 + .14 * w); }
 	else if (m == 11) { float w = n(vec2(q.x * 3. + sin(p.y * 2. + o.x) * .3, p.y * 2. - o.x * .5)); O = vec4(sqrt(k * (.25 + .9 * w * w + .25 * p.y)), 1); return; }
@@ -483,8 +483,32 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		flowers(i, r) { for (let j = 0; j < 9; j++) { const x = r() * 1.6 - .8, z = r() * 1.6 - .8, h = .25 + r() * .25; rod([x, 0, z], [x, h, z], .012, LEAF); ball(x, h, z, .07, [0xe0506a, 0xf0c040, 0xf4f0f0, 0x9a6ae0][j % 4], PLAIN, .05, undefined, 6) } }, tents(i) { if (i % 2) at(0, 0, 0, i, .95, () => tentBig([0x9a5a3a, 0x4a5a7a, 0x6a7a4a][i % 3])); else EDGE.rocks(i, Math.random) }, rocks(i, r) { for (let j = 0; j < 3; j++) ball(r() - .5, .1, r() - .5, .22 + r() * .3, 0x8a7a68, SOFT, .2 + r() * .25, undefined, 6) },
 		goldposts() { cyl(0, 0, 0, .12, .12, 4, AU, GOLD) }, goldcolumns(i, r, h) { column(Math.min(h, 5.5), AU, GOLD) }, columns(i, r, h) { column(Math.min(h, 6.5)) }, banners(i) { rod([0, 0, 0], [0, 3, 0], .04, WOOD); box(.32, 1.7, 0, .6, 1.2, .02, [RED, 0x2a5a9c, 0xd0a030, 0x3a7a4a][i % 4], CLOTH) }, pots(i) { jar(CLAY, 1.1); at(.45, 0, .1, 0, .7, () => jar(0xa85a34)); at(-.1, 0, .5, 0, .5, () => jar(0xc98a5a)) }, whitepots() { jar(0x3a6a9c, 1.1); at(.45, 0, .2, 0, .8, () => jar(WHITE)); at(0, .55, 0, 0, .5, () => THINGS.lily()) }, rubble() { at(0, 0, 0, 0, 1.2, () => stones(9, 0xb09a78)) },
 		torches() { rod([0, 0, 0], [0, 1.7, 0], .05, IRON, GOLD); cyl(0, 1.7, 0, .06, .16, .14, IRON, GOLD); at(0, 1.8, 0, 0, .8, () => fire()) }, lanterns() { this.torches() }, lampposts() { this.torches() }, wheat() { at(0, 0, 0, 0, 1.3, () => THINGS.wheat()); at(.5, 0, .2, 0, 1.1, () => THINGS.wheat()) }, reeds(i, r) { for (let j = 0; j < 14; j++) { const x = r() - .5, z = r() - .5, h = 1 + r(); rod([x, 0, z], [x + .1, h, z], .015, 0x8a9a4a); ball(x + .1, h, z, .035, DARK, SOFT, .13, undefined, 5) } }, seaweed(i, r) { for (let j = 0; j < 6; j++) { const x = r() - .5, z = r() - .5; rods([[x, 0, z], [x + .15, .6, z], [x - .1, 1.2, z], [x + .1, 1.7, z]], .05, 0x4a7a4a, SOFT, .01) } },
-		shelves() { box(0, 0, 0, 1.1, 2.3, .5, DARK, PLANK); for (let y = 0; y < 4; y++) for (let j = 0; j < 5; j++) rod([-.42 + j * .21, .25 + y * .52, .2], [-.42 + j * .21, .25 + y * .52, .36], .085, y + j & 1 ? PAPER : 0xd0b880, PLAIN, .085, 7) }, drapes(i, r, h) { box(0, 0, 0, .9, h, .3, 0x9a3a7a, CLOTH) }, willows() { rods([[0, 0, 0], [.1, 1.2, 0], [0, 2, 0]], .14, DARK, PLANK); ball(0, 2.4, 0, .8, 0x86a85a, SOFT, .5); around(10, .75, (x, z) => rod([x, 2.3, z], [x * 1.25, .7, z * 1.25], .06, 0x86a85a, SOFT, .01)) }, candles() { for (const [x, z, h] of [[0, 0, 1.2], [.25, .1, .8], [-.2, .15, 1]]) { cyl(x, 0, z, .09, .04, h - .3, AU, GOLD, 8); cyl(x, h - .3, z, .05, .05, .3, 0xf2e6c4); at(x, h, z, 0, .3, () => fire()) } },
-		trellis() { for (const s of [-1, 1]) rod([s * .5, 0, 0], [s * .5, 2.2, 0], .04, WHITE); for (let j = 0; j < 5; j++) rod([-.5, .4 + j * .42, 0], [.5, .4 + j * .42, 0], .02, WHITE); rods(Array.from({length: 14}, (_, j) => [-.45 + (j * .37 % .95), .2 + j * .15, .04]), .014, DARK, PLANK); for (let j = 0; j < 14; j++) ball(-.45 + (j * .37 % .95), .2 + j * .15, .05, .16, j % 3 ? LEAF : 0xe0506a, SOFT, .12, .1, 6) }, smoke(i) { at(0, 0, 0, i, 1, () => { cyl(0, 0, 0, .25, .3, .6, AU, GOLD); at(0, -.9, 0, 0, 1, swirlUp) }) }, deadtrees: () => dead(), lionstatues() { box(0, 0, 0, .9, .5, 1.2, 0x2f5aa8, BLOCK); at(0, .5, -.2, 0, 1.3, () => beast('lion')) }, vines: () => at(0, 0, 0, 0, 1.5, () => THINGS.vine()), timber(i) { for (let j = 0; j < 6; j++) { const l = j < 3 ? 0 : j < 5 ? 1 : 2; rod([-.9, .13 + l * .22, (j - [0, 3, 5][l] - 1 + l * .5) * .26], [.9, .13 + l * .22, (j - [0, 3, 5][l] - 1 + l * .5) * .26], .13, 0x9a6a3c, PLANK, .13, 8) } }, myrtles: () => at(0, 0, 0, 0, 1.6, () => tree(1.2, 0x3f7a4c, WHITE)), barrels(i) { barrel(); at(.7, 0, .1, 0, .8, i % 2 ? crate : barrel) },
+		shelves(i, r) {
+			// (a bookcase: books upright, some leaning, some lying, a jar or a scroll among them)
+			box(0, 0, 0, 1.3, .14, .46, DARK, PLANK); box(0, .14, -.19, 1.16, 2.1, .04, 0x4a3020, PLANK); box(0, 2.24, .01, 1.34, .1, .5, DARK, PLANK); box(0, 2.34, .01, 1.22, .06, .42, 0x7a5030, PLANK);
+			for (const s of [-1, 1]) box(s * .59, .14, 0, .07, 2.1, .42, 0x7a5030, PLANK);
+			const BOOKS = [0x7a2f2a, 0x2f4a6a, 0x3f5a3a, 0x8a6a30, 0x5a3a5a, 0xb09468, 0x6a4028, 0x31464a];
+			for (let y = 0; y < 4; y++) {
+				const h = .14 + y * .525; if (y) box(0, h - .035, 0, 1.12, .035, .4, 0x7a5030, PLANK);
+				const odd = (y + i) % 4;
+				for (let x = -.53; x < (odd === 1 ? .1 : odd === 2 ? .2 : .44);) {
+					const w = .05 + r() * .045, t = .3 + r() * .12, c = BOOKS[r() * 8 | 0], lean = r() < .12 ? -.14 : 0;
+					at(x + w / 2, h, .02, 0, 1, () => { box(0, 0, 0, w, t, .27, c, PLAIN); box(0, t * .72, .002, w + .003, .025, .272, AU, GOLD) }, 0, lean); x += w + (lean ? .06 : .006);
+				}
+				if (odd === 1) for (let j = 0; j < 3; j++) box(.32, h + j * .065, .02, .36 - j * .04, .062, .27, BOOKS[(j + i) * 3 % 8], PLAIN);
+				if (odd === 2) at(.38, h, .02, 0, .62, () => jar());
+				if (odd === 3) { rod([.49, h + .06, -.12], [.49, h + .06, .16], .05, PAPER); rod([.49, h + .15, -.12], [.49, h + .15, .16], .04, PAPER) }
+			}
+		}, drapes(i, r, h) { box(0, 0, 0, .9, h, .3, 0x9a3a7a, CLOTH) }, willows() { rods([[0, 0, 0], [.1, 1.2, 0], [0, 2, 0]], .14, DARK, PLANK); ball(0, 2.4, 0, .8, 0x86a85a, SOFT, .5); around(10, .75, (x, z) => rod([x, 2.3, z], [x * 1.25, .7, z * 1.25], .06, 0x86a85a, SOFT, .01)) }, candles() { for (const [x, z, h] of [[0, 0, 1.2], [.25, .1, .8], [-.2, .15, 1]]) { cyl(x, 0, z, .09, .04, h - .3, AU, GOLD, 8); cyl(x, h - .3, z, .05, .05, .3, 0xf2e6c4); at(x, h, z, 0, .3, () => fire()) } },
+		trellis(i, r) {
+			// (an arch of climbing roses: each rose cups of petals, one in another)
+			const rose = (x, y, z, k, c) => at(x, y, z, (r() - .5) * .9, k, () => { cyl(0, 0, 0, .05, .15, .09, dim(c, .72), SOFT, 7, true); at(0, .02, 0, .5, 1, () => cyl(0, 0, 0, .045, .115, .1, dim(c, .88), SOFT, 6, true)); at(0, .04, 0, 1.1, 1, () => cyl(0, 0, 0, .06, .025, .1, c, SOFT, 5, true)) }, 1.25 + (r() - .5) * .5);
+			const arch = t => t < .3 ? [-.55, t / .3 * 1.55] : t > .7 ? [.55, (1 - t) / .3 * 1.55] : [-.55 * Math.cos((t - .3) / .4 * Math.PI), 1.55 + .6 * Math.sin((t - .3) / .4 * Math.PI)];
+			for (const z of [-.13, .13]) rods(Array.from({length: 11}, (_, j) => [...arch(j / 10), z]), .028, WHITE);
+			for (let j = 1; j < 10; j++) { const [x, y] = arch(j / 10); rod([x, y, -.13], [x, y, .13], .018, WHITE) }
+			for (let j = 0; j < 15; j++) { const [x, y] = arch((j + .4) / 15), k = .18 + r() * .07; ball(x + (r() - .5) * .14, y + .02, (r() - .5) * .16, k, [0x3f6b34, 0x4f7d3c, 0x365c30][j % 3], SOFT, k * 1.1, k * .8, 6) }
+			for (let j = 0; j < 13; j++) { const [x, y] = arch((j + .6) / 13.4); rose(x + (r() - .5) * .2, y + (r() - .5) * .1, .2 + r() * .05, .8 + r() * .35, [0xc8283c, 0xe0607a, 0xf2d8d4][(j * 2 + i) % 5 % 3]) }
+		}, smoke(i) { at(0, 0, 0, i, 1, () => { cyl(0, 0, 0, .25, .3, .6, AU, GOLD); at(0, -.9, 0, 0, 1, swirlUp) }) }, deadtrees: () => dead(), lionstatues() { box(0, 0, 0, .9, .5, 1.2, 0x2f5aa8, BLOCK); at(0, .5, -.2, 0, 1.3, () => beast('lion')) }, vines: () => at(0, 0, 0, 0, 1.5, () => THINGS.vine()), timber(i) { for (let j = 0; j < 6; j++) { const l = j < 3 ? 0 : j < 5 ? 1 : 2; rod([-.9, .13 + l * .22, (j - [0, 3, 5][l] - 1 + l * .5) * .26], [.9, .13 + l * .22, (j - [0, 3, 5][l] - 1 + l * .5) * .26], .13, 0x9a6a3c, PLANK, .13, 8) } }, myrtles: () => at(0, 0, 0, 0, 1.6, () => tree(1.2, 0x3f7a4c, WHITE)), barrels(i) { barrel(); at(.7, 0, .1, 0, .8, i % 2 ? crate : barrel) },
 		nets() { at(0, 0, 0, 0, 1.8, () => THINGS.net()) }, busts() { cyl(0, 0, 0, .3, .24, 1.1, WHITE, MARBLE, 12); ball(0, 1.22, 0, .26, WHITE, MARBLE, .15, .18); ball(0, 1.52, .02, .15, WHITE, MARBLE, .2) }, cloths(i) { for (let j = 0; j < 4; j++) box(0, j * .2, 0, 1 - j * .1, .2, .5, [RED, 0x3a5a9a, 0xd0a040, PURPLE][(i + j) % 4], CLOTH) }, chainswall() { for (const s of [-1, 1]) rod([s * .34, 0, 0], [s * .34, 2.05, 0], .045, DARK, PLANK); for (const s of [-1, 1]) for (let j = 0; j < 7; j++) at(s * .2, 1.9 - j * .16, 0, j % 2 ? 1.57 : 0, 1, () => ring(0, 0, 0, .09, .022, IRON, GOLD, 0, 1, 8)); rod([-.36, 1.98, 0], [.36, 1.98, 0], .04, IRON, GOLD) }, clouds: i => at(0, 0, 0, i, 2, () => cloud(WHITE)), crystals(i) { for (let j = 0; j < 5; j++) at(.3 * Math.cos(j * 2.2), 0, .3 * Math.sin(j * 2.2), j, 1, () => { cyl(0, 0, 0, .14, .16, .5 + j * .22, [0x70e0d0, 0xe070a0, 0x80a0f0, 0xf0d060][(i + j) % 4], GOLD, 5); cyl(0, .5 + j * .22, 0, .16, 0, .25, [0x70e0d0, 0xe070a0, 0x80a0f0, 0xf0d060][(i + j) % 4], GOLD, 5) }, 0, .15 * (j - 2)) },
 	};
 	// Past the walls, all round
@@ -561,6 +585,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const colours = () => ['f4ecd8', 'd8c4a0', '8d8a86', ...PAINTS.map(x => x[0]).filter(c => demo ? demo === 'all' || hue(c) % 2 : L.seen['c ' + c])];
 	// The materials you have, of a kind (w, f, s, edge)
 	function stock(kind) {
+		if (kind === 'mid') return new Set(['none', 'mosaic', 'star', ...Object.keys(MIDS_FROM).filter(k => finished(MIDS_FROM[k])), ...(allRead() ? ['city'] : [])]);
 		const xs = {w: ['stone', 'plaster', 'plank'], f: ['plank', 'rock', 'straw'], s: ['noon', 'dusk'], edge: ['none', 'pots', 'candles']}[kind];
 		for (const b of CANON) if (finished(b)) { const p = ROOMS[b].split('|'), [, ...edge] = p[6].split(' '); xs.push(...{w: [p[2].split('#')[0]], f: [p[3].split('#')[0]], s: [p[4].split('+')[0]], edge}[kind]) }
 		return new Set(xs);
@@ -597,6 +622,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (guest) return [...(guest.d.texts?.[b] || []).map(([id, text, at]) => ({b, id, text, at})), ...(guest.d.verses[b] || []).map(([c, v1, v2, hl, at, marks, o]) => ({b: o || b, c, v1, v2, hl: hl || undefined, at, marks})).filter(x => has(x.b))];
 		const ws = Object.entries(S.walls || {}).filter(([, x]) => x.room === b && x.text).map(([id, x]) => ({b, id, text: x.text, at: x.at})), col = x => ({...x, hl: x.hl || hlIn(x)});
 		if (catOf(b)) return [...ws, ...filed(b.slice(3)).filter(x => has(x.b)).map(col)].sort((x, y) => y.at - x.at);
+		if (!ROOMS[b]) return ws.sort((x, y) => y.at - x.at); // (the hall, the wings: only what's put there)
 		if (demo) return [...ws, ...thingsOf(b), ...(b === 'psa' ? chaptersOf(b).slice(1, 60).map(c => ({c})) : [])].filter((x, i, a) => x.id || a.findIndex(y => y.c === x.c) === i).map(({c, v = 1}, i) => ({b, c, v1: v, v2: v, hl: [, , 'y', , 'b', , 'p'][i]})).filter(x => versesOf(b, x.c).includes(x.v1));
 		const xs = Object.values(R().liked || {}).filter(x => x.b === b).sort((x, y) => y.at - x.at), on = (c, v) => xs.some(x => x.c === c && x.v1 <= v && x.v2 >= v);
 		for (const [k, h] of Object.entries(S.hl)) { const m = /^\S+ (\S+) (\d+):(\d+)$/.exec(k), hl = Object.keys(h)[0]; if (m?.[1] === b && hl && !on(+m[2], +m[3])) xs.push({b, c: +m[2], v1: +m[3], v2: +m[3], hl}) }
@@ -623,7 +649,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function hang(b, n) {
 		const {pin, off, down} = wallOf(b), xs = versesFor(b), of = {[b]: xs}, at = {}, key = x => wkey(b, x);
 		for (const [i, k] of Object.entries(pin)) if (i < n) {
-			const [v, o = b] = k.split(' ').reverse(), x = k && (xs.find(x => key(x) === k) || (of[o] ||= has(o) || catOf(o) ? versesFor(o) : []).find(x => x.b === o && vkey(x) === v));
+			const [v, o = b] = k.split(' ').reverse(), x = k && (xs.find(x => key(x) === k) || (of[o] ||= has(o) || !ROOMS[o] && exists(o) ? versesFor(o) : []).find(x => x.b === o && vkey(x) === v));
 			if (x || !k) at[i] = x;
 		}
 		const used = new Set(Object.values(at).filter(Boolean).map(key)), rest = xs.filter(x => !used.has(key(x)) && !down.includes(key(x))).sort((x, y) => off.includes(key(x)) - off.includes(key(y)));
@@ -679,6 +705,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 
 	// ---- Visiting: your palace as your friends see it, kept on the server; theirs; and the messages left in it ----
+	const HALLS = ['hall', 'mine', ...WINGS.map((w, i) => 'w' + i)];
 	const all_ = () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON.filter(has)];
 	// (yours for a moment, whatever's being tried out or wherever you are)
 	function asMe(f) { const was = [demo, guest]; demo = guest = null; try { return f() } finally { [demo, guest] = was } }
@@ -689,7 +716,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		d.bag = d.bag.filter(k => d.seen[k]);
 		const pins = new Set(Object.entries(K().walls).flatMap(([b, w]) => Object.values(w.pin).map(k => k.includes(' ') ? k : `${b} ${k}`)));
 		const mineOpen = cats().filter(c => !isShut('my:' + c.id)); d.cats = mineOpen.map(c => [c.id, c.name]); d.texts = {};
-		for (const b of [...CANON.filter(b => has(b) && !isShut(b)), ...mineOpen.map(c => 'my:' + c.id)]) {
+		for (const b of [...CANON.filter(b => has(b) && !isShut(b)), ...mineOpen.map(c => 'my:' + c.id), ...HALLS]) {
 			if (ROOMS[b]) { const s = share(b), n = times(b); if (s) d.share[b] = +s.toFixed(3); if (n) d.times[b] = n }
 			const w = K().walls[b], up = x => pins.has(`${x.b} ${vkey(x)}`), all = versesFor(b).filter(x => up(x) || !w?.down?.includes(wkey(b, x))), xs = [...all.filter(up), ...all.filter(x => !up(x))].slice(0, 50); if (w) d.walls[b] = w;
 			const ts = xs.filter(x => x.id), vs = xs.filter(x => !x.id);
@@ -722,7 +749,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	// A friend's rooms are downloaded as you come to them (what's on their walls, their messages), and those kept to visit offline
 	async function theirs(key) {
-		const g = guest; if (!g?.got || g.got.has(key) || !(ROOMS[key] || key.startsWith('my:'))) return;
+		const g = guest; if (!g?.got || g.got.has(key) || key === 'hall' || !exists(key)) return;
 		const j = await fetchPalace(g.code, key).catch(e => { throw e.offline ? new Error('Not visited yet: it needs a connection') : e });
 		for (const k of ['verses', 'texts', 'walls']) Object.assign(g.d[k] ||= {}, j.data?.[k]);
 		g.got.add(key); if (guest === g) await hear(j, key);
@@ -843,6 +870,23 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (best) { for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ball(.42 * w * Math.cos(a), h * .55, .42 * w * Math.sin(a), .055, [RED, 0x3a6ad0, 0x3f8f5a, PURPLE][i % 4], GOLD, undefined, undefined, 5) } cyl(0, .012, 0, .8, .8, .012, 0xffd890, GLOW, 24) }
 		at(0, h, 0, 0, .92 * (level ? .85 + level * .13 : 1), () => THINGS[thing]());
 	}
+	// The middle of the great hall's floor: a design in a colour (c), and what it's for if you can't walk on it (how wide)
+	const allRead = () => { const xs = own('hall'); return !!(xs.find(x => x.key === 'hall ot').won && xs.find(x => x.key === 'hall nt').won) };
+	const disc = (r, y, c, m, n = 32) => cyl(0, y, 0, 0, r, 0, c, m, n);
+	// (n petals or points round: from r0 out to r, w wide at k of the way)
+	const points = (n, r0, r, w, k, y, c, m, turn = 0) => { for (let i = 0; i < n; i++) { const t = turn + i * 2 * Math.PI / n, p = (d, s) => [Math.sin(t) * d + Math.cos(t) * s, y, Math.cos(t) * d - Math.sin(t) * s], h = r0 + (r - r0) * k; tri(p(r0, 0), p(h, w), p(r, 0), ink(c, m)); tri(p(r0, 0), p(r, 0), p(h, -w), ink(dim(c, .72), m)) } };
+	const MIDDLE = {
+		mosaic(c) { disc(4.4, .012, c, TILE, 24) }, city(c) { MIDDLE.mosaic(c) },
+		star(c) { disc(4.4, .012, dim(c, .55), MARBLE); disc(4.15, .02, 0xeae2d2, MARBLE); points(8, 0, 3.2, .62, .3, .028, dim(c, .8), MARBLE, Math.PI / 8); points(8, 0, 4.1, .7, .28, .036, c, MARBLE); disc(.45, .044, AU, GOLD, 16) },
+		rays(c) { disc(4.4, .012, 0xeae2d2, MARBLE); points(16, 1.2, 4.3, .5, .92, .02, c, MARBLE); disc(1.5, .028, dim(c, .6), MARBLE); disc(1.3, .036, AU, GOLD) },
+		cross(c) { disc(4.4, .012, dim(c, .55), MARBLE); disc(4.15, .02, 0xeae2d2, MARBLE); disc(3.3, .028, c, MARBLE); disc(3.1, .036, 0xeae2d2, MARBLE); box(0, .03, .3, .75, .014, 5.2, dim(c, .7), MARBLE); box(0, .03, -.75, 3.2, .014, .75, dim(c, .7), MARBLE) },
+		flower(c) { disc(4.4, .012, dim(c, .5), MARBLE); disc(4.15, .02, 0xeae2d2, MARBLE); points(12, .6, 4, .8, .62, .028, 0x7a9a68, MARBLE, Math.PI / 12); points(12, .4, 3.2, .75, .62, .036, c, MARBLE); points(6, .1, 1.7, .6, .6, .044, dim(c, 1.35), MARBLE); disc(.5, .052, AU, GOLD, 16) },
+		rug(c) { [[4.2, .6], [3.95, 1.5], [3.7, 1], [2.7, 1.5], [2.5, .7], [1.2, 1.4], [1, 1]].forEach(([r, k], i) => disc(r, .012 + i * .007, dim(c, k), CLOTH)); points(12, 2.75, 3.6, .22, .5, .062, 0xf0e2c0, CLOTH); points(8, 1.25, 2.4, .26, .5, .062, 0xf0e2c0, CLOTH) },
+		pool(c) { disc(4.4, .012, dim(c, .7), TILE); filled(0, 2.9, 2.9, .42, 0xe6e0d6, MARBLE, 0x2a86bc, 28, .8); return 2.95 },
+		fountain(c) { disc(4.4, .012, c, TILE); filled(0, 2.2, 2.2, .5, 0xe6e0d6, MARBLE, 0x2a86bc, 24, .8); cyl(0, .1, 0, .3, .2, 1.1, WHITE, MARBLE, 12); at(0, 1.15, 0, 0, 1, () => filled(0, .4, 1.05, .28, WHITE, MARBLE, 0x2a86bc, 18, .85)); cyl(0, 1.3, 0, .14, .1, .75, WHITE, MARBLE, 10); ball(0, 2.1, 0, .16, AU, GOLD); for (let i = 0; i < 8; i++) { const t = i * Math.PI / 4, a = Math.cos(t), b = Math.sin(t); rods([[a * .1, 2.15, b * .1], [a * .4, 2.3, b * .4], [a * .75, 1.9, b * .75], [a * .85, 1.4, b * .85]], .018, 0xbfe4f4, STILL) } return 2.25 },
+	};
+	// Which of them you have: these, and one more for each of these books
+	const MIDS_FROM = {rays: 'psa', cross: 'mat', flower: 'sol', rug: 'est', pool: 'neh', fountain: 'joh'};
 	function build(key) {
 		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 		const cat = catOf(key), wing = /^w\d$/.test(key) ? +key.slice(1) : -1, room = ROOMS[key] || cat && `|8 7.5 ${/hedge|stone/.test(LOOKS[hue(cat.id) % 6]) ? 3 : 4}|${LOOKS[hue(cat.id) % 6]}`, rnd = seeded(key);
@@ -858,7 +902,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			[P.name, , wall, floor] = W; sky = 'noon+' + W[4]; sides = 4; rx = 3.4; rz = Math.ceil(n / 2) * 1.7 + 2; H = 4.4; P.sub = 'Your Bible palace';
 		} else { [sides, rx, rz, H, wall, floor, sky] = [8, 11, 11, 7, 'marble', 'marble#d8d0c4', 'gold+dome']; P.name = 'The great hall'; P.sub = 'Your Bible palace'; decor = ['columns'] }
 		const dec = K().rooms[key] || {}, [sky0_, roof] = sky.split('+'), skyName = dec.s || sky0_;
-		P.was = {w: wall, f: floor, s: sky0_, edge: decor[0]}; // (as it comes)
+		P.was = {w: wall, f: floor, s: sky0_, edge: decor[0], ...(key === 'hall' && {mid: allRead() ? 'city' : 'mosaic'})}; // (as it comes)
 		wall = dec.w || wall; floor = dec.f || floor;
 		if (dec.edge) decor = dec.edge === 'none' ? [] : [dec.edge];
 		const [wc, wm] = mat(WALLS, wall), [fc, fm] = mat(FLOORS, floor), kind = wall.split('#')[0];
@@ -923,7 +967,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			else box(0, 0, -.2, w.half * 2 + .3, H, .4, wc, wm);
 			if (kind === 'hedge' || kind === 'cloudwall') for (let i = 0; i < w.half * 2; i++) ball(-w.half + i + .5, H, -.4, .62, i % 2 ? wc : dim(wc, 1.12), SOFT, .3, .35, 6);
 			else if (wm !== SOFT) { box(0, 0, 0, w.half * 2, .16, .1, dim(wc, .6), wm); if (roof) box(0, H - .22, 0, w.half * 2, .22, .16, dim(accent, .9), kind === 'gold' ? GOLD : PLAIN) }
-			if (roof && H >= 4.4) for (let t = -w.half + 1.1; t < w.half - .8; t += 2.4) if (w.doors.every(d => Math.abs(d - t) > 1.4) && !(w === N_ && Math.abs(t) < 2.1)) { box(t, H - 1.65, 0, .62, 1.15, .1, dim(wc, .62), wm); box(t, H - 1.58, .02, .44, 1, .1, P.sky[1], GLOW) }
+			if (roof && H >= 4.4) for (const t of key === 'hall' ? [-3.3, 3.3] : Array.from({length: Math.ceil((w.half * 2 - 1.9) / 2.4)}, (_, i) => -w.half + 1.1 + i * 2.4)) if (key === 'hall' || w.doors.every(d => Math.abs(d - t) > 1.4) && !(w === N_ && Math.abs(t) < 2.1)) { box(t, H - 1.65, 0, .62, 1.15, .1, dim(wc, .62), wm); box(t, H - 1.58, .02, .44, 1, .1, P.sky[1], GLOW) }
 		});
 		if (sides < 12 && wm !== SOFT) corners.forEach(([x, , z]) => cyl(x * .985, 0, z * .985, .2, .18, H * (kind === 'ruin' ? .8 : 1), dim(wc, .78), wm, 8));
 		// Overhead
@@ -937,6 +981,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		}
 		if (roof === 'ribs') for (let i = -3; i < 4; i++) { const z = i * rx / 3.6, w = Math.sqrt(Math.max(1, rx * rx - z * z)); rods(Array.from({length: 11}, (_, j) => { const a = j / 10 * Math.PI; return [w * Math.cos(a), .2 + (H + 1) * Math.sin(a), z] }), .16, 0xe8d8c0, PLAIN) }
 
+		// (along a wing: before the first doors, and between them)
+		const between = room || key === 'hall' ? [] : Array.from({length: Math.ceil((rz * 2 - 2.2) / 3.4)}, (_, i) => rz - .7 - i * 3.4);
 		// What's in it: the middle, the edges, your things on their stands
 		const shade = (x, z, r) => cyl(x, .008, z, 0, r, 0, dim(fc, .55), fm, 14);
 		const edge = decor;
@@ -994,12 +1040,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				P.tape = {x: tx, z}; say(tx, 1, z, .5, 'The cassette player', `${n} recording${n === 1 ? '' : 's'} ${guest ? `by ${guest.name}` : 'of yours'}`, () => tape.toggle(key), 'Play');
 			}
 		} else if (key !== 'hall') {
-			for (let z = rz - .7; z > -rz + 1.5; z -= 3.4) for (const s of [-1, 1]) at(s * (rx - .22), 1.75, z, -s * Math.PI / 2, .7, () => { cyl(0, 0, 0, .04, .16, .2, IRON, GOLD); at(0, .18, 0, 0, .7, () => fire()) });
+			for (const [i, z] of between.entries()) for (const s of [-1, 1]) at(s * (rx - .22), i ? 2.32 : 1.75, z, -s * Math.PI / 2, i ? .5 : .7, () => { cyl(0, 0, 0, .04, .16, .2, IRON, GOLD); at(0, .18, 0, 0, .7, () => fire()) });
 			box(0, .006, 0, 1.7, .012, rz * 2 - 1, dim(hex(30 + wing * 45, .5, .4), 1), CLOTH);
 		} else {
-			const all = mineHere.find(x => x.key === 'hall ot').won && mineHere.find(x => x.key === 'hall nt').won;
-			if (all) { cyl(0, 0, 0, 2, 2, .16, WHITE, MARBLE, 24); cyl(0, .16, 0, 1.6, 1.6, .16, WHITE, MARBLE, 24); at(0, .32, 0, 0, 1.9, () => city(true)); P.solids.push([0, 0, 2]); say(0, 1.2, 0, 1.4, 'The whole Bible', 'Every book, every verse') }
-			cyl(0, .012, 0, 0, 4.4, 0, 0xb08a50, TILE, 24);
+			const [mid, col] = (dec.mid || P.was.mid).split('#');
+			if (MIDDLE[mid]) { const r = MIDDLE[mid](col ? parseInt(col, 16) : 0xb08a50); if (r) P.solids.push([0, 0, r]) }
+			if (mid === 'city') { cyl(0, 0, 0, 2, 2, .16, WHITE, MARBLE, 24); cyl(0, .16, 0, 1.6, 1.6, .16, WHITE, MARBLE, 24); at(0, .32, 0, 0, 1.9, () => city(true)); P.solids.push([0, 0, 2]); say(0, 1.2, 0, 1.4, 'The whole Bible', 'Every book, every verse') }
 		}
 		// Your verses, round the walls from the north one, in frames
 		P.papers = [];
@@ -1015,29 +1061,34 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			say(px, y, pz, .66, 'The message board', count_(where, guest ? 'Leave a message' : 'Nothing yet'), () => openNotes(where), 'Look', {far: 6});
 		};
 		if (key === 'hall' && hasNotes()) board(N_, N_.doors.length > 1 ? 0 : 2.3, 'guests'); // (straight ahead, between the doors)
-		if (room) {
-			const slots = [];
+		// The frames: the same ones, in the same order, whatever's in the corners, whoever's in: what's on a wall stays where it is
+		const slots = []; // ([wall, along it, how high, how big])
+		if (key === 'hall') for (let i = 0; i < 8; i++) slots.push([P.walls[(4 + i) % 8], 0, 4.97, 3.15]);
+		else if (room) {
+			const taken = (w, t) => w.doors.some(d => Math.abs(d - t) <= DW + 1) || cat && (w === W_ || w === E_) && Math.abs(t) <= DW + 1; // (a door there once you've more rooms)
 			for (const w of [...P.walls].sort((a, b) => a.cz - b.cz)) {
-				const m = edge.length && sides !== 12 ? 1.45 : .75, n = Math.floor((2 * (w.half - m) + 1.4) / 1.42);
-				for (let i = 0; i < n; i++) { const t = (i - (n - 1) / 2) * 1.42; if (w.doors.every(d => Math.abs(d - t) > DW + 1)) slots.push([w, t]) }
+				const m = sides !== 12 ? 1.45 : .75, n = Math.floor((2 * (w.half - m) + 1.4) / 1.42);
+				for (let i = 0; i < n; i++) { const t = (i - (n - 1) / 2) * 1.42; if (!taken(w, t)) slots.push([w, t, 1.68, 1]) }
 			}
 			// The message board: in the place of the frame nearest to where you look, ahead and to the right, as you come in
-			if (hasNotes() && slots.length && !cat) {
+			// (none: a frame there, but the last)
+			if (slots.length && !cat) {
 				const dz = P.doors[0].z - 1.5, off = ([w, t]) => { const [px, , pz] = on(w, t, 0); return Math.abs(Math.atan2(px, dz - pz) - .6) };
-				board(...slots.splice(slots.indexOf(slots.reduce((a, b) => off(b) < off(a) ? b : a)), 1)[0], key);
+				const [b] = slots.splice(slots.indexOf(slots.reduce((a, b) => off(b) < off(a) ? b : a)), 1);
+				if (hasNotes()) board(b[0], b[1], key); else slots.push(b);
 			}
-			P.hung = hang(key, Math.min(24, slots.length));
-			const next = guest ? -1 : P.hung.indexOf(undefined); // (one more frame, empty: for you to fill)
-			P.hung.forEach((x, i) => {
-				if (x === undefined && i !== next || guest && !x) return;
-				const [w, t] = slots[i], a = (rnd() - .5) * .05, y = 1.68, [px, , pz] = on(w, t, y), c = Math.cos(a), s = Math.sin(a);
-				at(px, y, pz, w.ry, 1, () => box(0, -.5, .02, 1.3, 1, .05, 0x6a4426, PLANK), 0, a);
-				const change = guest ? {} : {alt: ['Change it', () => chooseVerse(x, i)]};
-				if (!x) { at(px, y, pz, w.ry, 1, () => box(0, -.45, .05, 1.2, .9, .01, 0x3a2a1c, CLOTH), 0, a); return say(px, y, pz, .62, 'An empty frame', 'For a verse, or words of your own', () => chooseVerse(null, i), 'Fill it', {alt: ['Write on it', () => writeWords(null, i)]}) }
-				P.papers.push({...x, q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([p, q]) => on(w, t + p * .6 * c - q * .45 * s, y + p * .6 * s + q * .45 * c, .052))});
-				say(px, y, pz, .62, titleOf(x), x.id ? guest ? `${guest.name} wrote it` : 'You wrote it' : guest ? `${guest.name} ${x.at ? 'saved' : 'highlighted'} it` : x.at ? 'You saved it' : demo ? 'As if you’d saved it' : 'You highlighted it', () => openVerse(x, i), x.id && !guest ? 'Edit' : 'Read', {...change, raw: !!x.id});
-			});
+		} else {
+			for (const w of [S_, N_]) for (const s of [-1, 1]) slots.push([w, s * 1.78, 1.7, .85]);
+			for (const z of between.slice(1)) for (const w of [W_, E_]) slots.push([w, z * w.az, 1.7, .85]); // (between the doors)
 		}
+		P.hung = hang(key, Math.min(32, slots.length));
+		P.hung.forEach((x, i) => {
+			const [w, t, y, k] = slots[i], big = k > 2, a = big ? 0 : (rnd() - .5) * .05, [px, , pz] = on(w, t, y), c = Math.cos(a) * k, s = Math.sin(a) * k, r = .62 * k, far = big ? 18 : 4.5;
+			at(px, y, pz, w.ry, k, () => { box(0, -.5, .02, 1.3, 1, .05, big ? AU : 0x6a4426, big ? GOLD : PLANK); if (!x) box(0, -.45, .05, 1.2, .9, .01, 0x3a2a1c, CLOTH) }, 0, a);
+			if (!x) return guest ? 0 : say(px, y, pz, r, 'An empty frame', 'For a verse, or words of your own', () => chooseVerse(null, i), 'Fill it', {far, alt: ['Write on it', () => writeWords(null, i)]});
+			P.papers.push({...x, q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([p, q]) => on(w, t + p * .6 * c - q * .45 * s, y + p * .6 * s + q * .45 * c, .052 * k))});
+			say(px, y, pz, r, titleOf(x), x.id ? guest ? `${guest.name} wrote it` : 'You wrote it' : guest ? `${guest.name} ${x.at ? 'saved' : 'highlighted'} it` : x.at ? 'You saved it' : demo ? 'As if you’d saved it' : 'You highlighted it', () => openVerse(x, i), x.id && !guest ? 'Edit' : 'Read', {far, ...(guest ? {} : {alt: ['Change it', () => chooseVerse(x, i)]}), raw: !!x.id});
+		});
 		P.papers.push(...pinned);
 		box(0, -90, 0, 220, 200, 220, 0, SKY); // (last: only where nothing's in front)
 		P.n = N / 4;
@@ -1216,7 +1267,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function chooseVerse(old, i) {
 		document.exitPointerLock?.();
 		const key = place_.key, all = x => `${x.b} ${vkey(x)}`, up = new Set(place_.hung.filter(Boolean).map(all));
-		const mine = versesFor(key).filter(x => !old || all(x) !== all(old)), here = new Set([...mine, ...old ? [old] : []].map(all)), xs = [...mine, ...(demo ? [] : [...CANON.filter(has), ...cats().map(c => 'my:' + c.id)].filter(b => b !== key).flatMap(versesFor)).filter(x => !here.has(all(x)) && here.add(all(x)))].slice(0, 300);
+		const mine = versesFor(key).filter(x => !old || all(x) !== all(old)), here = new Set([...mine, ...old ? [old] : []].map(all)), xs = [...mine, ...(demo ? [] : [...CANON.filter(has), ...cats().map(c => 'my:' + c.id), ...HALLS].filter(b => b !== key).flatMap(versesFor)).filter(x => !here.has(all(x)) && here.add(all(x)))].slice(0, 300);
 		const s = sheet(old ? 'In its place' : 'For this frame', `<div class="row"><button class="btn" id="own">Write your own</button>${old ? '<button class="btn" id="down">Take it down</button>' : ''}</div>`
 			+ (demo ? '' : '<input class="goto-q" type="search" placeholder="John 3:16, or words to find" autocomplete="off" enterkeyhint="search"><div class="at"></div><div class="hits"></div>') + '<div class="kept">'
 			+ xs.map((x, j) => `${j === mine.length ? '<div class="sec">From other rooms</div>' : ''}<button class="saved-item" data-j="${j}"><b>${esc(titleOf(x))}${up.has(all(x)) ? ' · ' + i18n.tr('on the wall') : ''}</b><small translate="no"></small></button>`).join('')
@@ -1302,17 +1353,18 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// ---- Decorating a place ----
 	const NAMES = {w: ['Walls', {stone: 'Stone', sand: 'Sandstone', cedar: 'Cedar', linen: 'Linen', cloudwall: 'Cloud', plaster: 'Plaster', marble: 'Marble', plank: 'Wood', cloth: 'Curtains', hedge: 'Hedge', rock: 'Rock', reed: 'Reeds', ruin: 'Ruins', glazed: 'Glazed brick', gold: 'Gold', jewels: 'Jewels'}], f: ['Floor', {grass: 'Grass', sand: 'Sand', rock: 'Earth', plank: 'Wood', tile: 'Tiles', marble: 'Marble', straw: 'Straw', glass: 'Water', mosaic: 'Mosaic', cloudfloor: 'Cloud'}],
 		s: ['Light', {dawn: 'Dawn', noon: 'Noon', gold: 'Golden', dusk: 'Dusk', red: 'Red', night: 'Night', storm: 'Storm', aurora: 'Aurora'}],
-		edge: ['In the corners', {none: 'Nothing', flowers: 'Flowers', willows: 'Willows', columns: 'Columns', goldcolumns: 'Gold columns', banners: 'Banners', torches: 'Torches', candles: 'Candles', shelves: 'Shelves', pots: 'Pots', barrels: 'Barrels', rocks: 'Rocks', trellis: 'Roses', crystals: 'Crystals'}]};
+		edge: ['In the corners', {none: 'Nothing', flowers: 'Flowers', willows: 'Willows', columns: 'Columns', goldcolumns: 'Gold columns', banners: 'Banners', torches: 'Torches', candles: 'Candles', shelves: 'Shelves', pots: 'Pots', barrels: 'Barrels', rocks: 'Rocks', trellis: 'Roses', crystals: 'Crystals'}],
+		mid: ['In the middle', {none: 'Nothing', mosaic: 'Mosaic', star: 'A star', rays: 'The sun', cross: 'A cross', flower: 'A flower', rug: 'A round rug', pool: 'A pool', fountain: 'A fountain', city: 'The city'}]};
 	function openDecor() {
 		document.exitPointerLock?.();
 		const key = place_.key, D = K().rooms[key] ||= {}, was = place_.was, now = k => D[k] || was[k] || 'none';
 		const s = sheet(`Decorate · ${esc(place_.name)}`, '<div class="deco"></div>', {peek: true, onclose: () => { el?.classList.remove('side'); wake() }}), body = s.querySelector('.deco');
 		s.style.background = 'none'; s.classList.add('side'); el.classList.add('side'); wake(); // (on a wide screen: beside the room, which you can go on looking round)
 		const draw = () => {
-			body.innerHTML = Object.entries(NAMES).filter(([k]) => place_.room || k !== 'edge' || key === 'hall').map(([k, [title, xs]]) => {
-				const [n, c] = now(k).split('#'), [wn, wc] = (was[k] || 'none').split('#'), have = stock(k), base = k === 'w' ? WALLS : FLOORS;
+			body.innerHTML = Object.entries(NAMES).filter(([k]) => key === 'hall' || k !== 'mid' && (place_.room || k !== 'edge')).map(([k, [title, xs]]) => {
+				const [n, c] = now(k).split('#'), [wn, wc] = (was[k] || 'none').split('#'), have = stock(k), base = k === 'w' ? WALLS : k === 'mid' ? {[wn]: [0xb08a50]} : FLOORS;
 				const vs = Object.entries(wn in xs ? xs : {[wn]: 'As it came', ...xs}).filter(([v]) => (have.has(v) || v === n || v === wn)); // (what it came with, too, though you've not got it)
-				const paint = k === 'w' || k === 'f', cs = paint ? [...new Set([wc || base[wn][0].toString(16).padStart(6, '0'), ...colours()])] : [];
+				const paint = k !== 's' && k !== 'edge', cs = paint ? [...new Set([wc || base[wn][0].toString(16).padStart(6, '0'), ...colours()])] : [];
 				return `<div class="sec">${title}</div><div class="chips">${vs.map(([v, name]) => `<button class="chip${v === n ? ' on' : ''}" data-k="${k}" data-v="${v}">${name}</button>`).join('')}</div>`
 					+ (paint ? `<div class="chips sw">${cs.filter(x => x !== 'any').map(x => `<button data-k="${k}" data-c="${x}" class="${x === c ? 'on' : ''}" style="background:#${x}" title="${PAINTS.find(p => p[0] === x)?.[1] || ''}"></button>`).join('')}${cs.includes('any') ? `<input type="color" data-k="${k}" value="#${c || cs[0]}" title="Any colour">` : ''}</div>` : '');
 			}).join('') + '<p class="legend">Finish a book, and what its room is made of is yours for any room.</p><div class="row" style="margin-top:16px"><button class="btn" id="asWas">As it was</button></div>';
