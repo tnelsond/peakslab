@@ -13,7 +13,7 @@
 // made smaller if frames come slowly, and drawn less often when you stand still.
 const Palace = (() => {
 	// ---- Materials (the shader's) ----
-	const PLAIN = 0, BLOCK = 1, TILE = 2, PLANK = 3, SOFT = 4, WATER = 5, FIRE = 6, SKY = 7, MARBLE = 8, CLOTH = 9, GOLD = 10, DOOR = 11, GLOW = 12, STILL = 13; // (STILL: water in something, without WATER's waves)
+	const PLAIN = 0, BLOCK = 1, TILE = 2, PLANK = 3, SOFT = 4, WATER = 5, FIRE = 6, SKY = 7, MARBLE = 8, CLOTH = 9, GOLD = 10, DOOR = 11, GLOW = 12, STILL = 13, REED = 14; // (STILL: water in something, without WATER's waves)
 	const VS = `#version 300 es
 layout(location=0) in vec3 a; layout(location=1) in vec4 b; uniform mat4 V; uniform vec4 o, mv; out vec3 p; out vec3 c; flat out int m;
 void main() { p = vec3(mv.z * a.x + mv.w * a.z + mv.x, a.y, mv.z * a.z - mv.w * a.x + mv.y); c = b.rgb * b.rgb; m = int(b.a * 255. + .5); vec3 q = p; if (m == 5) q.y += .03 * sin(o.x * 1.3 + a.x * 2. + a.z * 1.7); gl_Position = V * vec4(q, 1); }`; // (mv: what's carried: where, and its turn's cos and sin)
@@ -48,6 +48,12 @@ void main() {
 	else if (m == 8) { float w = n(q * 1.3 + n(q * 3.) * 2.); k *= .93 + .1 * n(q * 6.) - .3 * smoothstep(.06, 0., abs(w - .5)); gl = .3; }
 	else if (m == 9) { float w = sin(q.x * 14.); k *= (mod(floor(q.x * 1.1), 2.) < .5 ? .7 : 1.) * (.88 + .14 * w); }
 	else if (m == 11) { float w = n(vec2(q.x * 3. + sin(p.y * 2. + o.x) * .3, p.y * 2. - o.x * .5)); O = vec4(sqrt(k * (.25 + .9 * w * w + .25 * p.y)), 1); return; }
+	else if (m == 14) { // (stalks side by side, round, each its own green or straw, with joints; cords round them all)
+		float x = q.x * 13. + .25 * sin(q.y * 1.7 + floor(q.x * 13.)), i = floor(x), s = 2. * fract(x) - 1., r = h(vec2(i, 5.)), y = fract(q.y * (1.1 + r) + r * 9.), b = fract(q.y / .86 + .35);
+		vec3 g = mix(vec3(.62, .95, .42), vec3(1.25, 1.05, .72), r) * (.75 + .4 * h(vec2(i, 9.)));
+		g *= mix(.62, .3 + .8 * sqrt(max(0., 1. - s * s)), far) * (1. - .45 * far * smoothstep(.035, 0., abs(y - .5)));
+		if (b < .085 && !flatt) g = vec3(.62, .42, .24) * (.55 + .5 * abs(sin(q.x * 40. + b * 60.))); else if (b < .12 && !flatt) g *= .6;
+		k *= g; }
 	else if (m == 0) k *= .93 + .1 * n(q * 14.) * far;
 	vec3 w = lamp - p; float a = dot(w, w);
 	vec3 l = (amb * (.72 + .28 * N.y) + sunC * max(dot(N, sun), 0.) * .9) * (1. - .93 * dk) + vec3(1., .78, .5) * max(dot(N, w) / sqrt(a), 0.) * mix(2.2 / (1. + a * .1), (1.5 + .12 * sin(o.x * 9.) * sin(o.x * 5.3)) / (1. + a * .55), dk);
@@ -438,7 +444,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		['f3', 'cord', 'A cord of three strands', 'friends', '3 friends', 3], ['f7', 'vine', 'The branches', 'friends', '7 friends', 7], ['f12', 'stones', 'Twelve stones', 'friends', '# friends', 12, 40, 70],
 		['saved', 'heart', 'Hidden in your heart', 'saved', '# verses saved', 10, 100, 500, 1000], ['marked', 'rainbow', 'Your colours', 'marked', '# verses highlighted', 10, 100, 500, 1000], ['said', 'letter', 'A word in season', 'comments', '# comments', 10, 50, 250],
 		['voice', 'cassette', 'Your voice', 'recordings', '# verses recorded', 10, 100, 1000], ['herald', 'trumpet', 'A herald', 'recordings', '# verses recorded', 500, 2000, 7000], ['tags', 'keys', 'The translator’s keys', 'tags', '# verses tagged', 10, 100, 1000], ['build', 'cornerstone', 'A master builder', 'tags', '# verses tagged', 500, 2000, 7000], ['edits', 'plumb', 'A true line', 'edits', '# verses corrected', 10, 50, 250]];
-	const WALLS = {hedge: [0x4a7a3c, SOFT], rock: [0x8a7560, SOFT], sand: [0xc9a066, BLOCK], stone: [0xa39c92, BLOCK], ruin: [0xc8a46c, BLOCK], cloth: [0xa04a3a, CLOTH], linen: [0xe0d0b0, CLOTH], reed: [0xa8965a, PLANK], plaster: [0xd8c4a0, PLAIN], cedar: [0x9a5a34, PLANK], plank: [0x7d5733, PLANK], marble: [0xe6e0d6, MARBLE], glazed: [0x2f5aa8, BLOCK], gold: [0xe0a840, GOLD], ribs: [0xa04848, SOFT], cloudwall: [0xf0f2fa, SOFT], jewels: [0x70c8c0, GOLD]};
+	const WALLS = {hedge: [0x4a7a3c, SOFT], rock: [0x8a7560, SOFT], sand: [0xc9a066, BLOCK], stone: [0xa39c92, BLOCK], ruin: [0xc8a46c, BLOCK], cloth: [0xa04a3a, CLOTH], linen: [0xe0d0b0, CLOTH], reed: [0xb8a868, REED], plaster: [0xd8c4a0, PLAIN], cedar: [0x9a5a34, PLANK], plank: [0x7d5733, PLANK], marble: [0xe6e0d6, MARBLE], glazed: [0x2f5aa8, BLOCK], gold: [0xe0a840, GOLD], ribs: [0xa04848, SOFT], cloudwall: [0xf0f2fa, SOFT], jewels: [0x70c8c0, GOLD]};
 	const FLOORS = {grass: [0x6a9a48, SOFT], sand: [0xd8b47a, SOFT], soft: [0x8a6a45, SOFT], rock: [0x9a8a74, SOFT], tile: [0x8a6a50, TILE], mosaic: [0xb08a50, TILE], marble: [0xe6e0d6, MARBLE], plank: [0x8a6a48, PLANK], straw: [0xd0ac58, SOFT], flesh: [0x9a4038, SOFT], wet: [0x4a7088, WATER], cloudfloor: [0xf4f6ff, SOFT], glass: [0x68b8d0, WATER]};
 	// Sky: [overhead, at the horizon, the sun's light, light from all round, the sun's height, its stars, how thick the air is]
 	const SKIES = {noon: [0x3f86d8, 0xbcd8ee, 0xfff0d8, 0x9aa8b8, .9, 0, .006], dawn: [0x5a8ad0, 0xffd0a0, 0xffd8a8, 0xa09aa8, .35, 0, .01], dusk: [0x3a3a78, 0xf09060, 0xffb070, 0x88809a, .25, .3, .01], night: [0x070b24, 0x24305c, 0x8aa0d8, 0x59648c, .7, 1, .008], red: [0x5a2a38, 0xe07848, 0xffa070, 0x967a78, .3, 0, .014],
@@ -921,7 +927,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		function door(w, t, to, label, sub, h, full, lit, raw) {
 			const [x, , z] = on(w, t, 0);
 			at(x, 0, z, w.ry, 1, () => {
-				const c = full ? AU : dim(wc, .72), m = full ? GOLD : wm === CLOTH || wm === SOFT ? PLANK : wm;
+				const c = full ? AU : dim(wc, .72), m = full ? GOLD : wm === CLOTH || wm === SOFT || wm === REED ? PLANK : wm;
 				for (const s of [-1, 1]) { box(s * (DW + .14), 0, .04, .28, DH, .36, c, m); box(s * (DW + .14), 0, .06, .38, .2, .44, c, m) }
 				box(0, DH, .04, DW * 2 + .8, .26, .44, c, m); box(0, 0, .1, DW * 2, .05, .5, dim(fc, .7), fm);
 				quad([-DW, 0, .07], [DW, 0, .07], [DW, DH, .07], [-DW, DH, .07], ink(hex(h, .6, lit ? .62 : .3), DOOR));
@@ -967,7 +973,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			else if (roof) quad([-w.half, 0, 0], [w.half, 0, 0], [w.half, H, 0], [-w.half, H, 0], ink(wc, wm));
 			else box(0, 0, -.2, w.half * 2 + .3, H, .4, wc, wm);
 			if (kind === 'hedge' || kind === 'cloudwall') for (let i = 0; i < w.half * 2; i++) ball(-w.half + i + .5, H, -.4, .62, i % 2 ? wc : dim(wc, 1.12), SOFT, .3, .35, 6);
-			else if (wm !== SOFT) { box(0, 0, 0, w.half * 2, .16, .1, dim(wc, .6), wm); if (roof) box(0, H - .22, 0, w.half * 2, .22, .16, dim(accent, .9), kind === 'gold' ? GOLD : PLAIN) }
+			else if (kind === 'reed') { // (their tips, uneven, and here and there a cattail)
+				if (!roof) for (let i = 0, n = w.half * 14; i < n; i++) {
+					const x = -w.half + (i + rnd()) / n * w.half * 2, z = -.05 - rnd() * .3, h = .2 + rnd() * .5, l = (rnd() - .5) * .3, k = ink([0x8f9a4c, 0xb8a868, 0x72863e][i % 3], SOFT);
+					tri([x - .035, H - .02, z], [x + .035, H - .02, z], [x + l, H + h, z], k);
+					if (i % 6 === 0) { rod([x, H, z], [x + l * .4, H + h + .12, z], .012, 0x8f9a4c, SOFT, .012, 3); rod([x + l * .4, H + h + .1, z], [x + l * .45, H + h + .36, z], .038, 0x5f3a20, SOFT, .038, 5) }
+				}
+			} else if (wm !== SOFT) { box(0, 0, 0, w.half * 2, .16, .1, dim(wc, .6), wm); if (roof) box(0, H - .22, 0, w.half * 2, .22, .16, dim(accent, .9), kind === 'gold' ? GOLD : PLAIN) }
 			if (roof && H >= 4.4) for (const t of key === 'hall' ? [-3.3, 3.3] : Array.from({length: Math.ceil((w.half * 2 - 1.9) / 2.4)}, (_, i) => -w.half + 1.1 + i * 2.4)) if (key === 'hall' || w.doors.every(d => Math.abs(d - t) > 1.4) && !(w === N_ && Math.abs(t) < 2.1)) { box(t, H - 1.65, 0, .62, 1.15, .1, dim(wc, .62), wm); box(t, H - 1.58, .02, .44, 1, .1, P.sky[1], GLOW) }
 		});
 		if (sides < 12 && wm !== SOFT) corners.forEach(([x, , z]) => cyl(x * .985, 0, z * .985, .2, .18, H * (kind === 'ruin' ? .8 : 1), dim(wc, .78), wm, 8));
