@@ -256,8 +256,8 @@ export default {
 				if (!who) return bad(req, 'Not your friend', 404);
 				const [u, p, ns] = await db.batch([db.prepare('SELECT name FROM users WHERE id = ?').bind(who), db.prepare('SELECT data FROM palaces WHERE id = ?').bind(who),
 					db.prepare('SELECT id, room, name, text, ts, device = ?2 AS mine FROM notes WHERE owner = ?1 AND hidden = 0 ORDER BY ts DESC LIMIT 500').bind(who, user.id)]);
-				const data = p.results[0]?.data;
-				return json(req, {name: u.results[0]?.name || '', data: data ? JSON.parse(data) : null, notes: ns.results.map(x => ({...x, id: String(x.id), mine: !!x.mine}))});
+				const data = p.results[0]?.data ? JSON.parse(p.results[0].data) : null, closed = who !== user.id && data?.closed || []; // (closed: the rooms only they see: their boards too)
+				return json(req, {name: u.results[0]?.name || '', data, notes: ns.results.filter(x => !closed.includes(x.room)).map(x => ({...x, id: String(x.id), mine: !!x.mine}))});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/viewers') { // Which of your friends have seen a passage, the day each last did
 				if (!user) return bad(req, 'Sign in first', 401);
@@ -387,7 +387,11 @@ export default {
 				if (text.length > 500 || (!text && room !== 'guests')) return bad(req, 'A message is 1 to 500 characters');
 				const owner = p.code ? await friend(db, user.id, p.code) : user.id;
 				if (!owner) return bad(req, 'Not your friend', 404);
-				if (owner !== user.id && !await db.prepare('SELECT 1 FROM palaces WHERE id = ?').bind(owner).first()) return bad(req, 'Their palace isn’t open to visit', 404);
+				if (owner !== user.id) {
+					const p = await db.prepare('SELECT data FROM palaces WHERE id = ?').bind(owner).first();
+					if (!p) return bad(req, 'Their palace isn’t open to visit', 404);
+					if (JSON.parse(p.data)?.closed?.includes(room)) return bad(req, 'This room is private', 403);
+				}
 				if (await over(db, 'notes', d, ip, now, LIMIT.notes)) return bad(req, 'Too many messages for now: try again later', 429);
 				const r = await db.prepare('INSERT INTO notes (owner, room, name, text, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(owner, room, user.name, text, d, ip, now).run();
 				return json(req, {ok: true, id: String(r.meta?.last_row_id ?? '')});

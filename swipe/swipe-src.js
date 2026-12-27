@@ -1027,7 +1027,7 @@ const social = {
 		const over = x => x.v1 <= card.v2 && x.v2 >= card.v1;
 		const likes = d.likes.filter(over);
 		return {likes: likes.reduce((n, l) => n + l.n, 0), liked: likes.some(l => l.mine && l.v1 === card.v1 && l.v2 === card.v2),
-			comments: d.comments.filter(over).filter(m => myLangs().includes(langOf(m.tr || ''))).sort((x, y) => x.ts - y.ts), notes: d.notes || {}, offline: d.offline,
+			comments: [...d.comments.filter(over).filter(m => myLangs().includes(langOf(m.tr || ''))), ...jotsOn(card)].sort((x, y) => x.ts - y.ts), notes: d.notes || {}, offline: d.offline,
 			views: d.views && Object.entries(d.views).reduce((n, [v, k]) => n + (+v >= card.v1 && +v <= card.v2 ? k : 0), 0),
 			recordings: (d.recordings || []).filter(over), edits: (d.edits || []).filter(e => e.v >= card.v1 && e.v <= card.v2 && !e.mine)};
 	},
@@ -1088,6 +1088,10 @@ const player = (() => {
 })();
 const audBtn = (key, dur) => `<button class="aud" data-a="${esc(key)}"><span class="pl">${ICON.tri}</span><span class="ps">${ICON.pause}</span>${mmss(dur || 0)}</button>`;
 // Yours: delete it; another's: report it (once)
+// Your private comments: never sent to the comments server; only in your own reading kept on your devices. S.jots: {id: {b, c,
+// v1, v2, tr, text, at, ts}} (text '': deleted). Shown among a verse's comments, to you: their id 'me:' and this
+const jotsOn = card => Object.entries(S.jots || {}).filter(([, x]) => x.text && x.b === card.b && x.c === card.c && x.v1 <= card.v2 && x.v2 >= card.v1).map(([id, x]) => ({...x, id: 'me:' + id, name: myName() || 'You', ts: x.at, mine: true, only: true}));
+const jot = (id, o) => { (S.jots ||= {})[id] = {...S.jots[id], ...o, ts: Date.now()}; persist() };
 const acts = (kind, x) => x.mine ? `${kind === 'comment' ? `<button class="c-act" data-act="edit" data-k="comment" data-id="${esc(x.id)}">Edit</button> ` : ''}<button class="c-act" data-act="delete" data-k="${kind}" data-id="${esc(x.id)}">Delete</button>`
 	: `<button class="c-act" data-act="flag" data-k="${kind}" data-id="${esc(x.id)}"${x.flagged ? ' disabled>Reported' : '>Report'}</button>`;
 const bindActs = (el, redraw) => el.querySelectorAll('.c-act').forEach(bt => bt.onclick = async () => {
@@ -1095,6 +1099,7 @@ const bindActs = (el, redraw) => el.querySelectorAll('.c-act').forEach(bt => bt.
 	const del = bt.dataset.act === 'delete', what = bt.dataset.k;
 	let reason = '';
 	if (del ? !confirm(`Delete your ${what}?`) : (reason = prompt(`Report this ${what} to the moderators? Why (optional):`, '')) == null) return;
+	if (bt.dataset.id.startsWith('me:')) { jot(bt.dataset.id.slice(3), {text: ''}); toast('Deleted'); return redraw() }
 	if (!await ready()) return;
 	try {
 		await social.post(bt.dataset.act, {[what]: bt.dataset.id, ...(!del && {reason})});
@@ -1117,6 +1122,7 @@ function editComment(bt, redraw) {
 		const text = ta.value.trim();
 		if (text === was) return end();
 		if (!text && !main.querySelector('.aud')) return toast('To take it away, delete it');
+		if (bt.dataset.id.startsWith('me:')) { jot(bt.dataset.id.slice(3), {text}); return redraw() }
 		if (!await ready()) return;
 		save.disabled = true;
 		try { await social.post('recomment', {comment: bt.dataset.id, text}); await redraw() } catch (e) { save.disabled = false; toast(`Couldn’t save it: ${e.message}`) }
@@ -1668,7 +1674,7 @@ function mergeTrack(L, R) {
 const readTotal = () => Object.values(trackOf('read').read || {}).reduce((n, b) => n + Object.values(b).reduce((m, r) => m + expand(r).length, 0), 0);
 const sync = (() => {
 	let busy = null;
-	const NEWER = ['cats', 'filed', 'walls'];
+	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed'];
 	const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => a < z ? -1 : a > z)) : v); // (the same, in any order)
 	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}, ...Object.fromEntries(NEWER.map(k => [k, S[k] || {}]))}); // (tagging's progress: by translation)
 	async function go() {
@@ -2509,18 +2515,21 @@ async function openComments(card) {
 	const hint = `Add a comment${myName() ? ` as ${esc(myName())}` : ''}…`;
 	const trs = activeTexts().filter(t => t.books.has(card.b));
 	let ctr = noteKey(activeText(card.b).path); // (the translation your comment's about)
-	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${noteKey(t.path)}">${esc(label(t.path))}</button>`).join('')}</div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="1000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
-	let take = null, cancel = null;
+	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${noteKey(t.path)}">${esc(label(t.path))}</button>`).join('')}<button class="chip who-sees" title="Who sees your comment"></button></div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="1000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
+	let take = null, cancel = null, only = false;
 	const s = sheet(`Comments · ${name}`, '<div class="empty">Loading…</div>', {foot, onclose: () => cancel?.()});
 	const body = s.querySelector('.sheet-body'), ta = s.querySelector('textarea'), btn = s.querySelector('.post'), tk = s.querySelector('.take');
 	// A spoken comment: the take, to hear or drop, posted with the words (if any)
 	const setTake = t => {
-		take = t; ta.placeholder = t ? 'Add words too, or just post it' : hint;
+		take = t; ta.placeholder = t ? 'Add words too, or just post it' : hint; sees.hidden = !!t; // (a spoken one: for everyone)
 		tk.innerHTML = t ? `${audBtn(t.url, t.dur)}<button class="drop" title="Drop it">×</button>` : '';
 		bindAud(tk);
 		tk.querySelector('.drop')?.addEventListener('click', () => setTake(null));
 	};
-	ta.onfocus = async () => { if (S.auth || !(await social.config()).google) return; ta.blur(); if (await signIn()) ta.focus() };
+	const sees = s.querySelector('.who-sees'), setOnly = x => { only = x; sees.textContent = x ? '🔒 Only me' : '👥 Everyone'; sees.classList.toggle('on', x); ta.placeholder = x ? 'A note only you see…' : hint; btn.textContent = x ? 'Save' : 'Post'; s.querySelector('.mic').hidden = x };
+	sees.onclick = () => setOnly(!only);
+	setOnly(false);
+	ta.onfocus = async () => { if (only || S.auth || !(await social.config()).google) return; ta.blur(); if (await signIn()) ta.focus() };
 	const pick = () => s.querySelectorAll('.ctr').forEach(c => c.classList.toggle('on', c.dataset.t === ctr));
 	s.querySelectorAll('.ctr').forEach(c => c.onclick = () => { ctr = c.dataset.t; pick() });
 	pick();
@@ -2532,8 +2541,8 @@ async function openComments(card) {
 			: x.offline ? "<div class=\"banner\">Can't reach the comments server right now.</div>" : '';
 		const person = m => `
 			<div class="comment"><div class="av" style="background:hsl(${hue(m.name)} 55% 48%)">${esc((m.name || '?')[0].toUpperCase())}</div>
-			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<span class="c-tr">${esc((m.tr || '').toUpperCase())}</span><small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}${acts('comment', m)}</div>
-			<button class="c-like${m.liked ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>`;
+			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<span class="c-tr">${esc((m.tr || '').toUpperCase())}</span><small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}${m.only ? ' · <span>🔒 only you</span>' : ''}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}${acts('comment', m)}${m.mine && !m.audio ? ` <button class="c-act" data-sees="${esc(m.id)}">${m.only ? 'Post it for everyone' : 'Make it private'}</button>` : ''}</div>
+			<button${m.only ? ' hidden' : ''} class="c-like${m.liked ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>`;
 		const book = (n, i) => {
 			const ps = paragraphs(n.notes), av = `<div class="av book" style="background:hsl(${hue(n.name)} 45% 40%)">${esc(n.name.replace(/[^\p{L}]/gu, '')[0] || '?')}</div>`;
 			const who = (p, prev) => `<div class="c-name">${esc(n.name)}<span class="ok" title="Commentary">✓</span><small>${p.ref !== prev ? esc(p.ref) : ''}</small></div>`;
@@ -2545,7 +2554,7 @@ async function openComments(card) {
 		// Each language you read: its comments, then its commentaries
 		const ab = (await engine.files).abbr || {}, dir = l => Object.keys(ab).find(k => ab[k][0] === l);
 		const langName = l => dir(l) ? `${ab[dir(l)][3] || ''} ${dir(l)[0].toUpperCase()}${dir(l).slice(1)}` : l.toUpperCase();
-		body.innerHTML = banner + [...new Set([...myLangs(), ...ns.map(n => langOf(n.path))])].map(l => {
+		body.innerHTML = banner + [...new Set([...myLangs(), ...ns.map(n => langOf(n.path)), ...x.comments.map(m => langOf(m.tr))])].map(l => {
 			const cs = x.comments.filter(m => langOf(m.tr) === l), bs = ns.map((n, i) => [n, i]).filter(([n]) => langOf(n.path) === l);
 			return `<div class="lang-h">${esc(langName(l))}</div><div class="sec">Comments · ${cs.length}</div>${cs.map(person).join('') || '<div class="empty">No comments yet. Be the first!</div>'}
 				${bs.length ? `<div class="sec">Commentaries · ${bs.length}</div>${bs.map(([n, i]) => book(n, i)).join('')}` : ''}`;
@@ -2558,6 +2567,19 @@ async function openComments(card) {
 		body.querySelectorAll('.replies-btn').forEach(b => b.dataset.label = b.textContent);
 		bindAud(body);
 		bindActs(body, async () => { await draw(true); if (current === card) fillCounts(deck.querySelector('.card:last-child'), card) });
+		// Private, or for everyone after all
+		body.querySelectorAll('[data-sees]').forEach(bt => bt.onclick = async () => {
+			const m = x.comments.find(m => m.id === bt.dataset.sees), it = {b: m.b || card.b, c: m.c || card.c, v1: m.v1, v2: m.v2, tr: m.tr, text: m.text};
+			if (m.only ? !confirm('Post it, for everyone to see?') : !confirm('Make it private? It’s taken down, with its likes, and only you see it.')) return;
+			if (!await ready()) return;
+			bt.disabled = true;
+			const id = m.only ? m.id.slice(3) : newId();
+			try {
+				if (m.only) { await social.post('comment', {...it, name: myName()}); jot(id, {text: ''}) }
+				else { jot(id, {...it, at: m.ts}); try { await social.post('delete', {comment: m.id}) } catch (e) { jot(id, {text: ''}); throw e } }
+				await draw(true); if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
+			} catch (e) { bt.disabled = false; toast(`Couldn’t change it: ${e.message}`) }
+		});
 		body.querySelectorAll('.c-like[data-on]').forEach(bt => bt.classList.add('on'));
 		body.querySelectorAll('.c-like').forEach(bt => bt.onclick = async () => {
 			const keep = [...body.querySelectorAll('.replies:not([hidden])')].map(r => r.dataset.i), top = body.scrollTop;
@@ -2578,12 +2600,13 @@ async function openComments(card) {
 	ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px' };
 	btn.onclick = async () => {
 		const text = ta.value.trim();
-		if ((!text && !take) || !await ready()) return;
+		if ((!text && !take) || !only && !await ready()) return;
 		btn.disabled = true;
 		try {
-			await social.post('comment', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: ctr, name: myName(), text, ...(take && {...await takeFiles(take), dur: Math.round(take.dur)})});
+			if (only) jot(newId(), {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: ctr, text, at: Date.now()});
+			else await social.post('comment', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: ctr, name: myName(), text, ...(take && {...await takeFiles(take), dur: Math.round(take.dur)})});
 			ta.value = ''; ta.style.height = ''; setTake(null);
-			await draw(true);
+			await draw(!only);
 			body.scrollTop = 0;
 			if (current === card) fillCounts(deck.querySelector('.card:last-child'), card);
 		} catch (e) { toast("Couldn't post it: " + e.message) }

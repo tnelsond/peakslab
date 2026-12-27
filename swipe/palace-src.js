@@ -423,6 +423,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const myCats = () => guest ? (guest.d.cats || []).map(([id, name]) => ({id, name})) : cats();
 	const catOf = key => String(key).startsWith('my:') ? myCats().find(c => c.id === key.slice(3)) : undefined;
 	const exists = key => key === 'hall' || key === 'mine' || !!ROOMS[key] || /^w\d$/.test(key) || !!catOf(key);
+	// Rooms only you see: S.closed: {room: when it was closed (less than 0: opened)}; a friend's: d.closed, the books' (what's in one is never sent)
+	const isShut = key => guest ? !!guest.d.closed?.includes(key) : key in (S.closed || {}) ? S.closed[key] > 0 : !!catOf(key)?.hid;
+	const setShut = (key, on) => { (S.closed ||= {})[key] = on ? Date.now() : -Date.now(); persist(); publish(0); toast(on ? 'Only you see this room' : 'Friends who visit see this room') };
 	const raw = t => `<span translate="no">${esc(t)}</span>`; // (your own words: not put in the interface's language)
 	// The great hall's: [its key, the thing, its name, what's counted (numbers()), what it's for (#: how many), how many for it
 	// and then for each better one: bigger, on a finer stand, where it stands already]
@@ -674,11 +677,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// (yours for a moment, whatever's being tried out or wherever you are)
 	function asMe(f) { const was = [demo, guest]; demo = guest = null; try { return f() } finally { [demo, guest] = was } }
 	function snapshot() {
-		const d = {seen: {}, share: {}, times: {}, verses: {}, walls: {}, put: K().put, rooms: K().rooms, queue: [], bag: [...K().queue, ...K().bag]};
-		for (const x of all_().flatMap(own)) if (x.won) d.seen[x.key] = x.level || 1;
+		const d = {seen: {}, share: {}, times: {}, verses: {}, walls: {}, put: {}, rooms: Object.fromEntries(Object.entries(K().rooms).filter(([k]) => !isShut(k))), closed: CANON.filter(isShut), queue: [], bag: [...K().queue, ...K().bag]};
+		// (what stands in a room only you see: not sent)
+		for (const x of all_().flatMap(own)) { const p = K().put[x.key], here = p && exists(p.at) ? p.at : home(x.key); if (x.won && !isShut(here)) { d.seen[x.key] = x.level || 1; if (p) d.put[x.key] = p } }
+		d.bag = d.bag.filter(k => d.seen[k]);
 		const pins = new Set(Object.entries(K().walls).flatMap(([b, w]) => Object.values(w.pin).map(k => k.includes(' ') ? k : `${b} ${k}`)));
-		const mineOpen = cats().filter(c => !c.hid); d.cats = mineOpen.map(c => [c.id, c.name]); d.texts = {};
-		for (const b of [...CANON.filter(has), ...mineOpen.map(c => 'my:' + c.id)]) {
+		const mineOpen = cats().filter(c => !isShut('my:' + c.id)); d.cats = mineOpen.map(c => [c.id, c.name]); d.texts = {};
+		for (const b of [...CANON.filter(b => has(b) && !isShut(b)), ...mineOpen.map(c => 'my:' + c.id)]) {
 			if (ROOMS[b]) { const s = share(b), n = times(b); if (s) d.share[b] = +s.toFixed(3); if (n) d.times[b] = n }
 			const w = K().walls[b], up = x => pins.has(`${x.b} ${vkey(x)}`), all = versesFor(b).filter(x => up(x) || !w?.down?.includes(wkey(b, x))), xs = [...all.filter(up), ...all.filter(x => !up(x))].slice(0, 50); if (w) d.walls[b] = w;
 			const ts = xs.filter(x => x.id), vs = xs.filter(x => !x.id);
@@ -690,13 +695,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// Yours, sent when it's changed (a little later, all at once); L.shut: you don't want visitors
 	let sent = null, later = 0;
 	const mineShown = () => social.shared() && !!S.auth;
-	function publish() {
+	function publish(wait = 3000) {
 		clearTimeout(later);
 		if (mineShown()) later = setTimeout(async () => {
 			const data = L.shut ? null : asMe(() => { shares.clear(); counts.clear(); return snapshot() }), k = JSON.stringify(data);
 			if (k === sent) return;
 			try { await social.send('palace', {data}); sent = k } catch (e) { console.warn('Palace not sent:', e.message) }
-		}, 3000);
+		}, wait);
 	}
 	// (what's written with no connection waits in the outbox: shown as if sent; a message deleted without one: gone)
 	async function withWaiting(j, code) {
@@ -867,11 +872,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				quad([-DW, 0, .07], [DW, 0, .07], [DW, DH, .07], [-DW, DH, .07], ink(hex(h, .6, lit ? .62 : .3), DOOR));
 			});
 			w.doors.push(t); sign(w, t, DH + .56, 1.9, .42, label, sub, full, raw);
+			if (guest && isShut(to)) return P.hots.push({x, y: 1.3, z, r: .8, far: 7, name: label, sub, raw}); // (theirs alone)
 			const d = {w, t, to, label, x: x + w.nx * .1, z: z + w.nz * .1}; P.doors.push(d);
 			P.hots.push({x, y: 1.3, z, r: .8, far: 7, name: label, sub: sub || 'Walk through', act: () => go(to), verb: 'Go in', raw});
 		}
 		const S_ = wallTo(0, 1), N_ = wallTo(0, -1), E_ = wallTo(1, 0), W_ = wallTo(-1, 0);
-		const book = (w, t, b) => door(w, t, b, bookName(b), `${Math.floor(share(b) * 100)}% read`, hueOf(b), share(b) >= 1, share(b) > 0);
+		const book = (w, t, b) => door(w, t, b, bookName(b), guest && isShut(b) ? 'Private' : `${Math.floor(share(b) * 100)}% read`, hueOf(b), share(b) >= 1, share(b) > 0);
 		const mineDoor = (w, t, c) => { const n = versesFor('my:' + c.id).length; door(w, t, 'my:' + c.id, c.name, `${n} on its walls`, hue(c.id), false, n > 0, true) };
 		if (cat) {
 			const cs = myCats(), i = cs.findIndex(c => c.id === cat.id);
@@ -1149,11 +1155,19 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (d) { x = d.x + d.w.nx * 1.5; z = d.z + d.w.nz * 1.5; yaw = Math.atan2(d.w.nx, -d.w.nz) } else { x = 0; z = 5; yaw = 0 }
 			pitch = vx = vz = 0;
 		}
-		q$('.ttl').innerHTML = `<b${P.raw ? ' translate="no"' : ''}>${esc(P.name)}</b>${esc(guest ? `${guest.name}’s palace` : P.sub)}`; q$('[data-b=deco]').hidden = !!guest;
+		q$('.ttl').innerHTML = `<b${P.raw ? ' translate="no"' : ''}>${esc(P.name)}</b>${esc(guest ? `${guest.name}’s palace` : P.sub)}`; q$('[data-b=deco]').hidden = !!guest; lockBtn();
 		target = null; hud(); write(P).catch(e => console.warn(e)); if (P.tapes) warm(key); wake();
+	}
+	// Who sees the room you're in: friends who visit, or only you
+	function lockBtn() {
+		const b = q$('[data-b=lock]'), on = isShut(place_.key); b.hidden = !place_.room || !!guest || !mineShown();
+		b.style.background = on ? 'var(--accent)' : '';
+		b.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 ${on ? '8 0v4' : '7.6-1.8'}"/></svg>`;
+		b.onclick = () => { setShut(place_.key, !on); lockBtn() };
 	}
 	function go(key) {
 		if (going || !el) return;
+		if (guest && isShut(key)) return toast('This room is private');
 		going = true; tape.stop(); q$('.veil').style.opacity = 1;
 		setTimeout(() => { if (!el) return; try { enter(key, place_?.key) } finally { going = false; q$('.veil').style.opacity = 0 } }, 190);
 	}
@@ -1173,7 +1187,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// Words of your own on the wall: new ones (into frame i, where old is), or p's changed
 	function writeWords(p, i, old) {
 		document.exitPointerLock?.();
-		const key = place_.key, s = sheet('Words of your own', `<p class="legend">A prayer, a thought, a promise to remember.${mineShown() && !L.shut && !catOf(key)?.hid ? ' Friends who visit can read it.' : ''}</p>${p ? `<div class="row">${i == null ? '' : '<button class="btn" id="chg">Another in its place</button><button class="btn" id="down">Take it down</button>'}<button class="btn" id="del">Delete it</button></div>` : ''}`,
+		const key = place_.key, s = sheet('Words of your own', `<p class="legend">A prayer, a thought, a promise to remember.${mineShown() && !L.shut && !isShut(key) ? ' Friends who visit can read it.' : ''}</p>${p ? `<div class="row">${i == null ? '' : '<button class="btn" id="chg">Another in its place</button><button class="btn" id="down">Take it down</button>'}<button class="btn" id="del">Delete it</button></div>` : ''}`,
 			{foot: `<div class="compose"><textarea rows="4" maxlength="400" placeholder="Write it here">${esc(p?.text || '')}</textarea><button class="post">${p ? 'Save' : 'Put it up'}</button></div>`});
 		const ta = s.querySelector('textarea'), on = (q, f) => { const b = s.querySelector(q); if (b) b.onclick = f }, set = (id, o) => { (S.walls ||= {})[id] = {...S.walls[id], ...o, ts: Date.now()}; persist() }, done = () => { s.close(); keep(); redraw() };
 		ta.focus();
@@ -1218,12 +1232,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function openCat(c) {
 		document.exitPointerLock?.();
 		const key = 'my:' + c.id, xs = versesFor(key), on = (q, f) => { const b = s.querySelector(q); if (b) b.onclick = f };
-		const s = sheet(raw(c.name), (guest ? '' : `<div class="row"><button class="btn" id="own">Write your own</button><button class="btn" id="name">Rename</button>${mineShown() ? `<button class="btn" id="hid">${c.hid ? 'Let friends see it' : 'Hide it from friends'}</button>` : ''}<button class="btn" id="del">Delete the room</button></div>`)
+		const s = sheet(raw(c.name), (guest ? '' : `<div class="row"><button class="btn" id="own">Write your own</button><button class="btn" id="name">Rename</button>${mineShown() ? `<button class="btn" id="hid">${isShut(key) ? 'Let friends see it' : 'Hide it from friends'}</button>` : ''}<button class="btn" id="del">Delete the room</button></div>`)
 			+ xs.map((x, j) => `<button class="saved-item" data-j="${j}"><b>${esc(titleOf(x))}</b><small translate="no"></small></button>`).join('') + (guest ? '' : '<p class="legend">To put a verse here: hold Like while you’re reading it.</p>'));
 		listed(s, xs, x => { s.close(); openVerse(x) });
 		on('#own', () => { s.close(); writeWords() });
 		on('#name', () => { const n = prompt('A name for the room: Healing, Promises…', c.name)?.replace(/\s+/g, ' ').trim().slice(0, 40); if (n) { setCat(c.id, {name: n}); s.close(); keep(); redraw() } });
-		on('#hid', () => { setCat(c.id, {hid: !c.hid}); s.close(); keep(); redraw(); toast(c.hid ? 'Friends who visit see this room' : 'Only you see this room') });
+		on('#hid', () => { setShut(key, !isShut(key)); s.close(); redraw() });
 		on('#del', () => { if (confirm('Delete this room? Its verses stay saved; what you wrote for it goes.')) { for (const x of xs) if (x.id) S.walls[x.id] = {...S.walls[x.id], text: '', ts: Date.now()}; setCat(c.id, {off: true}); s.close(); keep(); go('mine') } });
 	}
 	// ---- Putting things where you like: in your hands it stands where you look, into other rooms too ----
@@ -1300,8 +1314,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		document.exitPointerLock?.();
 		const mail = room => fresh_(room) ? `${fresh_(room)} new` : '', local = /^(localhost|127\.)/.test(location.hostname);
 		const friends = [...(local ? [{code: 'pretend', name: 'Naomi (pretend)'}] : []), ...(S.auth && social.shared() ? friendsKept()?.friends || [] : [])].filter(f => f.code !== guest?.code);
-		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
-			+ (guest && !myCats().length ? '' : `<div class="sec">${guest ? `${esc(guest.name)}’s own wing` : 'Your own wing'}</div>${myCats().map(c => `<button class="pal-row" data-k="my:${c.id}"><span>🚪</span><span translate="no">${esc(c.name)}</span><small>${versesFor('my:' + c.id).length}</small></button>`).join('')}${guest ? '' : '<div class="row" style="margin-top:8px"><button class="btn" id="newRoom">A new room</button></div>'}`)
+		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[isShut(b) && (guest || mineShown()) ? '🔒' : '', mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
+			+ (guest && !myCats().length ? '' : `<div class="sec">${guest ? `${esc(guest.name)}’s own wing` : 'Your own wing'}</div>${myCats().map(c => `<button class="pal-row" data-k="my:${c.id}"><span>🚪</span><span translate="no">${esc(c.name)}</span><small>${isShut('my:' + c.id) ? '🔒 · ' : ''}${versesFor('my:' + c.id).length}</small></button>`).join('')}${guest ? '' : '<div class="row" style="margin-top:8px"><button class="btn" id="newRoom">A new room</button></div>'}`)
 			+ (friends.length ? `<div class="sec">Your friends’ palaces</div>${friends.map(f => `<button class="pal-row" data-f="${esc(f.code)}"><span>🏛</span><span>${esc(f.name)}</span></button>`).join('')}` : '')
 			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>' + (canTilt() ? `<div class="row"><button class="btn" id="tilt">${L.still ? 'Look around by turning the phone' : 'Stop looking around by turning the phone'}</button></div>` : ''));
 		s.classList.add('pal-map');
@@ -1402,7 +1416,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		key ||= fresh ? home(fresh) : exists(room_) ? room_ : 'hall';
 		if (!$('#palCss')) document.head.insertAdjacentHTML('beforeend', `<style id="palCss">${CSS_}</style>`);
 		el = document.createElement('div'); el.id = 'palace';
-		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
+		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="lock" title="Who sees this room" hidden></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
 		document.body.append(el);
 		const cv = q$('canvas');
 		gl = cv.getContext('webgl2', {antialias: devicePixelRatio < 1.5, alpha: false, powerPreference: 'low-power'});
