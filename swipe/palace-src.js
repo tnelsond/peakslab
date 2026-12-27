@@ -1384,9 +1384,25 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		document.exitPointerLock?.();
 		const mouse = !matchMedia('(pointer: coarse)').matches, key = x => `<kbd>${x}</kbd>`;
 		const xs = mouse ? [[['W', 'A', 'S', 'D'].map(key).join(''), 'Walk'], [key('Shift'), 'Run'], ['🖱', 'Look around: move the mouse'], [key('E'), 'Use what you’re looking at (or click)'], [key('M'), 'The map: go to any room'], [key('C'), 'Decorate the room'], [key('I'), 'What you’ve put away'], [key('Esc'), 'Leave']]
-			: [['◐', 'Walk: drag with your left thumb'], ['◑', 'Look around: drag with your right thumb'], ...(canTilt() && !L.still ? [['📱', 'Or turn and tilt the phone']] : []), ['●', 'Tap something to use it']];
-		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p><div class="row"><button class="btn">Walk in</button></div>`);
-		s.querySelector('.btn').onclick = () => { askTilt(); s.close(); q$('canvas')?.focus() };
+			: [['◐', 'Walk: drag with your left thumb'], ['◑', 'Look around: drag with your right thumb'], ...(canTilt() ? [['📱', L.still ? 'Look around by turning the phone: it’s off' : 'Or turn the phone: you look the same way']] : []), ['●', 'Tap something to use it']];
+		const turn = canTilt() ? `<p class="legend">${iOS && !L.still ? '<span>Your iPhone will ask about motion: tap Allow.</span> ' : ''}<span>To turn this on or off later: Map, then “Look around by turning the phone”.</span></p>` : '';
+		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p>${turn}<div class="row"><button class="btn">Walk in</button></div>`);
+		s.querySelector('.btn').onclick = () => { s.close(); q$('canvas')?.focus(); if (canTilt() && !L.still) tryTilt() };
+	}
+	// Looking round by turning the phone: what it is, on or off; no: the phone isn't saying how it's turned, and what to do
+	function aboutTilt(no) {
+		const s = sheet('Look around by turning the phone', `<p>Hold the phone up like a window and turn round: you look the same way in the palace. Your right thumb still works too.</p>`
+			+ (no ? `<p><b>This phone isn’t saying how it’s turned.</b></p><p>${iOS ? 'Close Swipe completely and open it again. In the palace, when it asks about motion, tap Allow.' : 'In your browser: open this site’s settings (the icon beside the address), then allow Motion sensors. Then come back and try again.'}</p>`
+				: iOS && !L.still ? '<p class="legend">Your iPhone will ask about motion: tap Allow.</p>' : '')
+			+ `<div class="row"><button class="btn" id="on">${L.still ? 'Turn it on' : no ? 'Try again' : 'OK'}</button>${L.still ? '' : '<button class="btn" id="off">Turn it off</button>'}</div>` + (no ? '' : '<p class="legend">It’s in the Map, at the bottom, whenever you want it on or off.</p>'));
+		const set = still => { L.still = still; save('swipe-palace', L); s.close(); if (still) tilt(false); else tryTilt() };
+		s.querySelector('#on').onclick = () => set(false);
+		if (s.querySelector('#off')) s.querySelector('#off').onclick = () => set(true);
+	}
+	// (in a tap: an iPhone asks then. Nothing heard from the phone after that: how to allow it)
+	async function tryTilt() {
+		asked = false; tilt(true); await askTilt();
+		const n = tiltEvents; setTimeout(() => { if (el && !document.hidden && !L.still && tiltEvents - n < 5 && !document.querySelector('.sheet-bg')) aboutTilt(true) }, 3000);
 	}
 	function openMap() {
 		document.exitPointerLock?.();
@@ -1395,12 +1411,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[isShut(b) && (guest || mineShown()) ? '🔒' : '', mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
 			+ (guest && !myCats().length ? '' : `<div class="sec">${guest ? `${esc(guest.name)}’s own wing` : 'Your own wing'}</div>${myCats().map(c => `<button class="pal-row" data-k="my:${c.id}"><span>🚪</span><span translate="no">${esc(c.name)}</span><small>${isShut('my:' + c.id) ? '🔒 · ' : ''}${onWalls('my:' + c.id)}</small></button>`).join('')}${guest ? '' : '<div class="row" style="margin-top:8px"><button class="btn" id="newRoom">A new room</button></div>'}`)
 			+ (friends.length ? `<div class="sec">Your friends’ palaces</div>${friends.map(f => `<button class="pal-row" data-f="${esc(f.code)}"><span>🏛</span><span>${esc(f.name)}</span></button>`).join('')}` : '')
-			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>' + (canTilt() ? `<div class="row"><button class="btn" id="tilt">${L.still ? 'Look around by turning the phone' : 'Stop looking around by turning the phone'}</button></div>` : ''));
+			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>' + (canTilt() ? '<div class="row"><button class="btn" id="tilt">📱 <span>Look around by turning the phone</span></button></div>' : ''));
 		s.classList.add('pal-map');
-		if (s.querySelector('#tilt')) s.querySelector('#tilt').onclick = () => {
-			L.still = !L.still; save('swipe-palace', L); tilt(true); askTilt(); s.close(); const n = tiltEvents;
-			if (!L.still) setTimeout(() => { if (el && tiltEvents - n < 5) toast('This phone isn’t saying how it’s turned: allow motion sensors for this site in the browser’s settings') }, 3500);
-		};
+		if (s.querySelector('#tilt')) s.querySelector('#tilt').onclick = () => { s.close(); aboutTilt() };
 		if (s.querySelector('#newRoom')) s.querySelector('#newRoom').onclick = () => { s.close(); makeRoom() };
 		s.querySelector('#how').onclick = () => { s.close(); explain() };
 		s.querySelectorAll('[data-f]').forEach(r => r.onclick = () => callOn(r.dataset.f, r.lastElementChild.textContent).then(() => s.close(), e => toast(e.message)));
@@ -1504,7 +1517,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (fresh) liftNew();
 		enter(key); q$('.veil').style.opacity = 0;
 		arrive(); publish();
-		if (!L.told) { L.told = 1; save('swipe-palace', L); explain() }
+		// (the first time: how to get about; before turning the phone was told of: that, once)
+		const first = !L.told, turns = !L.toldTilt && canTilt() && !L.still; if (first) L.told = 1; if (canTilt()) L.toldTilt = 1; save('swipe-palace', L);
+		if (first) explain(); else if (turns) aboutTilt();
 	}
 	function bind(cv) {
 		const locked = () => document.pointerLockElement === cv, use = h => { if (document.querySelector('.sheet-bg')) return; if (carry) drop(); else if (h?.act) h.act() };
@@ -1573,7 +1588,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const f = on && canTilt() && !L.still ? addEventListener : removeEventListener; tilted = 0; was = null;
 		f('devicemotion', onMotion); f('deviceorientation', onTilt);
 	}
-	const askTilt = () => { if (asked || L.still || !canTilt()) return; asked = true; for (const E of [window.DeviceMotionEvent, window.DeviceOrientationEvent]) E?.requestPermission?.().catch(() => {}) }; // (an iPhone asks you, and only from a touch)
+	const askTilt = () => { if (asked || L.still || !canTilt()) return; asked = true; return Promise.all([window.DeviceMotionEvent, window.DeviceOrientationEvent].map(E => E?.requestPermission?.().catch(() => {}))) }; // (an iPhone asks you, and only from a touch)
 	const grab = () => { const c = q$('canvas'); if (c && document.pointerLockElement !== c) c.requestPointerLock?.()?.catch?.(() => {}) }; // (browsers let it only from a click or a key)
 	document.addEventListener('pointerlockchange', () => { edge = 0 });
 	const turn = (dx, dy, k) => { yaw += dx * k; pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * k)); wake() };
