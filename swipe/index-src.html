@@ -416,6 +416,14 @@ details.lang .chips { padding: 6px 0 4px }
 #match .tap { margin: 18px 0 0; font-size: 13px; opacity: .65 }
 @media (min-width: 760px) { .card-body { left: max(24px, calc(50% - 340px)); right: max(90px, calc(50% - 340px)) } .caption { left: max(16px, calc(50% - 340px)) } .rail { right: max(10px, calc(50% - 420px)) } }
 @media (max-height: 640px) { .rail { gap: 7px } .rail svg { width: 26px; height: 26px } }
+/* (a phone on its side: no height for a column of buttons: a row, along the bottom beside the views) */
+@media (max-height: 500px) and (orientation: landscape) {
+	.rail { flex-direction: row; align-items: flex-start; gap: 14px; right: 20px; bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 14px) }
+	.card:has(.rail) .card-body { right: 44px }
+	.card:has(.rail) .caption { left: 20px; right: 470px }
+	.hling .hlbar { position: absolute; left: 0; bottom: 0; margin: 0 } .hling .why, .hling .metarow { visibility: hidden } /* (its colours in the views' place: not over the verse) */
+}
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 700px) { .rail span:not(.n) { display: none } .rail { gap: 11px } .hlbar { gap: 4px; padding: 7px 4px } .card:has(.rail) .caption { right: 290px } }
 @media (prefers-reduced-motion: reduce) { .card.in-up, .card.in-down, .card.in-book, .card.in-save { animation-duration: .01s } #bg canvas.scene { transition: opacity .3s } }
 </style>
 </head>
