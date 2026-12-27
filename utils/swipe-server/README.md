@@ -32,7 +32,7 @@ friends who know yours can ask to add you; they're never sent to anyone.
 Without `GOOGLE_CLIENT_ID` there's no signing in: anyone can post, under whatever name they type, each copy of the
 app known by a random device id. Either way a person (or an address) can only post so much in an hour.
 
-A server from before friend requests, syncing or translations made together (December 2026) needs their tables, before the new `worker.js` is deployed. `schema.sql`
+A server from before friend requests, syncing, translations made together, visiting palaces or changing comments (December 2026) needs their tables, before the new `worker.js` is deployed. `schema.sql`
 only adds what's missing: `npx wrangler d1 execute peakslab-swipe --remote --file schema.sql`, then `npx wrangler deploy`
 
 ## Set it up

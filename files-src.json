@@ -8,10 +8,11 @@
     ["peakslab.svg", 1789218198],
     ["peakworker.js", 1798220497],
     ["peak.wasm", 1796347534],
-    ["swipe/404.html", 1798220497],
-    ["swipe/i18n.js", 1798323557],
-    ["swipe/swipe.js", 1798323557],
-    ["swipe/themes.js", 1798220497],
+    ["swipe/404.html", 1798334380],
+    ["swipe/lang/km.js", 1798334380],
+    ["swipe/palace.js", 1798334380],
+    ["swipe/swipe.js", 1798334380],
+    ["swipe/themes.js", 1798334380],
     ["tnefar.wasm", 1797610222]
   ],
   "dicts": [

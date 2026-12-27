@@ -385,8 +385,10 @@ function markRead(b, c, v1, v2, count = true, st = S) {
 		}
 		set.add(v);
 	}
+	const more = set.size > expand(book[c]).length;
 	book[c] = ranges(set);
 	if (count) sendProgress.soon();
+	if (count && st === trackOf('read') && (more ? versesOf(b, c).every(v => set.has(v)) : v2 >= versesOf(b, c).at(-1))) earn({b, c}); // (the chapter's done, or done again)
 }
 const today = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago); return d.toLocaleDateString('en-CA') }; // (YYYY-MM-DD, here)
 // ---- Two tracks, each its own place in every book, likes, swipes and progress: reading, and tagging (a
@@ -413,9 +415,12 @@ const ownTrack = t => (S.track || 'read') === t ? S : ((S.tracks ||= {})[t] ||= 
 // Unsaved: gone, and kept gone on your other devices (when: a save after it counts)
 const forget = k => { delete S.liked[k]; (S.gone ||= {})[k] = Date.now() };
 // Started again from the start: these books' reading before now is forgotten, on your other devices too
-const restart = (...bs) => { for (const b of bs) { delete S.read[b]; delete S.pos[b]; (S.since ||= {})[b] = Date.now() } };
+// (but how many times you'd read each verse is kept: S.again)
+const restart = (...bs) => { for (const b of bs) { for (const c in S.read[b]) for (const v of expand(S.read[b][c])) { const k = `${b} ${c}:${v}`; S.again[k] = (S.again[k] || 0) + 1 } delete S.read[b]; delete S.pos[b]; (S.since ||= {})[b] = Date.now() } };
 // How many times you've read it (0: not yet)
 const timesRead = (b, c, v) => new Set(expand(S.read[b]?.[c])).has(v) ? 1 + (S.again[`${b} ${c}:${v}`] || 0) : 0;
+// How many times you've read all of a book
+const timesBook = (b, st = S) => { let n = 1e9; for (const c of chaptersOf(b)) { const set = new Set(expand(st.read?.[b]?.[c])); for (const v of versesOf(b, c)) if (!(n = Math.min(n, set.has(v) + (st.again?.[`${b} ${c}:${v}`] || 0)))) return 0 } return n < 1e9 ? n : 0 };
 const readCount = (b, st = S) => Object.entries(st.read?.[b] || {}).reduce((n, [c, r]) => n + expand(r).filter(v => versesOf(b, +c).includes(v)).length, 0);
 const isDone = (b, st = S) => { const t = totalVerses(b); return t > 0 && readCount(b, st) >= t };
 const pct = b => { const t = totalVerses(b); return t ? Math.floor(readCount(b) * 100 / t) : 0 };
@@ -827,6 +832,7 @@ const local = {
 		if (x.master) { await blobs.put('idb:' + id + 'm', x.master); x = {...x, master: 'idb:' + id + 'm'} }
 		const d = this.get(); d.comments.push({...x, id, ts: Date.now()}); this.put(d);
 	},
+	recomment({comment, text}) { const d = this.get(), x = d.comments.find(x => x.id === comment); if (x) { x.text = text; x.edited = true; this.put(d) } },
 	async recording(x) { // Yours again replaces yours
 		const id = 'l' + Date.now(), same = o => o.tr === x.tr && o.b === x.b && o.c === x.c && o.v1 === x.v1 && o.v2 === x.v2;
 		await blobs.put('idb:' + id, x.audio);
@@ -886,6 +892,7 @@ const outbox = (() => {
 		if (body.audio instanceof Blob) await blobs.put(key.replace('out:', 'idb:out') + 'a', body.audio); // (played from here meanwhile)
 		await blobs.put(key, {path, body, ts: Date.now()});
 	}
+	const change = async (key, x) => { const o = await blobs.get(key); if (!o) throw new Error('it has just been sent: try again'); await blobs.put(key, {...o, body: {...o.body, ...x}}) };
 	const drop = async key => { await blobs.del(key); await blobs.del(key.replace('out:', 'idb:out') + 'a').catch(() => {}) };
 	// Sent in order; stopped at the first that can't get through (tried again later); one the server refuses is dropped
 	const send = () => sending ||= (async () => {
@@ -904,7 +911,7 @@ const outbox = (() => {
 	addEventListener('online', () => send());
 	document.addEventListener('visibilitychange', () => document.hidden || send());
 	setInterval(() => send(), 60e3);
-	return {add, all, drop, send};
+	return {add, all, change, drop, send};
 })();
 const social = {
 	cache: new Map(),
@@ -936,8 +943,14 @@ const social = {
 	// like, comment, recording, edit; with a recording (audio: a Blob), as a form
 	// (no connection, or others waiting before it: into the outbox, sent when there is one)
 	async post(path, body, opts) {
+		const r = await this.sendOr(path, body, opts);
+		if (/^(comment|recording|tag|edit)$/.test(path)) earn({did: path});
+		return r;
+	},
+	async sendOr(path, body, opts) {
 		if (!server()) { await local[path](body); return true }
-		if (path === 'delete' && String(body.comment || body.recording).startsWith('out:')) { await outbox.drop(body.comment || body.recording); this.reset(); return true } // (not sent yet: just not)
+		if (path === 'delete' && String(body.comment || body.recording || body.note).startsWith('out:')) { await outbox.drop(body.comment || body.recording || body.note); this.reset(); return true } // (not sent yet: just not)
+		if (path === 'recomment' && String(body.comment).startsWith('out:')) { await outbox.change(body.comment, {text: body.text}); this.reset(); return true } // (nor this: changed where it waits)
 		if (!(await outbox.all()).length) try { return await this.send(path, body, opts) } catch (e) { if (!e.offline) throw e }
 		await outbox.add(path, body);
 		if (path !== 'views') toast('No connection: it’s sent when there is one');
@@ -1038,9 +1051,10 @@ const player = (() => {
 })();
 const audBtn = (key, dur) => `<button class="aud" data-a="${esc(key)}"><span class="pl">${ICON.tri}</span><span class="ps">${ICON.pause}</span>${mmss(dur || 0)}</button>`;
 // Yours: delete it; another's: report it (once)
-const acts = (kind, x) => x.mine ? `<button class="c-act" data-act="delete" data-k="${kind}" data-id="${esc(x.id)}">Delete</button>`
+const acts = (kind, x) => x.mine ? `${kind === 'comment' ? `<button class="c-act" data-act="edit" data-k="comment" data-id="${esc(x.id)}">Edit</button> ` : ''}<button class="c-act" data-act="delete" data-k="${kind}" data-id="${esc(x.id)}">Delete</button>`
 	: `<button class="c-act" data-act="flag" data-k="${kind}" data-id="${esc(x.id)}"${x.flagged ? ' disabled>Reported' : '>Report'}</button>`;
 const bindActs = (el, redraw) => el.querySelectorAll('.c-act').forEach(bt => bt.onclick = async () => {
+	if (bt.dataset.act === 'edit') return editComment(bt, redraw);
 	const del = bt.dataset.act === 'delete', what = bt.dataset.k;
 	let reason = '';
 	if (del ? !confirm(`Delete your ${what}?`) : (reason = prompt(`Report this ${what} to the moderators? Why (optional):`, '')) == null) return;
@@ -1051,6 +1065,26 @@ const bindActs = (el, redraw) => el.querySelectorAll('.c-act').forEach(bt => bt.
 		await redraw();
 	} catch (e) { toast(`Couldn’t ${del ? 'delete' : 'report'} it: ${e.message}`) }
 });
+// Your comment's words, to change where they are
+function editComment(bt, redraw) {
+	const main = bt.closest('.c-main'), t = main.querySelector('.c-text'), was = t?.textContent || '', bts = main.querySelectorAll('.c-act');
+	const f = document.createElement('div');
+	f.className = 'c-edit'; f.innerHTML = '<textarea maxlength="1000" rows="1"></textarea><button class="c-act">Save</button> <button class="c-act">Cancel</button>';
+	const ta = f.firstChild, [save, cancel] = f.querySelectorAll('button'), off = on => { if (t) t.hidden = on; bts.forEach(b => b.hidden = on) }, end = () => { f.remove(); off(false) };
+	off(true); main.append(f);
+	const size = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px' };
+	ta.value = was; ta.oninput = size; size(); ta.focus();
+	ta.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); end() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save.click() };
+	cancel.onclick = end;
+	save.onclick = async () => {
+		const text = ta.value.trim();
+		if (text === was) return end();
+		if (!text && !main.querySelector('.aud')) return toast('To take it away, delete it');
+		if (!await ready()) return;
+		save.disabled = true;
+		try { await social.post('recomment', {comment: bt.dataset.id, text}); await redraw() } catch (e) { save.disabled = false; toast(`Couldn’t save it: ${e.message}`) }
+	};
+}
 const bindAud = el => el.querySelectorAll('.aud').forEach(b => b.onclick = () => player.toggle(b, b.dataset.a));
 // ---- Who you are: signed in with Google (when the comments server has it), else a name you type ----
 const authed = () => S.auth ? {Authorization: 'Bearer ' + S.auth.token} : {};
@@ -1631,6 +1665,7 @@ const here = (() => {
 	const b = $('#friendsBtn'), on = b.querySelector('.on'), n = b.querySelector('.n');
 	const show = j => {
 		on.hidden = !j; n.hidden = !j?.requests;
+		if (j?.note > (load('swipe-palace', {}).noteSeen || 0)) $('#palaceBtn').classList.add('lit'); // (a friend's left you a message there)
 		if (j) { on.textContent = `${j.online} online`; on.classList.toggle('none', !j.online); n.textContent = j.requests }
 	};
 	async function check() {
@@ -1693,12 +1728,13 @@ async function openFriends(add) {
 			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}" data-c="${esc(x.code)}" data-n="${esc(x.name)}" title="What they’ve posted"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
 				${pic(x)}
 				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : x.online && navigator.onLine ? '<i class="dot" title="Online"></i>' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} read · ${(x.stats?.tags || 0).toLocaleString()} tagged · ${(x.stats?.recordings || 0).toLocaleString()} recorded · ${(x.stats?.comments || 0).toLocaleString()} comments · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
-				<span class="score">${fmt(val(x))}</span>${x.me ? '' : `<button class="unf" data-c="${esc(x.code)}" title="Remove">×</button>`}</div>` }).join('')}
+				<span class="score">${fmt(val(x))}</span>${x.me ? '' : `<button class="call" title="Visit their Bible palace"><svg viewBox="0 0 24 24"><path d="M4 9l8-5 8 5zM5 20h14M7 12v5M12 12v5M17 12v5"/></svg></button><button class="unf" data-c="${esc(x.code)}" title="Remove">×</button>`}</div>` }).join('')}
 			${j.friends.length ? '' : '<p class="legend">No friends yet: send them an invite, or add theirs.</p>'}
 			${j.suggested?.length ? `<div class="sec">People you may know</div>${j.suggested.map(x => person(x, 'Posts on Swipe', `<button class="btn askb"${x.asked ? ' disabled' : ''}>${x.asked ? 'Asked' : 'Add'}</button>`)).join('')}
 			<p class="legend">They’re your friend once they accept.</p>` : ''}`;
 		body.querySelectorAll('.by, .stat').forEach(c => c.onclick = () => { S.friendsBy = c.dataset.k; persist(); draw() });
-		body.querySelectorAll('.friend:not(.ask)').forEach(f => f.onclick = e => { if (!e.target.closest('.unf')) openActivity(f.dataset.c, f.dataset.n, f.classList.contains('me')) });
+		body.querySelectorAll('.call').forEach(b => b.onclick = () => { const f = b.closest('.friend'); palace().then(p => p.callOn(f.dataset.c, f.dataset.n)).then(ok => ok && s.close()).catch(e => toast(e.message)) });
+		body.querySelectorAll('.friend:not(.ask)').forEach(f => f.onclick = e => { if (!e.target.closest('.unf, .call')) openActivity(f.dataset.c, f.dataset.n, f.classList.contains('me')) });
 		body.querySelectorAll('.unf:not(.no)').forEach(u => u.onclick = async () => { if (!confirm('Remove this friend?')) return; try { await social.post('follow', {code: u.dataset.c, off: true}) } catch (e) { toast(e.message) } draw() });
 		// (said only once it's sent: with no connection it waits in the outbox, which says so)
 		const post = async (b, path, x, said) => {
@@ -2449,7 +2485,7 @@ async function openComments(card) {
 			: x.offline ? "<div class=\"banner\">Can't reach the comments server right now.</div>" : '';
 		const person = m => `
 			<div class="comment"><div class="av" style="background:hsl(${hue(m.name)} 55% 48%)">${esc((m.name || '?')[0].toUpperCase())}</div>
-			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<span class="c-tr">${esc((m.tr || '').toUpperCase())}</span><small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}${acts('comment', m)}</div>
+			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<span class="c-tr">${esc((m.tr || '').toUpperCase())}</span><small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}${acts('comment', m)}</div>
 			<button class="c-like${m.liked ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>`;
 		const book = (n, i) => {
 			const ps = paragraphs(n.notes), av = `<div class="av book" style="background:hsl(${hue(n.name)} 45% 40%)">${esc(n.name.replace(/[^\p{L}]/gu, '')[0] || '?')}</div>`;
@@ -2632,6 +2668,26 @@ async function share(card) {
 	const text = `${bookName(card.b)} ${refText(card.b, card.c, card.v1, card.v2)}\n` + spoken(versesOf(card.b, card.c).filter(v => v >= card.v1 && v <= card.v2).map(v => verseIn(t, vs, card.b, card.c, v)?.text || '').join(' '));
 	try { if (navigator.share) await navigator.share({text}); else { await navigator.clipboard.writeText(text); toast('Copied') } } catch (e) { /* cancelled */ }
 }
+// Confetti on a canvas over the screen, for ms, then done() (none with reduced motion: just the wait)
+function confetti(cv, cols, ms, done) {
+	const g = cv.getContext('2d'), d = Math.min(devicePixelRatio || 1, 2);
+	cv.width = innerWidth * d; cv.height = innerHeight * d; g.scale(d, d);
+	const bits = Array.from({length: 160}, (_, i) => ({x: innerWidth / 2, y: innerHeight * .42, vx: (Math.random() - .5) * 14, vy: -6 - Math.random() * 11, r: Math.random() * 7, vr: (Math.random() - .5) * .3, s: 4 + Math.random() * 6, c: cols[i % cols.length], t: Math.random() * 600}));
+	const t0 = performance.now();
+	const frame = now => {
+		const t = now - t0;
+		if (t >= ms || !cv.isConnected) return done();
+		g.clearRect(0, 0, innerWidth, innerHeight);
+		for (const q of bits) {
+			if (t < q.t) continue;
+			q.vy += .22; q.vx *= .99; q.x += q.vx; q.y += q.vy; q.r += q.vr;
+			if (q.y > innerHeight + 20 && t < ms - 1500) Object.assign(q, {x: Math.random() * innerWidth, y: -20, vy: Math.random() * 3, vx: (Math.random() - .5) * 3});
+			g.save(); g.translate(q.x, q.y); g.rotate(q.r); g.fillStyle = q.c; g.fillRect(-q.s / 2, -q.s / 4, q.s, q.s / 2); g.restore();
+		}
+		requestAnimationFrame(frame);
+	};
+	if (matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(done, ms); else requestAnimationFrame(frame);
+}
 // A book finished: "It's a match!"
 function celebrate(b, nb) {
 	persist();
@@ -2645,27 +2701,10 @@ function celebrate(b, nb) {
 			<p class="tap">Tap to go on now</p></div>`;
 		document.body.append(m);
 		// Five seconds of confetti (in the book's colors), then on by itself; a tap goes now
-		const cv = m.querySelector('canvas'), g = cv.getContext('2d'), d = Math.min(devicePixelRatio || 1, 2);
-		cv.width = innerWidth * d; cv.height = innerHeight * d; g.scale(d, d);
-		const h = hueOf(b), cols = [`hsl(${h} 85% 60%)`, `hsl(${h + 40} 90% 65%)`, '#fff', '#ffd166', '#ff3d6e'];
-		const bits = Array.from({length: 160}, (_, i) => ({x: innerWidth / 2, y: innerHeight * .42, vx: (Math.random() - .5) * 14, vy: -6 - Math.random() * 11, r: Math.random() * 7, vr: (Math.random() - .5) * .3, s: 4 + Math.random() * 6, c: cols[i % cols.length], t: Math.random() * 600}));
-		const t0 = performance.now(), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const h = hueOf(b);
 		let done = false;
 		const end = () => { if (done) return; done = true; m.classList.add('out'); setTimeout(() => { m.remove(); res() }, 250) };
-		const frame = now => {
-			if (done) return;
-			const t = now - t0;
-			g.clearRect(0, 0, innerWidth, innerHeight);
-			for (const q of bits) {
-				if (t < q.t) continue;
-				q.vy += .22; q.vx *= .99; q.x += q.vx; q.y += q.vy; q.r += q.vr;
-				if (q.y > innerHeight + 20 && t < 3500) Object.assign(q, {x: Math.random() * innerWidth, y: -20, vy: Math.random() * 3, vx: (Math.random() - .5) * 3});
-				g.save(); g.translate(q.x, q.y); g.rotate(q.r); g.fillStyle = q.c; g.fillRect(-q.s / 2, -q.s / 4, q.s, q.s / 2); g.restore();
-			}
-			if (t >= 5000) return end();
-			requestAnimationFrame(frame);
-		};
-		if (!still) requestAnimationFrame(frame); else setTimeout(end, 5000);
+		confetti(m.querySelector('canvas'), [`hsl(${h} 85% 60%)`, `hsl(${h + 40} 90% 65%)`, '#fff', '#ffd166', '#ff3d6e'], 5000, end);
 		m.onclick = end;
 	});
 }
@@ -2754,6 +2793,20 @@ async function pick(b, c, v) {
 	S.mode = b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? b : null; S.streak = S.bored = 0; S.patience = 10;
 	show(passageCard(b, b === journeyBook() ? 'Your journey' : 'You picked it', c ? [c, v || versesOf(b, c)[0] || 1] : undefined), 'in-book');
 }
+// Your Bible palace (palace.js, loaded when it's wanted): the hall, or a book's room
+const palace = () => loadScript('/swipe/palace.js').then(() => Palace);
+const openPalace = (b, opts) => palace().then(p => p.open(b, opts)).catch(e => toast('Couldn’t open your palace: ' + e.message));
+// A chapter finished: anything earned for the palace since the last is given now, not in the middle of reading (a moment
+// later: the swipe first); or something posted, counted for it
+const earn = x => setTimeout(() => palace().then(p => p.news(x)).catch(e => console.warn('Palace:', e)), 600);
+// It has: the palace's button lit until you've gone in, and confetti
+function unlocked(names) {
+	$('#palaceBtn').classList.add('lit');
+	toast(`🏛 ${names[0]}${names.length > 1 ? ` and ${names.length - 1} more` : ''}: for your palace`);
+	const cv = document.createElement('canvas'); cv.className = 'confetti'; document.body.append(cv);
+	confetti(cv, ['#ffd166', '#ff3d6e', '#4cc9f0', '#80ed99', '#fff'], 2600, () => cv.remove());
+}
+if (load('swipe-palace', {}).queue?.length) $('#palaceBtn').classList.add('lit');
 function help() {
 	const h = document.createElement('div');
 	h.id = 'help';
@@ -2890,7 +2943,7 @@ async function openSettings() {
 	const langs = [...new Set([...bibles, ...nps].map(d => dir(d[0])))];
 	let trs = [...S.trs], nts = [...await notePaths()];
 	const title = l => `${ab[l]?.[3] || ''} ${l[0].toUpperCase() + l.slice(1).replace(/-/g, ' ')}`;
-	const UI_NAME = {en: 'English', km: 'ខ្មែរ (Khmer)'}, uis = ['en', ...Object.keys(UI).filter(k => k !== 'xx' && Object.keys(UI[k]).length)];
+	const UI_NAME = {en: 'English', km: 'ខ្មែរ (Khmer)'}, uis = ['en', ...uiLangs(f)];
 	const s = sheet('Settings', `<div class="set">
 		<h4>The app’s language</h4>
 		<div class="chips">${uis.map(l => { const d = Object.keys(ab).find(k => ab[k][0] === l); return `<button class="chip ui-l${(S.ui || 'en') === l ? ' on' : ''}" data-l="${l}" translate="no">${UI_NAME[l] || (d ? d[0].toUpperCase() + d.slice(1) : l)}</button>` }).join('')}</div>
@@ -2978,12 +3031,15 @@ async function openSettings() {
 	s.querySelector('#szm').onclick = () => size(-1);
 	s.querySelector('#szp').onclick = () => size(1);
 	s.querySelector('#prog').onclick = openProgress;
-	s.querySelectorAll('.ui-l').forEach(c => c.onclick = () => { S.ui = c.dataset.l; persist(); location.reload() });
+	s.querySelectorAll('.ui-l').forEach(c => c.onclick = async () => { // (its words first, so that they're here)
+		try { if (c.dataset.l !== 'en') await fetch(langFile(c.dataset.l)).then(r => { if (!r.ok) throw new Error(r.status) }) } catch (e) { return toast(`Couldn’t load it: ${e.message}`) }
+		S.ui = c.dataset.l; persist(); location.reload();
+	});
 	s.querySelector('#savedList').onclick = () => { s.close(); openSaved() };
 	s.querySelector('#reset').onclick = () => {
 		if (!confirm('Start over? Your place in every book is forgotten (your comments stay).')) return;
-		Object.assign(S, {again: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
 		restart(...CANON);
+		Object.assign(S, {again: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
 		trs = [...S.trs]; s.close(); apply(true);
 	};
 	drawChips();
@@ -3018,7 +3074,7 @@ async function openSettings() {
 // your translations' audio Bibles with the voice that plays them
 async function keepOffline() {
 	const f = await engine.files, ds = f.dicts.map(d => d[0]), langs = [...new Set([...S.trs.map(langOf), S.ui || 'en', 'en'])], trs = S.trs.flatMap(filesOf);
-	const paths = [...f.core.map(c => c[0]),
+	const paths = [...f.core.map(c => c[0]).filter(p => !p.startsWith('swipe/lang/') || p === langFile(S.ui).slice(1)), // (of the languages: yours)
 		...trs, ...(S.notes || []), TSK, ORIG.ot, ORIG.nt, 'biblical-hebrew/bible/dict/hbo-tbesh.peak.m77', 'ancient-greek/bible/dict/grc-tbesg.peak.m77',
 		...ds.filter(p => langs.some(l => p.endsWith(`/bible/dict/${l}-strongs.peak.m77`))),
 		...ds.filter(p => trs.some(t => p.startsWith(`${t.split('/')[0]}/bible/audio/${noteKey(t)}-`))), ...ds.filter(p => p.startsWith('tnefar/aux/tnefar-'))];
@@ -3057,9 +3113,10 @@ async function langOfPath() {
 	persist();
 }
 // The interface in your language (S.ui): what the page draws in English, put in its words as it's drawn, from
-// UI[S.ui] (i18n.js). A text is looked up whole, else each part between " · "; "{n} verses" stands for any
+// its own file, swipe/lang/<language>.js, the only one downloaded. A text is looked up whole, else each part between " · "; "{n} verses" stands for any
 // number of verses ({n}, {m}: numbers; any other {name}: any words). The Bible, names and what people wrote
-// are left as they are. UI.xx collects what isn't there yet (i18n.missing()), to translate.
+// are left as they are. What isn't there yet is collected (i18n.missing()), to translate; all of it with S.ui 'xx'.
+const langFile = l => `/swipe/lang/${l}.js`, uiLangs = f => f.core.map(c => /^swipe\/lang\/(\w+)\.js$/.exec(c[0])?.[1]).filter(Boolean); // (those there are, in files.json)
 const i18n = (() => {
 	let dict = null, pats = [];
 	const missing = new Set(), done = new WeakMap();
@@ -3091,16 +3148,20 @@ const i18n = (() => {
 		const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
 		for (let n; n = w.nextNode();) n.nodeType === 3 ? text(n) : attrs(n);
 	};
+	const compile = () => {
+		pats = Object.entries(dict).filter(([k]) => /\{\w+\}/.test(k)).map(([k, v]) => {
+			const names = [...k.matchAll(/\{(\w+)\}/g)].map(m => m[1]);
+			const re = new RegExp('^' + k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, (_, n) => /^[nmk]$/.test(n) ? '([\\d.,]+%?)' : '(.+?)') + '$');
+			return [re, names, v];
+		});
+	};
 	return {
 		tr, missing: () => [...missing].sort(),
-		start(lang) {
-			if (!lang || lang === 'en' || !UI[lang] || (lang !== 'xx' && !Object.keys(UI[lang]).length)) return;
-			dict = UI[lang];
-			pats = Object.entries(dict).filter(([k]) => /\{\w+\}/.test(k)).map(([k, v]) => {
-				const names = [...k.matchAll(/\{(\w+)\}/g)].map(m => m[1]);
-				const re = new RegExp('^' + k.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\{(\w+)\}/g, (_, n) => /^[nmk]$/.test(n) ? '([\\d.,]+%?)' : '(.+?)') + '$');
-				return [re, names, v];
-			});
+		add(words) { dict = words; compile() }, // (its file does this)
+		async start(lang) {
+			if (lang === 'xx') this.add({}); // (none: to collect all there is to translate)
+			else if (lang && lang !== 'en' && uiLangs(await engine.files).includes(lang)) await loadScript(langFile(lang)).catch(e => console.warn('Its words:', e));
+			if (!dict) return;
 			document.documentElement.lang = lang;
 			document.title = tr(document.title);
 			walk(document.body);
@@ -3114,11 +3175,12 @@ const i18n = (() => {
 // ---- Start ----
 $('#setBtn').onclick = openSettings;
 $('#friendsBtn').onclick = () => openFriends();
+$('#palaceBtn').onclick = () => openPalace();
 const invite = new URLSearchParams(location.search).get('friend'); // (an invite: that friend added, once you're signed in)
 if (invite) history.replaceState(null, '', location.pathname);
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setView(b.dataset.m));
 document.addEventListener('keydown', e => {
-	if (e.target.closest('input, textarea') || document.querySelector('.sheet-bg, #match, #help')) return;
+	if (e.target.closest('input, textarea') || document.querySelector('.sheet-bg, #match, #help, #palace')) return;
 	const k = {ArrowDown: 'up', ' ': 'up', j: 'up', ArrowUp: 'back', k: 'back', ArrowRight: 'save', ArrowLeft: 'away'}[e.key];
 	if (!k) { if (e.key === 'c' || e.key === 'C') openComments(current); return }
 	e.preventDefault();
@@ -3164,7 +3226,7 @@ setTimeout(() => {
 (async () => {
 	try {
 		await langOfPath();
-		i18n.start(S.ui);
+		await i18n.start(S.ui);
 		await loadTexts();
 		migrate();
 		// Where you were: on a side trip, the journey card first (with the side trip to go back to)
@@ -3177,6 +3239,8 @@ setTimeout(() => {
 		}
 		if (!S.helped) help(); else askNotes();
 		here.check();
+		const pal = new URLSearchParams(location.search).get('palace'); // (?palace: straight in; =demo: as if everything were read)
+		if (pal != null) { $('#help')?.remove(); openPalace(CANON.includes(pal) ? pal : undefined, pal === 'demo' ? {demo: 'all'} : {}) }
 		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 		keepOffline().catch(e => console.warn('Keeping it offline:', e));

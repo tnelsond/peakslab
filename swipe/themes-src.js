@@ -574,7 +574,7 @@ const backdrop = (() => {
 			LIVE.draw(time, W, H, scale()); lastGL = time;
 		}
 		lastT = time;
-		if (!still.matches && !document.hidden) raf = requestAnimationFrame(frame);
+		if (!still.matches && !document.hidden && !document.getElementById('palace')) raf = requestAnimationFrame(frame); // (in the palace: nothing's seen of it)
 	}
 	const run = () => { lastT = 0; if (!raf) raf = requestAnimationFrame(frame) };
 	document.addEventListener('visibilitychange', run);
@@ -590,6 +590,7 @@ const backdrop = (() => {
 			if (book || t.particles !== kindName) sprinkle(t);
 			run();
 		},
+		run,
 		get theme() { return theme },
 	};
 })();

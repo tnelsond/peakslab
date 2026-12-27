@@ -51,6 +51,9 @@ button { font: inherit; color: inherit; cursor: pointer }
 .chbar b { position: absolute; left: -3px; top: calc(var(--f) - 5px); width: 10px; height: 10px; border-radius: 50%; background: #fff; box-shadow: 0 0 8px var(--theme-glow); transition: top .2s }
 .chbar small { position: absolute; right: 9px; top: calc(var(--f) - 7px); font: 700 10px/1 system-ui, sans-serif; white-space: nowrap; opacity: .8; text-shadow: 0 1px 3px #000c }
 #top .logo img { height: 22px }
+#palaceBtn.lit { color: #ffd166; background: #ffd16633; animation: lit 1.6s ease-in-out infinite } /* (something new for your palace) */
+@keyframes lit { 50% { box-shadow: 0 0 14px 3px #ffd166aa } }
+.confetti { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 25; pointer-events: none }
 @media (max-width: 400px) { #top .logo { display: none } }
 .icon-btn { flex: none; border: 0; background: none; padding: 5px; border-radius: 10px; display: grid; place-items: center; color: #fff }
 .icon-btn svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 3px #0009) }
@@ -156,6 +159,8 @@ button { font: inherit; color: inherit; cursor: pointer }
 .act .what small { color: var(--muted); font-size: 12px }
 .act .what em { font-style: normal; font-size: 14px; overflow-wrap: anywhere }
 .act .go { color: var(--muted); font-size: 22px }
+.friend .call { border: 0; background: var(--soft); color: var(--text); border-radius: 10px; padding: 6px; line-height: 0 }
+.friend .call svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
 .friend .unf { border: 0; background: none; color: var(--muted); font-size: 20px; padding: 0 6px }
 .rail .nb { font-size: 10px; font-weight: 600; opacity: .8; margin-top: -1px }
 .c-act { display: block; border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 600; padding: 3px 0 0 }
@@ -224,6 +229,8 @@ button { font: inherit; color: inherit; cursor: pointer }
 .comment .c-name { font-weight: 700; font-size: 13.5px }
 .comment .c-name .ok { color: #3897f0; margin-left: 3px }
 .comment .c-name small { font-weight: 400; color: var(--muted); margin-left: 6px }
+.comment .c-act { display: inline-block; margin-right: 12px }
+.comment .c-edit textarea { display: block; width: 100%; box-sizing: border-box; margin: 4px 0; padding: 8px 10px; font: inherit; font-size: 14.5px; line-height: 1.5; color: var(--text); background: var(--soft); border: 1px solid var(--line); border-radius: 10px; resize: none; max-height: 40vh }
 .comment .c-text { overflow-wrap: anywhere; font-size: 14.5px; line-height: 1.5 }
 .comment .c-text.plain { white-space: pre-wrap }
 .comment .c-text h4 { display: inline; font-size: 1em; margin: 0 }
@@ -418,6 +425,7 @@ details.lang .chips { padding: 6px 0 4px }
 <header id="top">
 	<div class="logo"><img src="/peakslab.svg" alt="PeakSlab Swipe"></div>
 	<nav id="modes"><button data-m="read" class="on">Read</button><button data-m="review">Saved <span class="n"></span></button><button data-m="tag">Tag</button><button data-m="record">Record</button><button data-m="edits">Review</button></nav>
+	<button class="icon-btn" id="palaceBtn" title="Your Bible palace"><svg viewBox="0 0 24 24"><path d="M3 9.5L12 4l9 5.5zM5.5 10v8M10 10v8M14 10v8M18.5 10v8M3 20h18"/></svg></button>
 	<button class="icon-btn" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
 </header>
 <main id="deck"></main>
@@ -425,7 +433,6 @@ details.lang .chips { padding: 6px 0 4px }
 <div id="loading"><div><div class="spin"></div><div id="loadMsg">Opening the Bible…</div></div></div>
 <div id="toast" hidden></div>
 <script src="/swipe/themes.js"></script>
-<script src="/swipe/i18n.js"></script>
 <script src="/swipe/swipe.js"></script>
 </body>
 </html>

@@ -12,12 +12,13 @@
 //   GET  /v1/review?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, text, name, ts, up, down}]: others' corrections you haven't judged yet
 //   POST /v1/review  {edit, ok, d} (signed in): a correction approved (ok: true) or not
 //   POST /v1/comment {b, c, v1, v2, tr, name, text, d} (JSON; tr: the translation it's about), or with audio (a file: its tnefar, and master, the Opus it came from): multipart form
+//   POST /v1/recomment {comment, text, d}: your comment's words changed (the chapter has it with edited: true)
 //   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio, master}: a verse read aloud (audio: its tnefar, what's
 //                                     played; master: the Opus it came from, kept); one per device a verse a translation (again: replaced)
 //   POST /v1/edit    {b, c, v, tr, text, name, d}: a correction; one per device a verse a translation (again: replaced; empty: taken back)
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
-//   POST /v1/delete  {comment or recording: id, d}: yours, gone (its recording too)
-//   POST /v1/flag    {comment or recording: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
+//   POST /v1/delete  {comment, recording or note: id, d}: yours, gone (its recording too); a note, by whose palace it's in too
+//   POST /v1/flag    {comment, recording or note: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
 //   POST /v1/views   {views: [[b, c, v], ...], review, fill, day, d}: verses looked at, counted once a day a person (day: the app's,
 //                                     YYYY-MM-DD); review: looked at in the review, once a day too; the chapter has them: views {v: n}
 //                                     (fill: [[b, c, v], ...], up to 2000: verses you've read, a view each you aren't counted in yet)
@@ -30,11 +31,16 @@
 //   POST /v1/ask     {to} (someone suggested: their ref) or {email} (signed in): asked to be your friend, for them to say yes to
 //                                     (by email, the answer's the same whether anyone has that email or not)
 //   POST /v1/answer  {from, ok} (signed in): someone who asked you (their ref): friends, or not (they aren't told)
-//   POST /v1/here    (signed in; the app sends it each minute it's open) -> {online, requests}: how many friends have it
-//                                     open now, how many people have asked you
+//   POST /v1/here    (signed in; the app sends it each minute it's open) -> {online, requests, note}: how many friends have it
+//                                     open now, how many people have asked you, when a friend last left a message in your palace
 //   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress, stats}, friends: [{code, name, picture, progress, stats, ts, online}],
 //                                     requests: [{ref, name, picture, mutual}], suggested: [{ref, name, picture, mutual, asked}]}
 //                                     (stats: {comments, recordings, tags}: how many each has made, here)
+//   GET  /v1/palace?code=CODE (signed in; a friend's, or yours without a code) -> {name, data, notes: [{id, room, name, text, ts, mine}]}:
+//                                     their Bible palace (the app's own JSON; null: none to visit), and the messages left in it
+//   POST /v1/palace  {data} (signed in): yours, for your friends to visit; null: not any more
+//   POST /v1/note    {code, room, text} (signed in) -> {id}: a message in a friend's palace (or yours, without a code): room
+//                                     'guests' (the guestbook: its text can be empty), or a book's board
 //   GET  /v1/activity?code=CODE (signed in; yours or a friend's) -> [{kind, id, tr, b, c, v1, v2, text, audio, dur, ts}]: what they've
 //                                     posted, the newest first (kind: comment, recording, tag or edit; at most 300)
 //   GET  /v1/tags?tr=km-ulb&b=gen&c=1&d= -> [{id, v, links, name, ts, mine}]: a chapter's taggings (its words linked to the
@@ -60,7 +66,7 @@
 
 // The pages allowed to use it (the app's address); '*' for any
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
-const LIMIT = {comments: 20, recordings: 120, edits: 200, tags: 600, per: 3600e3}; // At most these an hour from a device (and from an address)
+const LIMIT = {comments: 20, recordings: 120, edits: 200, tags: 600, notes: 30, per: 3600e3}; // At most these an hour from a device (and from an address)
 const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
 const EACH = "json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]')"; // (a [b, c, v] of a json_each)
 const ONLINE = 150e3; // Online: the app open (/v1/here) in the last 2½ minutes
@@ -166,6 +172,9 @@ const befriend = (db, a, z, now, off) => db.batch([
 	db.prepare('DELETE FROM friend_requests WHERE (who = ?1 AND whom = ?2) OR (who = ?2 AND whom = ?1)').bind(a, z),
 ]);
 
+// Whose friend code this is, if they're your friend (or you)
+const friend = (db, me, code) => db.prepare('SELECT p.id FROM progress p WHERE p.code = ?1 AND (p.id = ?2 OR EXISTS (SELECT 1 FROM follows WHERE who = ?2 AND whom = p.id))').bind(String(code || ''), me).first('id');
+
 // Too many from this device (or address) this past hour?
 // (each by its own index: "device OR ip" read the whole table)
 const over = (db, table, d, ip, now, n) => db.prepare(`SELECT (SELECT COUNT(*) FROM ${table} WHERE device = ?1 AND ts > ?3)
@@ -199,6 +208,7 @@ export default {
 					db.prepare(`SELECT id, v1, v2, name, text, ts, tr, audio, dur,
 						(SELECT COUNT(*) FROM comment_likes WHERE comment = comments.id) AS likes,
 						EXISTS (SELECT 1 FROM comment_likes WHERE comment = comments.id AND device = ?3) AS liked, device = ?3 AS mine,
+						EXISTS (SELECT 1 FROM comment_edits WHERE comment = comments.id) AS edited,
 						EXISTS (SELECT 1 FROM flags WHERE kind = 'comment' AND item = comments.id AND device = ?3) AS flagged
 						FROM comments WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts LIMIT 500`).bind(b, c, d),
 					db.prepare(`SELECT v1, v2, COUNT(*) AS n, MAX(device = ?3) AS mine FROM passage_likes WHERE b = ?1 AND c = ?2 GROUP BY v1, v2`).bind(b, c, d),
@@ -209,7 +219,7 @@ export default {
 					db.prepare(`SELECT id, tr, v, text, name, ts, device = ?3 AS mine, ${VOTES} FROM edits e WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
 					db.prepare('SELECT v, n FROM views WHERE b = ? AND c = ?').bind(b, c),
 				]);
-				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine, ...('liked' in x && {liked: !!x.liked}), ...('flagged' in x && {flagged: !!x.flagged}), ...('friend' in x && {friend: !!x.friend})}));
+				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine, ...('liked' in x && {liked: !!x.liked}), ...('edited' in x && {edited: !!x.edited}), ...('flagged' in x && {flagged: !!x.flagged}), ...('friend' in x && {friend: !!x.friend})}));
 				return json(req, {
 					comments: ids(cs.results), recordings: ids(rs.results), edits: ids(es.results),
 					likes: ls.results.map(x => ({...x, mine: !!x.mine})),
@@ -230,7 +240,7 @@ export default {
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/activity') { // A friend's comments, recordings, taggings and corrections (or yours)
 				if (!user) return bad(req, 'Sign in first', 401);
-				const who = await db.prepare('SELECT p.id FROM progress p WHERE p.code = ?1 AND (p.id = ?2 OR EXISTS (SELECT 1 FROM follows WHERE who = ?2 AND whom = p.id))').bind(url.searchParams.get('code') || '', user.id).first('id');
+				const who = await friend(db, user.id, url.searchParams.get('code'));
 				if (!who) return bad(req, 'Not your friend', 404);
 				const r = await db.prepare(`SELECT * FROM (
 					SELECT 'comment' AS kind, id, tr, b, c, v1, v2, text, audio, dur, ts FROM comments WHERE device = ?1 AND hidden = 0
@@ -239,6 +249,15 @@ export default {
 					UNION ALL SELECT 'edit', id, tr, b, c, v, v, text, NULL, NULL, ts FROM edits WHERE device = ?1 AND hidden = 0
 				) ORDER BY ts DESC LIMIT 300`).bind(who).all();
 				return json(req, r.results.map(x => ({...x, id: String(x.id)})));
+			}
+			if (req.method === 'GET' && url.pathname === '/v1/palace') { // A friend's palace (or yours), and what's been written in it
+				if (!user) return bad(req, 'Sign in first', 401);
+				const code = url.searchParams.get('code'), who = code ? await friend(db, user.id, code) : user.id;
+				if (!who) return bad(req, 'Not your friend', 404);
+				const [u, p, ns] = await db.batch([db.prepare('SELECT name FROM users WHERE id = ?').bind(who), db.prepare('SELECT data FROM palaces WHERE id = ?').bind(who),
+					db.prepare('SELECT id, room, name, text, ts, device = ?2 AS mine FROM notes WHERE owner = ?1 AND hidden = 0 ORDER BY ts DESC LIMIT 500').bind(who, user.id)]);
+				const data = p.results[0]?.data;
+				return json(req, {name: u.results[0]?.name || '', data: data ? JSON.parse(data) : null, notes: ns.results.map(x => ({...x, id: String(x.id), mine: !!x.mine}))});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/viewers') { // Which of your friends have seen a passage, the day each last did
 				if (!user) return bad(req, 'Sign in first', 401);
@@ -353,6 +372,26 @@ export default {
 				await db.prepare('INSERT INTO progress (id, code, data, ts) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data, ts = excluded.ts').bind(user.id, code, data, now).run();
 				return json(req, {ok: true});
 			}
+			if (url.pathname === '/v1/palace') { // Your palace, for your friends to visit (null: not any more)
+				if (!user) return bad(req, 'Sign in first', 401);
+				const data = p.data == null ? null : JSON.stringify(p.data);
+				if (data && data.length > 256 << 10) return bad(req, 'Too much', 413);
+				if (data) await db.prepare('INSERT INTO palaces (id, data, ts) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data, ts = excluded.ts').bind(user.id, data, now).run();
+				else await db.prepare('DELETE FROM palaces WHERE id = ?').bind(user.id).run();
+				return json(req, {ok: true});
+			}
+			if (url.pathname === '/v1/note') { // A message in a friend's palace, or yours
+				const text = String(p.text || '').trim(), room = String(p.room || '');
+				if (!user) return bad(req, 'Sign in first', 401);
+				if (room !== 'guests' && !BOOKS.has(room)) return bad(req, 'Which room?');
+				if (text.length > 500 || (!text && room !== 'guests')) return bad(req, 'A message is 1 to 500 characters');
+				const owner = p.code ? await friend(db, user.id, p.code) : user.id;
+				if (!owner) return bad(req, 'Not your friend', 404);
+				if (owner !== user.id && !await db.prepare('SELECT 1 FROM palaces WHERE id = ?').bind(owner).first()) return bad(req, 'Their palace isn’t open to visit', 404);
+				if (await over(db, 'notes', d, ip, now, LIMIT.notes)) return bad(req, 'Too many messages for now: try again later', 429);
+				const r = await db.prepare('INSERT INTO notes (owner, room, name, text, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(owner, room, user.name, text, d, ip, now).run();
+				return json(req, {ok: true, id: String(r.meta?.last_row_id ?? '')});
+			}
 			if (url.pathname === '/v1/collab') { // A translation made together, started
 				const name = String(p.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), lang = String(p.lang || ''), base = String(p.base || '');
 				if (!user || !name || !/^[a-z]{2,4}$/.test(lang) || !/^[\w\/.-]{1,120}$/.test(base)) return bad(req, 'Which translation?');
@@ -370,12 +409,13 @@ export default {
 			}
 			if (url.pathname === '/v1/here') { // The app's open: you're online; how many friends are, and who's asked you
 				if (!user) return bad(req, 'Sign in first', 401);
-				const [, on, rq] = await db.batch([
+				const [, on, rq, nt] = await db.batch([
 					db.prepare('UPDATE users SET seen = ? WHERE id = ?').bind(now, user.id),
 					db.prepare('SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id = f.whom WHERE f.who = ? AND u.seen > ?').bind(user.id, now - ONLINE),
 					db.prepare("SELECT COUNT(*) AS n FROM friend_requests r JOIN users u ON u.id = r.who WHERE r.whom = ? AND r.status = 'pending' AND u.banned = 0").bind(user.id),
+					db.prepare('SELECT MAX(ts) AS ts FROM notes WHERE owner = ?1 AND device != ?1 AND hidden = 0').bind(user.id),
 				]);
-				return json(req, {online: on.results[0].n, requests: rq.results[0].n});
+				return json(req, {online: on.results[0].n, requests: rq.results[0].n, note: nt.results[0].ts || 0});
 			}
 			if (url.pathname === '/v1/ask') { // Asked to be friends: someone suggested, or by their email
 				if (!user) return bad(req, 'Sign in first', 401);
@@ -411,6 +451,15 @@ export default {
 				const r = await db.prepare('INSERT INTO comments (b, c, v1, v2, name, text, tr, audio, master, dur, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
 					.bind(p.b, p.c, p.v1, p.v2, name, text, p.tr, audio, master, voiced ? Math.round(+p.dur || 0) : null, d, ip, now).run();
 				return json(req, {ok: true, id: String(r.meta?.last_row_id ?? '')});
+			}
+			if (url.pathname === '/v1/recomment') { // Your comment's words changed
+				const id = +p.comment, text = String(p.text || '').trim(), x = Number.isInteger(id) && await db.prepare('SELECT device, text, audio FROM comments WHERE id = ? AND hidden = 0').bind(id).first();
+				if (!x) return bad(req, 'It’s gone', 404);
+				if (x.device !== d) return bad(req, 'Only yours', 403);
+				if ((!text && !x.audio) || text.length > 1000) return bad(req, 'A comment is 1 to 1000 characters');
+				if (await db.prepare('SELECT COUNT(*) AS n FROM comment_edits WHERE comment = ? AND ts > ?').bind(id, now - LIMIT.per).first('n') >= LIMIT.comments) return bad(req, 'Too many changes for now: try again later', 429);
+				if (text !== x.text) await db.batch([db.prepare('INSERT INTO comment_edits (comment, was, ts) VALUES (?, ?, ?)').bind(id, x.text, now), db.prepare('UPDATE comments SET text = ? WHERE id = ?').bind(text, id)]);
+				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/recording') { // A verse read aloud: yours again replaces yours
 				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous';
@@ -473,19 +522,20 @@ export default {
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/delete' || url.pathname === '/v1/flag') { // A comment or recording: yours, deleted; another's, reported
-				const kind = p.recording != null ? 'recording' : 'comment', id = +(p.recording ?? p.comment), table = kind + 's';
+				const kind = p.recording != null ? 'recording' : p.note != null ? 'note' : 'comment', id = +p[kind], table = kind + 's';
 				if (!Number.isInteger(id)) return bad(req, 'Which one?');
-				const x = await db.prepare(`SELECT device, audio, master FROM ${table} WHERE id = ?`).bind(id).first();
+				const x = await db.prepare(`SELECT device, ${kind === 'note' ? 'owner' : 'audio, master'} FROM ${table} WHERE id = ?`).bind(id).first();
 				if (!x) return bad(req, 'It’s gone', 404);
 				if (url.pathname === '/v1/delete') {
-					if (x.device !== d) return bad(req, 'Only yours', 403);
+					if (x.device !== d && x.owner !== d) return bad(req, 'Only yours', 403); // (or in your palace)
 					const objs = [x.audio, x.master].filter(Boolean);
 					if (objs.length) await env.AUDIO.delete(objs);
 					await db.batch([db.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id), db.prepare('DELETE FROM flags WHERE kind = ? AND item = ?').bind(kind, id),
-						...(kind === 'comment' ? [db.prepare('DELETE FROM comment_likes WHERE comment = ?').bind(id)] : [])]);
+						...(kind === 'comment' ? [db.prepare('DELETE FROM comment_likes WHERE comment = ?').bind(id), db.prepare('DELETE FROM comment_edits WHERE comment = ?').bind(id)] : [])]);
 					return json(req, {ok: true});
 				}
 				if (x.device === d) return bad(req, 'Delete it instead');
+				if (kind === 'note' && !await db.prepare('SELECT 1 FROM follows WHERE who = ? AND whom = ?').bind(d, x.owner).first() && x.owner !== d) return bad(req, 'It’s gone', 404);
 				await db.prepare('INSERT OR IGNORE INTO flags (kind, item, device, reason, ts) VALUES (?, ?, ?, ?, ?)').bind(kind, id, d, String(p.reason || '').slice(0, 200), now).run();
 				const n = await db.prepare('SELECT COUNT(*) AS n FROM flags WHERE kind = ? AND item = ?').bind(kind, id).first();
 				if (n.n >= FLAGS) await db.prepare(`UPDATE ${table} SET hidden = 1 WHERE id = ?`).bind(id).run();

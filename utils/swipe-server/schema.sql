@@ -20,6 +20,10 @@ CREATE TABLE IF NOT EXISTS comment_likes (
 	comment INTEGER NOT NULL, device TEXT NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (comment, device)
 );
+CREATE TABLE IF NOT EXISTS comment_edits ( -- a comment changed by who wrote it: when, and what it said before (never sent out: for moderation)
+	comment INTEGER NOT NULL, was TEXT NOT NULL, ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS comment_edits_comment ON comment_edits (comment);
 CREATE TABLE IF NOT EXISTS note_likes ( -- a commentary's paragraph, liked: "en-jfb:gen.1.1:0" (its file, the passage, which paragraph)
 	b TEXT NOT NULL, c INTEGER NOT NULL, note TEXT NOT NULL, device TEXT NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (note, device)
@@ -55,7 +59,7 @@ CREATE TABLE IF NOT EXISTS users ( -- signed in with Google (the email is for mo
 	banned INTEGER NOT NULL DEFAULT 0 -- 1: can't post (UPDATE users SET banned = 1 WHERE email = ...)
 );
 CREATE TABLE IF NOT EXISTS flags ( -- a comment or recording reported: by whom, why
-	kind TEXT NOT NULL, item INTEGER NOT NULL, -- 'comment' or 'recording', its id
+	kind TEXT NOT NULL, item INTEGER NOT NULL, -- 'comment', 'recording' or 'note', its id
 	device TEXT NOT NULL, reason TEXT, ts INTEGER NOT NULL,
 	PRIMARY KEY (kind, item, device)
 );
@@ -75,6 +79,18 @@ CREATE TABLE IF NOT EXISTS progress ( -- a signed-in person's friend code, and h
 CREATE TABLE IF NOT EXISTS state ( -- a signed-in person's reading, kept for their other devices (the app's JSON; ts: when, to merge)
 	id TEXT PRIMARY KEY, data TEXT NOT NULL, ts INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS palaces ( -- a signed-in person's Bible palace, as their friends see it when they visit (the app's JSON)
+	id TEXT PRIMARY KEY, data TEXT NOT NULL, ts INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notes ( -- messages left in a palace, by its owner's friends (or the owner): its guestbook, a room's board
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	owner TEXT NOT NULL, room TEXT NOT NULL, -- whose palace; 'guests' (the guestbook), or a book (gen ...)
+	name TEXT NOT NULL, text TEXT NOT NULL, -- text: '' only signed the guestbook
+	device TEXT NOT NULL, ip TEXT, ts INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS notes_owner ON notes (owner, ts);
+CREATE INDEX IF NOT EXISTS notes_device ON notes (device, ts);
+CREATE INDEX IF NOT EXISTS notes_ip ON notes (ip, ts);
 CREATE TABLE IF NOT EXISTS collabs ( -- a translation made together: its verses are corrections (edits) under its id
 	id TEXT PRIMARY KEY, name TEXT NOT NULL, lang TEXT NOT NULL, base TEXT NOT NULL, -- base: the translation it's made from (the app's file)
 	owner TEXT NOT NULL, ts INTEGER NOT NULL
