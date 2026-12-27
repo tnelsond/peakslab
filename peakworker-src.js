@@ -124,6 +124,12 @@ self.onmessage = async ({data}) => {
 			});
 		});
 		break;
+	case 'find': { // What another search finds here, up to max of them: [[headword, text]] (this one keeps its place)
+		const hits = [];
+		if (loaded(d)) d.aside(d.fitQuery(data.query), data.st, () => { while (hits.length < data.max && d.getResult(1) > 0) hits.push([d.getHeader(), d.getBody()]) });
+		reply(data, {hits});
+		break;
+	}
 	case 'media': { // A media dictionary's files for each word (exactly it): all (every speaker's): [filetype, bytes, its details] ...; files, each's first, or null
 		const all = data.words.map(w => loaded(d) && d.slab ? d.aside(w, 1, () => {
 			const fs = [];

@@ -256,8 +256,8 @@ export default {
 				if (!who) return bad(req, 'Not your friend', 404);
 				const [u, p, ns] = await db.batch([db.prepare('SELECT name FROM users WHERE id = ?').bind(who), db.prepare('SELECT data FROM palaces WHERE id = ?').bind(who),
 					db.prepare('SELECT id, room, name, text, ts, device = ?2 AS mine FROM notes WHERE owner = ?1 AND hidden = 0 ORDER BY ts DESC LIMIT 500').bind(who, user.id)]);
-				const data = p.results[0]?.data ? JSON.parse(p.results[0].data) : null, closed = who !== user.id && data?.closed || []; // (closed: the rooms only they see: their boards too)
-				return json(req, {name: u.results[0]?.name || '', data, notes: ns.results.filter(x => !closed.includes(x.room)).map(x => ({...x, id: String(x.id), mine: !!x.mine}))});
+				const data = p.results[0]?.data ? JSON.parse(p.results[0].data) : null, theirs = who !== user.id, closed = data?.closed || []; // (closed: the rooms only they see: their boards too; no palace: no visitors, no messages)
+				return json(req, {name: u.results[0]?.name || '', data, notes: ns.results.filter(x => !theirs || data && !closed.includes(x.room)).map(x => ({...x, id: String(x.id), mine: !!x.mine}))});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/viewers') { // Which of your friends have seen a passage, the day each last did
 				if (!user) return bad(req, 'Sign in first', 401);

@@ -129,6 +129,7 @@ const engine = (() => {
 		heads: async did => (await ask({type: 'heads', did})).heads,
 		// A slab's files named each of words: [filetype, bytes, its details], or null
 		media: async (did, words) => (await ask({type: 'media', did, words})).files,
+		find: async (did, query, max) => (await ask({type: 'find', did, query, st: 0, max})).hits, // (0: anywhere in the text, * + ! ^ @ as in PeakSlab)
 		render: async (did, lines) => lines.length ? (await ask({type: 'renderlines', did, lines: lines.map(i => [i, 3])})).entries : [], // (3: the first index)
 	};
 })();
@@ -596,9 +597,10 @@ const inCat = (id, x) => (S.filed?.[`${id} ${likeKey(x)}`] || 0) > 0 && !!savedR
 const filed = id => Object.entries(S.filed || {}).filter(([k, t]) => t > 0 && k.startsWith(id + ' ')).map(([k, at]) => { const x = savedRead()[k.slice(id.length + 1)]; return x && {...x, at} }).filter(Boolean).sort((x, y) => y.at - x.at);
 function fileIn(id, x, on) {
 	(S.filed ||= {})[`${id} ${likeKey(x)}`] = on ? Date.now() : -Date.now();
-	if (on && !savedRead()[likeKey(x)]) { remember(x, ownTrack('read')); setLike(x, true) }
+	if (on) saveToo(x);
 	persist();
 }
+function saveToo(x) { if (!savedRead()[likeKey(x)]) { remember(x, ownTrack('read')); setLike(x, true); persist() } }
 const newer = (a = {}, z = {}) => { const t = x => typeof x === 'number' ? Math.abs(x) : x?.ts || 0, o = {...a}; for (const k in z) if (!(k in o) || t(z[k]) > t(o[k])) o[k] = z[k]; return o };
 // Which it's under (hold Like; or tap what's said when it's saved)
 function openCats(x, done) {
@@ -1229,7 +1231,7 @@ async function passageEl(card) {
 	el.className = 'card' + (card.seen ? ' was-read' : ''); // (read before: dimmed, and says so at the top)
 	el.innerHTML = `<div class="head">
 			<div class="prog"></div>
-			<button class="refbtn" title="Chapters of ${esc(en)}">${avatar(b)}<span><b>${esc(name)} <span class="ref"></span></b>${name !== en ? ` <small>${esc(en)}</small>` : ''} <i>▾</i></span></button>
+			<button class="refbtn" title="Chapters of ${esc(en)}">${avatar(b)}<span><b>${esc(name)} <span class="ref"></span></b>${name !== en ? ` <small>${esc(en)}</small>` : ''} <i><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></i></span></button>
 			${card.seen ? `<div class="seen">✓ ${card.times > 1 ? `Read ${card.times} times` : 'Read before'} <button class="fresh">Read something new ›</button></div>` : ''}
 		</div>
 		<div class="card-body ${cols ? 'cols' : ''}">${html}</div>
@@ -2795,11 +2797,71 @@ function openSaved(cat = null) {
 // Go to a book, a chapter, a verse: one sheet, a step at a time (Books › Genesis › 3), each filled as far as
 // you've read it; or type a reference (john 3:16, 1 co 13, rev), the books narrowing as you type
 const norm = x => String(x).toLowerCase().replace(/[\s.]/g, '');
+// A reference typed (john 3:16-17, 1 co 13, rev): {b, c, v, v2}, as much of it as there is; null: no such book
+function refOf(q, bs) {
+	const m = /^\s*(.*?)\s*(?:(\d+)(?:\s*[:.]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?)?\s*$/.exec(q), name = m[1] || '', xs = name ? bookMatch(name, bs.filter(has)) : [], b = xs.find(x => norm(bookName(x)) === norm(name)) || xs[0];
+	if (!b) return null;
+	const c = m[2] && chaptersOf(b).includes(+m[2]) ? +m[2] : null, vs = c ? versesOf(b, c) : [], v = vs.includes(+m[3]) ? +m[3] : null;
+	return {b, c, v, v2: v && +m[4] > v && vs.includes(+m[4]) ? +m[4] : v};
+}
+// ---- Searching the Bible: PeakSlab's own search (peak.c), in each translation you read. Words in a row are found in a
+// row (none like that: all of them, anywhere in a verse); its symbols work too: love*world or +love +world (both), !word
+// (without it), ^joh (only that book) ----
+const FIND_MAX = 5000;
+const low = s => s.toLowerCase().replace(/[\u200b\u2060\u00ad\ufeff]/g, '');
+async function findVerses(typed) {
+	const q = low(typed).replace(/\s+/g, ' ').replace(/[\s!+*^@]+$/, '').trim();
+	if ([...q].length < 2) return [];
+	const curly = q.replace(/'/g, '’'), ws = /[!+*^@]/.test(q) ? [] : [...new Set(curly.split(' ').map(w => w.replace(/^\p{P}+|\p{P}+$/gu, '')).filter(Boolean))].sort((a, b) => b.length - a.length).slice(0, 9);
+	const tries = [...new Set([q, curly, ...(ws.length > 1 ? ['+' + ws.join(' +')] : [])])];
+	return (await Promise.all(activeTexts().map(async t => {
+		const parts = t.parts || (t.did == null ? [] : [t]);
+		for (const x of tries) {
+			// (its title and its reference are searched too: a verse is found by its words, not by its book's name)
+			const terms = [...x.matchAll(/([!+*^@]*)([^!+*^@]+)/g)].filter(m => !/[!^@]/.test(m[1])).map(m => m[2].trim()).filter(Boolean);
+			const hits = (await Promise.all(parts.map(p => engine.find(p.did, x, FIND_MAX)))).flat(), xs = [];
+			for (const [h, body] of hits) {
+				const m = REF.exec(h), raw = body?.split('\t').pop(); if (!m || !raw) continue;
+				const words = plain(raw), l = low(words);
+				if (terms.every(w => l.includes(w))) xs.push({b: m[1], c: +m[2], v1: +m[3], v2: +m[3], text: /<p-il\b/.test(raw) ? parseVerse(raw).text : words});
+			}
+			if (xs.length) return {t, xs, terms, more: hits.length >= FIND_MAX, apart: x === tries[2] || (ws.length > 1 && x[0] === '+')};
+		}
+	}))).filter(Boolean);
+}
+// As you type in q: what's found, in out (a translation's at a time); tapped: tap(it)
+function finder(q, out, tap) {
+	let run = 0, timer = 0;
+	const draw = (found, at = 0, n = 50) => {
+		const f = found[at];
+		if (!f) return out.innerHTML = '<div class="empty">No verse has that.</div>';
+		const re = f.terms.length && new RegExp(`(${f.terms.map(w => [...w].map(c => c.replace(/[\\^$.*+?()[\]{}|/-]/, '\\$&')).join('[\\u200b\\u2060]*')).join('|')})`, 'giu');
+		out.innerHTML = (found.length > 1 ? `<div class="chips" translate="no">${found.map((x, i) => `<button class="chip${i === at ? ' on' : ''}" data-i="${i}">${esc(label(x.t.path))} · ${x.xs.length.toLocaleString()}${x.more ? '+' : ''}</button>`).join('')}</div>` : '')
+			+ `<p class="legend"><span>${f.xs.length.toLocaleString()}${f.more ? '+' : ''} verse${f.xs.length === 1 ? '' : 's'}</span>${f.apart ? ' · <span>not in a row, but with all those words</span>' : ''}</p>`
+			+ f.xs.slice(0, n).map((x, i) => `<button class="saved-item hit" data-j="${i}" translate="no"><b>${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</b><small lang="${langOf(f.t.path)}">${re ? x.text.split(re).map((s, k) => k % 2 ? `<mark>${esc(s)}</mark>` : esc(s)).join('') : esc(x.text)}</small></button>`).join('')
+			+ (f.xs.length > n ? '<div class="row"><button class="btn more">Show more</button></div>' : '')
+			+ '<p class="legend tips"><code translate="no">love*world</code> <span>both words</span><br><code translate="no">+love !world</code> <span>the first without the second</span><br><code translate="no">^joh +love</code> <span>only in that book (its first letters: gen, psa, 1co)</span></p>';
+		out.querySelectorAll('.chip').forEach(b => b.onclick = () => draw(found, +b.dataset.i));
+		out.querySelectorAll('.hit').forEach(b => b.onclick = () => { finder.last = q.value.trim(); const {b: bk, c, v1, v2} = f.xs[+b.dataset.j]; tap({b: bk, c, v1, v2}) });
+		const m = out.querySelector('.more'); if (m) m.onclick = () => draw(found, at, n + 200);
+	};
+	const go = wait => {
+		const me = ++run; clearTimeout(timer);
+		if ([...q.value.trim()].length < 2) { // (nothing typed: the last one, to go back to)
+			out.innerHTML = !q.value && finder.last ? `<div class="chips"><button class="chip" translate="no">🔍 ${esc(finder.last)}</button></div>` : '';
+			const b = out.querySelector('.chip'); if (b) b.onclick = () => { q.value = finder.last; q.dispatchEvent(new Event('input')) };
+			return;
+		}
+		timer = setTimeout(async () => { const found = await findVerses(q.value).catch(e => (console.warn(e), [])); if (me === run) draw(found) }, wait);
+	};
+	go(0);
+	return () => go(200);
+}
 const bookMatch = (q, bs) => { q = norm(q); return q ? bs.filter(b => [bookName(b), BOOK[b].en, b].some(n => norm(n).startsWith(q))) : bs };
 function openChapters(b, here) { openGoto(b, null, here) }
 function openGoto(b0 = null, c0 = null, here = null) {
 	const T = tally(), R = T.word === 'recorded', jb = R ? null : journeyBook(), [r, t] = T.books.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]);
-	const s = sheet('', `<input class="goto-q" type="search" placeholder="Type a reference: John 3:16" autocomplete="off" enterkeyhint="go"><div class="goto"></div>`);
+	const s = sheet('', `<input class="goto-q" type="search" placeholder="John 3:16, or words to find" autocomplete="off" enterkeyhint="search"><div class="hits"></div><div class="goto"></div>`);
 	const h = s.querySelector('h3'), box = s.querySelector('.goto'), q = s.querySelector('.goto-q');
 	let b = b0, c = c0;
 	const crumb = () => `<a href="#" data-to="books">Books</a>${b ? ` › <a href="#" data-to="book">${esc(bookName(b))}</a>` : ''}${c ? ` › ${c}` : ''}`;
@@ -2807,9 +2869,10 @@ function openGoto(b0 = null, c0 = null, here = null) {
 		h.innerHTML = crumb();
 		if (!b) { // The books
 			const bs = bookMatch(q.value.replace(/\s*\d+([:.]\d*)?\s*$/, ''), T.books);
+			if (q.value.trim() && !bs.length) return box.innerHTML = ''; // (words, not a book)
 			box.innerHTML = `<p class="legend"><a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a> · ${R ? `Recording ${esc(label(rec.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve ${T.word}.</p>
 				<div class="shelf">${bs.map(x => `<button data-b="${x}" class="${x === jb ? 'here' : ''} ${T.count(x) >= totalVerses(x) ? 'done' : ''}">${avatar(x)}${esc(bookName(x))}${x === jb ? '<small class="now">Your journey</small>' : ''}</button>`).join('')}</div>`;
-			box.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { b = bt.dataset.b; q.value = ''; draw() });
+			box.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { b = bt.dataset.b; q.value = ''; find(); draw() });
 			box.querySelector('.to-prog').onclick = e => { e.preventDefault(); s.close(); openProgress() };
 		} else if (!c) { // Its chapters
 			const pc = R ? null : posOf(b)[0], n = T.count(b), all = totalVerses(b);
@@ -2828,16 +2891,15 @@ function openGoto(b0 = null, c0 = null, here = null) {
 		}
 	}
 	h.onclick = e => { const to = e.target.closest('a')?.dataset.to; if (!to) return; e.preventDefault(); if (to === 'books') b = null; c = null; draw() };
-	q.oninput = () => { b = c = null; draw() };
+	const find = finder(q, s.querySelector('.hits'), x => { s.close(); pick(x.b, x.c, x.v1) });
+	q.oninput = () => { b = c = null; q.after(q.value.trim() ? box : s.querySelector('.hits')); draw(); find() }; // (a book by that name before the verses)
 	// Enter: a book alone, its chapters; with a chapter (and a verse), read there
 	q.onkeydown = e => {
 		if (e.key !== 'Enter') return;
-		const m = /^\s*(.*?)\s*(?:(\d+)(?:\s*[:.]\s*(\d+))?)?\s*$/.exec(q.value), name = m[1] || '', bs = bookMatch(name, T.books.filter(has));
-		const x = bs.find(x => norm(x) === norm(name)) || bs[0];
-		if (!x || !name) return toast('No book by that name');
-		const cs = chaptersOf(x), ch = m[2] && cs.includes(+m[2]) ? +m[2] : null;
-		if (!ch) { b = x; c = null; q.value = ''; q.blur(); return draw() }
-		s.close(); pick(x, ch, m[3] ? +m[3] : null);
+		const r = refOf(q.value, T.books);
+		if (!r) return q.blur(); // (words: what's found, without the keyboard over it)
+		if (!r.c) { b = r.b; c = null; q.value = ''; q.blur(); find(); return draw() }
+		s.close(); pick(r.b, r.c, r.v);
 	};
 	draw();
 	if (!b && matchMedia('(pointer: fine)').matches) q.focus();

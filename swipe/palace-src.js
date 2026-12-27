@@ -1207,12 +1207,25 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const key = place_.key, all = x => `${x.b} ${vkey(x)}`, up = new Set(place_.hung.filter(Boolean).map(all));
 		const mine = versesFor(key).filter(x => !old || all(x) !== all(old)), here = new Set([...mine, ...old ? [old] : []].map(all)), xs = [...mine, ...(demo ? [] : [...CANON.filter(has), ...cats().map(c => 'my:' + c.id)].filter(b => b !== key).flatMap(versesFor)).filter(x => !here.has(all(x)) && here.add(all(x)))].slice(0, 300);
 		const s = sheet(old ? 'In its place' : 'For this frame', `<div class="row"><button class="btn" id="own">Write your own</button>${old ? '<button class="btn" id="down">Take it down</button>' : ''}</div>`
+			+ (demo ? '' : '<input class="goto-q" type="search" placeholder="John 3:16, or words to find" autocomplete="off" enterkeyhint="search"><div class="at"></div><div class="hits"></div>') + '<div class="kept">'
 			+ xs.map((x, j) => `${j === mine.length ? '<div class="sec">From other rooms</div>' : ''}<button class="saved-item" data-j="${j}"><b>${esc(titleOf(x))}${up.has(all(x)) ? ' · ' + i18n.tr('on the wall') : ''}</b><small translate="no"></small></button>`).join('')
-			+ `<p class="legend">Save or highlight a verse while you’re reading, and it’s here to choose.</p>`);
+			+ `<p class="legend">Save or highlight a verse while you’re reading, and it’s here to choose.</p></div>`);
 		const put = x => { s.close(); swap(key, i, old, x); redraw() };
 		s.querySelector('#own').onclick = () => { s.close(); writeWords(null, i, old) };
 		if (old) s.querySelector('#down').onclick = () => put(null);
 		listed(s, xs, put);
+		// (any verse in the Bible: a reference, or words in it. It's saved too, which is what keeps it on the wall)
+		const q = s.querySelector('.goto-q'); if (!q) return;
+		const at = s.querySelector('.at'), take = x => { const c = catOf(key); if (c) fileIn(c.id, x, true); else saveToo(x); put(x) }, find = finder(q, s.querySelector('.hits'), take);
+		q.oninput = () => {
+			const r = refOf(q.value, CANON), x = r?.v && {b: r.b, c: r.c, v1: r.v, v2: r.v2};
+			s.querySelector('.kept').hidden = !!q.value.trim();
+			at.innerHTML = x ? `<button class="saved-item" data-j="0"><b>${esc(titleOf(x))}</b><small translate="no"></small></button>` : '';
+			s.querySelector('.hits').hidden = !!x;
+			if (x) listed(at, [x], take);
+			find();
+		};
+		q.onkeydown = e => { if (e.key === 'Enter') { q.blur(); at.firstElementChild?.click() } };
 	}
 	// (a list's rows: each verse's words, and what a tap does)
 	function listed(s, xs, tap) {
