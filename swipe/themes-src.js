@@ -2,7 +2,7 @@
 // Each book's look: its colors, a scene drawn behind the text and mild particles over it. Every chapter is a
 // variation: its colors turned a little, another time of day, the scene laid out again (from the chapter's
 // number, so the same chapter always looks the same). Some books change scene with the story (Genesis:
-// the stars, the garden, the desert). Most scenes move: a shader on a WebGL canvas (LIVE); the others (and every
+// the stars, the garden, the desert). Most scenes move: a shader on a WebGL canvas (LIVE), till you've not touched it for a while; the others (and every
 // one without WebGL) are painted once a chapter on a canvas (#scene, faded in); the particles on #fx (the
 // particles, each frame; none with reduced motion).
 
@@ -506,7 +506,7 @@ const backdrop = (() => {
 	let theme = null, parts = [], kind = null, kindName = '', raf = 0, W = 0, H = 0;
 	// A live scene: the shader's canvas on the screen, a frame at most every 33 ms, at a scale that keeps up
 	// (budget: pixels a frame, less while frames come slow; still, with reduced motion: one frame, sharp)
-	let live = false, lastGL = -1e9, budget = 3.2e5, slow = 0, lastT = 0;
+	let live = false, budget = 2e5, slow = 0, lastT = 0;
 	const dpr = () => Math.min(devicePixelRatio || 1, 2);
 	const scale = () => still.matches ? Math.min(dpr(), Math.sqrt(1.6e6 / (W * H))) : Math.min(dpr(), Math.sqrt(budget / (W * H)));
 	const fadeIn = c => requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('on')));
@@ -544,8 +544,7 @@ const backdrop = (() => {
 		if (!LIVE.use(t)) return false;
 		const cv = LIVE.canvas;
 		cv.style.transition = 'none'; cv.classList.remove('on'); wrap.append(cv); cv.offsetWidth; cv.style.transition = ''; // (hidden at once, then faded in)
-		LIVE.draw(performance.now(), W, H, scale());
-		lastGL = performance.now();
+		LIVE.draw(now, W, H, scale());
 		live = true;
 		fadeIn(cv);
 		clear();
@@ -557,29 +556,36 @@ const backdrop = (() => {
 		parts = Array.from({length: n}, () => k.make(r, W, H));
 		kind = k; kindName = t.particles;
 	}
+	// It moves while you do: from a touch, or a new look, for LIVELY ms, then slower and slower till it rests (and nothing's
+	// drawn at all: a phone's battery goes on this, not on reading). now: its own clock, which slows with it
+	const LIVELY = 8000, EASE = 2500;
+	let now = 0, acted = 0, speed = 0, steps = 0;
 	function frame(time) {
 		raf = 0;
-		const d = dpr();
-		if (fx.width !== W * d || fx.height !== H * d) { fx.width = W * d; fx.height = H * d }
+		const gap = lastT ? time - lastT : 17, dt = Math.min(100, gap), d = 1, fw = Math.round(W * d), fh = Math.round(H * d);
+		speed = still.matches ? 0 : Math.min(speed + dt / 500, Math.max(0, 1 - Math.max(0, time - acted - LIVELY) / EASE));
+		now += dt * speed;
+		if (fx.width !== fw || fx.height !== fh) { fx.width = fw; fx.height = fh }
 		const g = fx.getContext('2d');
 		g.setTransform(d, 0, 0, d, 0, 0);
 		g.clearRect(0, 0, W, H);
 		if (!kind || !theme) return;
-		for (const q of parts) { kind.step?.(q, W, H, time); kind.draw(g, q, time, theme.pal, H) }
+		for (steps = Math.min(6, steps + dt * speed / 16.7); steps >= 1; steps--) for (const q of parts) kind.step?.(q, W, H, now); // (they step as at 60 a second)
+		for (const q of parts) kind.draw(g, q, now, theme.pal, H);
 		g.globalAlpha = 1;
-		if (live && !still.matches && time - lastGL >= 33) {
-			// (frames coming more than 50 ms apart, several in a row: fewer pixels; quick again: back up, slowly)
-			const gap = time - lastT;
-			if (lastT && gap < 1000) { slow = gap > 50 ? slow + 1 : Math.max(0, slow - 1); if (slow > 8) { budget = Math.max(6e4, budget * .7); slow = 0 } else if (gap < 36 && budget < 3.2e5) budget *= 1.01 }
-			LIVE.draw(time, W, H, scale()); lastGL = time;
+		if (live && speed) {
+			// (frames coming more than 55 ms apart, several in a row: fewer pixels; quick again: back up, slowly)
+			if (lastT && gap < 1000) { slow = gap > 55 ? slow + 1 : Math.max(0, slow - 1); if (slow > 8) { budget = Math.max(6e4, budget * .7); slow = 0 } else if (gap < 42 && budget < 2e5) budget *= 1.01 }
+			LIVE.draw(now, W, H, scale());
 		}
 		lastT = time;
-		if (!still.matches && !document.hidden && !document.getElementById('palace')) raf = requestAnimationFrame(frame); // (in the palace: nothing's seen of it)
+		if (speed && !document.hidden && !document.getElementById('palace')) raf = setTimeout(() => { raf = requestAnimationFrame(frame) }, 24); // (30 a second; in the palace: nothing's seen of it)
 	}
-	const run = () => { lastT = 0; if (!raf) raf = requestAnimationFrame(frame) };
-	document.addEventListener('visibilitychange', run);
+	const run = () => { acted = performance.now(); if (!raf) { lastT = 0; raf = requestAnimationFrame(frame) } };
+	for (const e of ['pointerdown', 'pointerup', 'wheel', 'keydown']) addEventListener(e, x => { if (theme && !x.target.closest?.('.sheet-bg, #palace')) run() }, {capture: true, passive: true});
+	document.addEventListener('visibilitychange', () => document.hidden || run());
 	let resized;
-	addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (theme) { if (live) { W = innerWidth; H = innerHeight; LIVE.draw(performance.now(), W, H, scale()) } else paint(theme); sprinkle(theme); run() } }, 250) });
+	addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => { if (theme) { if (live) { W = innerWidth; H = innerHeight; LIVE.draw(now, W, H, scale()) } else paint(theme); sprinkle(theme); run() } }, 250) });
 	return {
 		set(t) {
 			if (theme?.key === t.key) return;
