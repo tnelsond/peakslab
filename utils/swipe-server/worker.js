@@ -3,7 +3,7 @@
 // to set it up (the free tiers are plenty).
 //   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, liked, mine, flagged, tr, audio, dur}],
 //                                           likes: [{v1, v2, n, mine}], notes: {id: {n, mine}} (the commentaries' comments' likes),
-//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine, friend, flagged}], edits: [{id, tr, v, text, name, ts, mine, up, down}],
+//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine, friend, flagged}], edits: [{id, tr, v, text, name, ts, mine, up, down, vote}] (vote: yours, 1 approved, 0 not, or null),
 //                                           needs: [{tr, b, c, v, why, name, ts, mine}] (as /v1/needs)}
 //                                           (mine: yours; liked, flagged: by you)
 //   GET  /v1/books -> {gen: 120, ...}: likes by book
@@ -11,7 +11,7 @@
 //   GET  /v1/recordings?tr=km-ulb, /v1/edits?tr=km-ulb: a translation's, all of them (to take them out; edits with up, down: approvals)
 //   GET  /v1/recorded?tr=km-ulb&d= -> [[b, c, v1, v2, mine, n]]: which verses have a recording, yours or not, and how many (for Record mode)
 //   GET  /v1/review?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, text, name, ts, up, down}]: others' corrections you haven't judged yet
-//   POST /v1/review  {edit, ok, d} (signed in): a correction approved (ok: true) or not
+//   POST /v1/review  {edit, ok, d} (signed in): a correction approved (ok: true) or not; ok: null: your vote taken back
 //   POST /v1/comment {b, c, v1, v2, tr, name, text, d} (JSON; tr: the translation it's about), or with audio (a file: its tnefar, and master, the Opus it came from): multipart form
 //   POST /v1/recomment {comment, text, d}: your comment's words changed (the chapter has it with edited: true)
 //   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio, master}: a verse read aloud (audio: its tnefar, what's
@@ -315,7 +315,7 @@ export default {
 					db.prepare(`SELECT id, tr, v1, v2, name, audio, dur, ts, device = ?3 AS mine,
 						EXISTS (SELECT 1 FROM follows WHERE who = ?3 AND whom = recordings.device) AS friend,
 						EXISTS (SELECT 1 FROM flags WHERE kind = 'recording' AND item = recordings.id AND device = ?3) AS flagged FROM recordings WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
-					db.prepare(`SELECT id, tr, v, text, name, ts, device = ?3 AS mine, ${VOTES} FROM edits e WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
+					db.prepare(`SELECT id, tr, v, text, name, ts, device = ?3 AS mine, ${VOTES}, (SELECT ok FROM edit_votes x WHERE x.edit = e.id AND x.device = ?3) AS vote FROM edits e WHERE b = ?1 AND c = ?2 AND hidden = 0 ORDER BY ts DESC`).bind(b, c, d),
 					db.prepare('SELECT n FROM chapter_views WHERE b = ? AND c = ?').bind(b, c),
 					db.prepare(`${NEEDS} AND b = ?2 AND c = ?3 ORDER BY ts`).bind(d, b, c),
 				]);
@@ -657,7 +657,8 @@ export default {
 				const id = +p.edit, x = Number.isInteger(id) && await db.prepare('SELECT device FROM edits WHERE id = ?').bind(id).first();
 				if (!x) return bad(req, 'It’s gone', 404);
 				if (x.device === d) return bad(req, 'Not your own');
-				await db.prepare('INSERT OR REPLACE INTO edit_votes (edit, device, ok, ts) VALUES (?, ?, ?, ?)').bind(id, d, p.ok ? 1 : 0, now).run();
+				if (p.ok === null) await db.prepare('DELETE FROM edit_votes WHERE edit = ? AND device = ?').bind(id, d).run();
+				else await db.prepare('INSERT OR REPLACE INTO edit_votes (edit, device, ok, ts) VALUES (?, ?, ?, ?)').bind(id, d, p.ok ? 1 : 0, now).run();
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/delete' || url.pathname === '/v1/flag') { // A comment or recording: yours, deleted; another's, reported

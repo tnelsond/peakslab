@@ -337,7 +337,7 @@ async function openNotes(path) {
 	if (!notes.has(path)) notes.set(path, (async () => {
 		const did = await engine.open(path); if (did == null) return null;
 		return new Notes(path, did, await engine.heads(did));
-	})());
+	})().catch(e => { notes.delete(path); throw e })); // (not got: tried again next time)
 	return notes.get(path);
 }
 const activeTexts = () => S.trs.map(p => texts.get(p)).filter(Boolean);
@@ -1456,12 +1456,14 @@ async function tagEl(card) {
 			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
 			${built ? `<div class="ed-who">✓ <b>${esc(label(path))}</b> is tagged already: its words come linked to the ${heb ? 'Hebrew' : 'Greek'} by its own Strong’s numbers. Nothing to tag here. To tag, read a translation without them (Settings → Bibles).</div>` : ''}
 			<div class="tg-verse scroll"></div>
-			<div class="tg-tools"><button class="edtag" title="Correct it, or say it needs correcting">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
+			<div class="tg-tools"><button class="edtag" title="Correct it, or say it needs correcting">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${TNOTES}${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
+			${R ? await refsHtml(b, c, v, path) : ''}
 			<div class="tg-orig scroll" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
 		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="metarow"><div class="meta"></div></div></div>
 		${R ? '<div class="judge"><button class="no">✗ Reject</button><button class="skip">Change</button><button class="yes">✓ Approve</button></div>' : ''}
 		<div class="stamp yes">${R ? 'Approve' : 'Liked ♥'}</div><div class="stamp no">${R ? 'Reject' : 'Other book'}</div>`;
+	el.querySelector('.tn')?.addEventListener('click', () => openTnotes(card));
 	const vEl = el.querySelector('.tg-verse'), chips = [...el.querySelectorAll('.og')];
 	let words = [];
 	const paint = () => {
@@ -1549,6 +1551,27 @@ async function tagEl(card) {
 	paint();
 	return el;
 }
+// The translation notes on a passage, in the languages you read (in English, if they have none), then your commentaries: turned
+// on in Settings or not (a language's downloaded once, 2.7 MB)
+const TNOTES = '<button class="tn">📖 <span>Translation notes</span></button>';
+async function openTnotes(card) {
+	const s = sheet(`Translation notes · ${esc(bookName(card.b))} ${refText(card.b, card.c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
+	const all = (await allNotes()).map(d => d[0]).filter(p => /-tn$/.test(noteKey(p))), own = all.filter(p => myLangs().includes(langOf(p))).sort((x, y) => myLangs().indexOf(langOf(x)) - myLangs().indexOf(langOf(y)));
+	let missed = false;
+	const tn = await Promise.all((own.length ? own : all.filter(p => langOf(p) === 'en')).map(async p => {
+		try { const n = await openNotes(p); return {path: p, name: NOTE_NAMES[noteKey(p)] || label(p), notes: n ? await n.on(card.b, card.c, card.v1, card.v2) : []} } catch (e) { missed = true; return null }
+	}));
+	const ns = [...tn.filter(n => n?.notes.length), ...(await notesFor(card)).filter(n => !tn.some(x => x?.path === n.path))];
+	body.innerHTML = (missed ? '<div class="banner">Some notes couldn’t be downloaded: try again with a connection.</div>' : '')
+		+ (ns.map(n => `<div class="sec">${esc(n.name)}</div>${paragraphs(n.notes).map(p => `<div class="comment"><div class="c-main"><div class="c-text">${p.html}</div></div></div>`).join('')}`).join('') || (missed ? '' : '<div class="empty">No notes on this verse</div>'));
+	body.querySelectorAll('[data-xref]').forEach(x => x.replaceWith(x.textContent));
+}
+// The verse in your other translations, under one you're reviewing, to go by, and the translation notes
+async function refsHtml(b, c, v, path) {
+	const xs = await Promise.all(activeTexts().filter(t => t.path !== path && t.books.has(b)).map(async t => [t, verseIn(t, await t.chapter(b, c), b, c, v)?.text]));
+	const shown = xs.filter(([, s]) => s);
+	return shown.length ? `<div class="refs">${shown.map(([t, s]) => `<div class="sec">${esc(label(t.path))}</div><div class="plain" translate="no"${/[\u0590-\u05ff]/.test(s) ? ' dir="rtl"' : ''}>${esc(spoken(s))}</div>`).join('')}</div>` : '';
+}
 // Edits mode's card: a correction, before and after (what changed marked), who, and what others thought
 async function editEl(card) {
 	const {b, c, v} = card, t = texts.get(card.path), was = (await t.chapter(b, c)).get(v)?.text || '';
@@ -1560,11 +1583,11 @@ async function editEl(card) {
 		<div class="card-body scroll">
 			<div class="ed-who">✎ <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)}${card.up || card.down ? ` · ✓ ${card.up} · ✗ ${card.down}` : ''}</div>
 			<div class="sec">Before</div><div class="diff">${before}</div>
-			<div class="sec">After</div><div class="diff">${after}</div>
+			<div class="sec">After</div><div class="diff">${after}</div>${TNOTES}${await refsHtml(b, c, v, card.path)}
 		</div>
 		<div class="judge"><button class="no">✗ Reject</button><button class="skip">Skip</button><button class="yes">✓ Approve</button></div>
 		<div class="stamp yes">Approve</div><div class="stamp no">Reject</div>`;
-	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
+	el.querySelector('.refbtn').onclick = () => openChapters(b, c); el.querySelector('.tn').onclick = () => openTnotes(card);
 	el.querySelector('.judge .no').onclick = () => go('away');
 	el.querySelector('.judge .skip').onclick = () => go('up');
 	el.querySelector('.judge .yes').onclick = () => go('save');
@@ -1577,10 +1600,10 @@ async function needEl(card) {
 	el.className = 'card editcard';
 	el.innerHTML = `<div class="head"><div class="prog"><span class="pb"><em>To review</em><small>${card.ri + 1} of ${edList.length}</small></span></div>
 			<button class="refbtn">${avatar(b)}<span><b>${esc(bookName(b))} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(card.path))}</small></span></button></div>
-		<div class="card-body scroll"><div class="sec">Needs correction</div><div class="diff">${esc(spoken(x?.text || ''))}</div>${needsHtml(card.needs)}</div>
+		<div class="card-body scroll"><div class="sec">Needs correction</div><div class="diff">${esc(spoken(x?.text || ''))}</div>${needsHtml(card.needs)}${TNOTES}${await refsHtml(b, c, v, card.path)}</div>
 		<div class="judge"><button class="skip">Skip</button><button class="yes">Correct it</button></div>
 		<div class="stamp yes">Skip</div><div class="stamp no">Skip</div>`;
-	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
+	el.querySelector('.refbtn').onclick = () => openChapters(b, c); el.querySelector('.tn').onclick = () => openTnotes(card);
 	el.querySelector('.skip').onclick = () => go('up');
 	el.querySelector('.judge .yes').onclick = () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: card.path}, card.path);
 	el.querySelector('.unflag')?.addEventListener('click', async () => { try { await need({tr: card.tr, b, c, v, off: true}); social.cache.delete(`${b} ${c}`); go('up') } catch (e) { toast(e.message) } });
@@ -2856,20 +2879,35 @@ async function openEdit(card, want) {
 		if (f) { bt.onclick = () => { bt.hidden = true; f.hidden = false; f.firstElementChild.focus() }; f.onsubmit = e => { e.preventDefault(); post({why: f.firstElementChild.value.trim()}, isMine(tr) || !social.shared() ? 'Flagged, on this device' : 'Flagged, for others to correct') } }
 		el.querySelector('.unflag')?.addEventListener('click', () => post({off: true}, 'Taken back'));
 	};
+	// Others' corrections, voted up (approved, as in Review) or down; your vote tapped again: taken back
+	const votes = el => {
+		const e = d.edits.find(x => x.id === el.dataset.id);
+		el.innerHTML = [[1, 'Approve', '▲', e.up], [0, 'Reject', '▼', e.down]].map(([ok, l, s, n]) => `<button class="${ok ? 'up' : 'down'}${e.vote === ok ? ' on' : ''}" title="${l}" aria-pressed="${e.vote === ok}">${s}<b>${n || ''}</b></button>`).join('');
+		[...el.children].forEach((bt, i) => bt.onclick = async () => {
+			if (!await ready()) return;
+			const was = {...e}, ok = 1 - i, next = e.vote === ok ? null : ok;
+			if (e.vote != null) e[e.vote ? 'up' : 'down']--;
+			if (next != null) e[next ? 'up' : 'down']++;
+			e.vote = next; votes(el);
+			try { await social.post('review', {edit: e.id, ok: next == null ? null : !!next}) } catch (x) { Object.assign(e, was); votes(el); toast('Couldn’t send it: ' + x.message) }
+		});
+	};
 	const draw = async () => {
 		const t = texts.get(tr), ch = await t.chapter(b, c), k = noteKey(tr);
-		body.innerHTML = (ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${esc(x.path)}">${esc(label(x.path))}</button>`).join('')}</div>` : '') + vs.map(v => {
+		body.innerHTML = (ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${esc(x.path)}">${esc(label(x.path))}</button>`).join('')}</div>` : '') + TNOTES + vs.map(v => {
 			const o = ch.get(v), mine = S.edits[editKey(tr, b, c, v)];
-			const others = (d.edits || []).filter(e => e.tr === k && e.v === v && !e.mine);
+			const others = (d.edits || []).filter(e => e.tr === k && e.v === v && !e.mine).sort((x, y) => (y.up - y.down) - (x.up - x.down) || y.ts - x.ts);
 			return `<div class="edit" data-v="${v}"><div class="sec">${esc(label(tr))}${vs.length > 1 ? ` · ${v}` : ''}${mine != null ? ' · ✎ yours' : ''}</div>
 				<div class="needs"></div>
 				${o?.from != null ? `<div class="orig">${esc(label(S.collabs[tr].base))}: ${esc(spoken(o.from))}</div>` : ''}
 				<textarea rows="3" data-orig="${esc(o?.text || '')}"${o?.from != null ? ' placeholder="Your translation"' : ''}>${esc(mine ?? o?.text ?? '')}</textarea>
 				${mine != null ? `<div class="orig">Was: ${o?.html || ''} <button class="undo back">Put it back</button></div>` : ''}
 				${others.map(e => `<div class="comment"><div class="av" style="background:hsl(${hue(e.name)} 55% 48%)">${esc((e.name || '?')[0].toUpperCase())}</div>
-					<div class="c-main"><div class="c-name">${esc(e.name || 'Anonymous')}<small>${ago(e.ts)}${e.up || e.down ? ` · ✓ ${e.up} · ✗ ${e.down}` : ''}</small></div><div class="c-text plain">${esc(e.text)}</div><button class="use" data-t="${esc(e.text)}">Use this</button></div></div>`).join('')}
+					<div class="c-main"><div class="c-name">${esc(e.name || 'Anonymous')}<small>${ago(e.ts)}</small></div><div class="c-text plain">${esc(e.text)}</div><button class="use" data-t="${esc(e.text)}">Use this</button></div><div class="votes" data-id="${esc(e.id)}"></div></div>`).join('')}
 			</div>`;
 		}).join('');
+		body.querySelector('.tn').onclick = () => openTnotes(card);
+		body.querySelectorAll('.votes').forEach(votes);
 		body.querySelectorAll('.trp').forEach(x => x.onclick = () => { tr = x.dataset.p; draw() });
 		body.querySelectorAll('.edit').forEach(x => {
 			const ta = x.querySelector('textarea');

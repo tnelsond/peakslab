@@ -333,5 +333,6 @@ i18n.add({
 	'The moving background and the Bible palace: lower is easier on the battery, higher is sharper and smoother.': 'ផ្ទៃខាងក្រោយដែលមានចលនា និងវិមានព្រះគម្ពីរ៖ ទាបជាងសន្សំថ្ម ខ្ពស់ជាងច្បាស់ និងរលូនជាង។',
 	'Correct it, or say it needs correcting': 'កែវា ឬប្រាប់ថាវាត្រូវការកែ', 'Needs correction': 'ត្រូវការកែ', 'What’s wrong with it? (if you like)': 'មានអ្វីខុស? (បើចង់ប្រាប់)', 'Flag it': 'ដាក់សញ្ញា', 'Take it back': 'ដកវិញ', 'Flagged, for others to correct': 'បានដាក់សញ្ញា ដើម្បីឲ្យអ្នកដទៃកែ', 'Flagged, on this device': 'បានដាក់សញ្ញា នៅលើឧបករណ៍នេះ', 'Taken back': 'បានដកវិញ',
 	'Still listening?': 'នៅស្តាប់ឬទេ?', 'It pauses after 30 minutes.': 'វាផ្អាកក្រោយ ៣០ នាទី។', 'Resume': 'បន្ត',
-	'Shown together, in this order: the first is the one you read, listen, record and correct in.': 'បង្ហាញជាមួយគ្នា តាមលំដាប់នេះ៖ ទីមួយគឺសម្រាប់អាន ស្តាប់ ថត និងកែ។'
+	'Shown together, in this order: the first is the one you read, listen, record and correct in.': 'បង្ហាញជាមួយគ្នា តាមលំដាប់នេះ៖ ទីមួយគឺសម្រាប់អាន ស្តាប់ ថត និងកែ។',
+	'Translation notes': 'កំណត់ចំណាំសម្រាប់អ្នកបកប្រែ', 'Some notes couldn’t be downloaded: try again with a connection.': 'កំណត់ចំណាំខ្លះមិនអាចទាញយកបានទេ៖ សូមព្យាយាមម្តងទៀតពេលមានអ៊ីនធឺណិត។', 'No notes on this verse': 'គ្មានកំណត់ចំណាំលើខនេះទេ', 'Translation notes · {x}': 'កំណត់ចំណាំសម្រាប់អ្នកបកប្រែ · {x}'
 });
