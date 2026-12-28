@@ -493,8 +493,8 @@ export default {
 			if (url.pathname === '/v1/note') { // A message in a friend's palace, or yours
 				const text = String(p.text || '').trim(), room = String(p.room || '');
 				if (!user) return bad(req, 'Sign in first', 401);
-				// (pet: a chapter fed to a friend's pet, for their app to give it: "<when> <the pet> gen 1 <colours> <listened>", and v if they've recorded some of it)
-				if (room === 'pet' && !(p.code && /^\d{13} e\d{1,2} [0-9a-z]{3} \d{1,3} [a-z-]{1,4} [0bpr]v?$/.test(text) && BOOKS.has(text.split(' ')[2]))) return bad(req, 'Fed what?');
+				// (pet: a chapter fed to a friend's pet, for their app to give it: "<when> <the pet> gen 1 <colours> <listened, + if they read it early or - at night, v if they've recorded some>", and v if they've recorded some of it)
+				if (room === 'pet' && !(p.code && /^\d{13} e\d{1,2} [0-9a-z]{3} \d{1,3} [a-z-]{1,4} [0bpr][+=-]?v?$/.test(text) && BOOKS.has(text.split(' ')[2]))) return bad(req, 'Fed what?');
 				if (room !== 'guests' && room !== 'pet' && !BOOKS.has(room)) return bad(req, 'Which room?');
 				if (text.length > 500 || (!text && room !== 'guests')) return bad(req, 'A message is 1 to 500 characters');
 				const owner = p.code ? await friend(db, user.id, p.code) : user.id;

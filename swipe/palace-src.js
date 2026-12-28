@@ -796,7 +796,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			const j = await fetchPalace(code, 'hall').catch(e => { throw e.offline ? new Error('Not visited yet: it needs a connection') : e });
 			if (!j.data) throw new Error(`${name} hasn’t opened a palace yet`);
 			[d, ns, name] = [blank(j.data), await withWaiting(j, code), j.name || name]; d.fed = Array.isArray(j.fed) ? j.fed : [];
-			for (const [id, ts, what] of d.fed) { const p = what && (Array.isArray(d.pets) ? d.pets : []).find(p => p?.id === id); if (p && ts > num_(p.fl?.[1])) { const [b, c, h, e] = what.split(' '); eatTheirs(p, {b, c: +c, h: h === '-' ? '' : h, e, ts}) } } // (what you've fed it, and their app hasn't yet)
+			for (const [id, ts, what] of d.fed) { const p = what && (Array.isArray(d.pets) ? d.pets : []).find(p => p?.id === id); if (p && ts > num_(p.fl?.[1])) { const [b, c, h, e] = what.split(' '); eatTheirs(p, {b, c: +c, h: h === '-' ? '' : h, e: 0, l: /[+=-]/.exec(e)?.[0] || '=', ts}) } } // (what you've fed it, and their app hasn't yet)
 			for (const k of ['share', 'times', 'verses']) d[k] ||= {};
 		}
 		leave({code, name, d, got: code === 'pretend' ? null : new Set()}, ns);
@@ -1593,11 +1593,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (lab) return lab.t;
 		const ks = Object.keys(S.meals || {}), k = tallies.get(id); if (k?.of === ks.length) return k;
 		const o = {of: ks.length, n: 0, c: {}, e: 0, t: {}, fed: []};
-		for (const m of ks) { const [ts, p, b, c, h, e, , by] = m.split(' '); if (p === id) { if (by) (o.theirs ||= []).push([b, +c, decodeURIComponent(by)]); eat(o, {b, c: +c, h: h === '-' ? '' : h, e: e === '0' ? 0 : e, ts: +ts}); o.last = Math.max(o.last || 0, +m.split(' ')[0]) } }
+		for (const m of ks) { const [ts, p, b, c, h, e, , by] = m.split(' '); if (p === id) { if (by) (o.theirs ||= []).push([b, +c, decodeURIComponent(by)]); eat(o, {b, c: +c, h: h === '-' ? '' : h, e: e[0] === '0' ? 0 : e[0], l: e[1], ts: +ts}); o.last = Math.max(o.last || 0, +m.split(' ')[0]) } }
 		tallies.set(id, o); return o;
 	}
-	function eat(o, {b, c, h, e, ts}) {
-		const at_ = new Date(ts).getHours(), l = at_ >= 21 || at_ < 5 ? -1 : at_ < 9 ? 1 : 0, S_ = o.s ||= {}, xs = h || (l ? l > 0 ? 'W' : 'K' : '');
+	// (when a chapter was read, where its reader was: early +, at night -, else =: kept with the meal)
+	const early = ts => { const h = new Date(ts).getHours(); return h >= 21 || h < 5 ? '-' : h < 9 ? '+' : '=' };
+	function eat(o, {b, c, h, e, ts, l: when = early(ts)}) {
+		const l = {'-': -1, '+': 1}[when] || 0, S_ = o.s ||= {}, xs = h || (l ? l > 0 ? 'W' : 'K' : '');
 		o.n++; for (const x of xs) { o.c[x] = (o.c[x] || 0) + (h ? 1 / h.length : .5); if (h) S_[x] = (S_[x] || 0) + l / h.length } // (s: how pale, or dark, each has been, in all)
 		if (e) { o.e++; if (e !== 'r') (o.said ||= []).push([b, c, e]) } o.fed.push([b, c]); (o.b ||= {})[b] = (o.b[b] || 0) + 1;
 		for (const x of beastsIn(b, c)) o.t[x] = (o.t[x] || 0) + 1;
@@ -1629,7 +1631,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (died(p)) return toast('It’s too late'); const h = how(p); if (h.full) return toast('It’s full: later');
 		if (!food().some(y => y.b === x.b && y.c === x.c && y.ts === x.ts)) return toast('That’s gone bad');
 		const was = h.stage;
-		(PS().meals ||= {})[`${x.ts} ${p.id} ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}`] = 1; if (lab) eat(lab.t, x);
+		(PS().meals ||= {})[`${x.ts} ${p.id} ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}${early(x.ts)}`] = 1; if (lab) eat(lab.t, x);
 		setPet(p.id, {f: Math.max(0, h.f) + 1, fts: clock(), ate: clock(), rooms: {...p.rooms, [place_.key]: (p.rooms?.[place_.key] || 0) + 1}});
 		const now = how({...p, ...PS().pets[p.id]}).stage; joy(2200, p.id); speak(p, true);
 		if (now !== was) toast(`${p.name} has grown: ${i18n.tr(now)}`);
@@ -1819,7 +1821,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				const x = fs.find(x => `${x.b} ${x.c} ${x.ts}` === b.dataset.f); if (busy_) return; if (!now()?.hungry) return toast('It isn’t hungry'); busy_ = true;
 				try {
 					const spoke = (await social.chapter(x.b, x.c).catch(() => null))?.recordings?.some(r => r.mine); // (you've recorded some of it: it'll say that, in your voice)
-					if (g.code !== 'pretend') await social.send('note', {code: g.code, room: 'pet', text: `${x.ts} ${o.p.id} ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}${spoke ? 'v' : ''}`});
+					if (g.code !== 'pretend') await social.send('note', {code: g.code, room: 'pet', text: `${x.ts} ${o.p.id} ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}${early(x.ts)}${spoke ? 'v' : ''}`});
 					(PS().meals ||= {})[`${x.ts} @ ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}`] = 1; savePets(); if (guest !== g) return; (g.d.fed ||= []).push([d.id, Date.now()]);
 					const p = g.d.pets.find(p => p.id === d.id); eatTheirs(p, x); o.look = theirPet(p); o.how = now(); o.hot.sub = mood(o.how); if (o.mode === 'sleep') o.mode = 'roam';
 					o.joy = performance.now() + 2200; bubble(o, i18n.tr(PETS[o.look.k][3]) + '!'); if (s.isConnected) draw();
@@ -1833,9 +1835,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function fedBy(ns) {
 		let any = false; const M = S.meals ||= {}, had = new Set(Object.keys(M).map(k => k.split(' ')[6]).filter(Boolean));
 		for (const x of ns.filter(x => x.room === 'pet' && !x.mine && !had.has(x.id)).sort((a, b) => a.ts - b.ts)) {
-			const [, id, b, c, h, e] = x.text.split(' '), p = pets().find(p => p.id === id); if (!p?.born || !ROOMS[b] || !/^[a-z-]+$/.test(h)) continue;
+			const [read_, id, b, c, h, e] = x.text.split(' '), p = pets().find(p => p.id === id); if (!p?.born || !ROOMS[b] || !/^[a-z-]+$/.test(h)) continue;
 			if (x.ts - Math.max(p.born, p.ate || 0, tally(id).last || 0) > PETS[p.k][5] * DAY) continue;
-			const {f, cap} = how(p); M[`${x.ts} ${id} ${b} ${+c} ${[...h].filter(k => TINTS[k]).join('') || '-'} ${/^[bpr]/.test(e) ? e[0] : 0} ${x.id}${e.endsWith('v') ? ' ' + encodeURIComponent(x.name) : ''}`] = 1;
+			const {f, cap} = how(p); M[`${x.ts} ${id} ${b} ${+c} ${[...h].filter(k => TINTS[k]).join('') || '-'} ${/^[bpr]/.test(e) ? e[0] : 0}${/[+=-]/.exec(e)?.[0] || early(+read_)} ${x.id}${e.endsWith('v') ? ' ' + encodeURIComponent(x.name) : ''}`] = 1;
 			setPet(id, {f: Math.min(cap, Math.max(0, f) + 1), fts: clock(), ate: Math.max(p.ate || 0, x.ts)}); any = true;
 		}
 		return any;
