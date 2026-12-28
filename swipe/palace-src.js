@@ -13,17 +13,34 @@
 // made smaller if frames come slowly, and drawn less often when you stand still.
 const Palace = (() => {
 	// ---- Materials (the shader's) ----
-	const PLAIN = 0, BLOCK = 1, TILE = 2, PLANK = 3, SOFT = 4, WATER = 5, FIRE = 6, SKY = 7, MARBLE = 8, CLOTH = 9, GOLD = 10, DOOR = 11, GLOW = 12, STILL = 13, REED = 14; // (STILL: water in something, without WATER's waves)
+	const PLAIN = 0, BLOCK = 1, TILE = 2, PLANK = 3, SOFT = 4, WATER = 5, FIRE = 6, SKY = 7, MARBLE = 8, CLOTH = 9, GOLD = 10, DOOR = 11, GLOW = 12, STILL = 13, REED = 14, COAT = 15, COATED = 1 << 24; // (STILL: water in something, without WATER's waves; COAT: a pet's, whatever is of a colour with COATED in it)
 	const VS = `#version 300 es
-layout(location=0) in vec3 a; layout(location=1) in vec4 b; uniform mat4 V; uniform vec4 o, mv; out vec3 p; out vec3 c; flat out int m;
-void main() { p = vec3(mv.z * a.x + mv.w * a.z + mv.x, a.y, mv.z * a.z - mv.w * a.x + mv.y); c = b.rgb * b.rgb; m = int(b.a * 255. + .5); vec3 q = p; if (m == 5) q.y += .03 * sin(o.x * 1.3 + a.x * 2. + a.z * 1.7); gl_Position = V * vec4(q, 1); }`; // (mv: what's carried: where, and its turn's cos and sin)
+layout(location=0) in vec3 a; layout(location=1) in vec4 b; uniform mat4 V; uniform vec4 o, mv, pet; out vec3 p, r; out vec3 c; flat out int m;
+void main() { r = (a - vec3(0, pet.x, 0)) * pet.y; p = vec3(mv.z * a.x + mv.w * a.z + mv.x, a.y, mv.z * a.z - mv.w * a.x + mv.y); c = b.rgb * b.rgb; m = int(b.a * 255. + .5); vec3 q = p; if (m == 5) q.y += .03 * sin(o.x * 1.3 + a.x * 2. + a.z * 1.7); gl_Position = V * vec4(q, 1); }`; // (mv: what's carried, or a pet: where, and its turn's cos and sin; r: on the pet itself: pet: how far off the ground, 1 over its size, its own number, its pattern)
 	// (colours squared going in, square rooted going out: near enough to linear light)
 	const FS = `#version 300 es
 precision highp float;
-in vec3 p; in vec3 c; flat in int m; out vec4 O;
-uniform vec3 eye, sun, sunC, sky0, sky1, amb, lamp; uniform vec4 o; uniform float dk; // o: time, stars, fog, light; dk: 1 in a room not read in yet: dark, but for the candle by its Bible
+in vec3 p, r; in vec3 c; flat in int m; out vec4 O;
+uniform vec3 eye, sun, sunC, sky0, sky1, amb, lamp; uniform vec4 o; uniform float dk, pb; uniform vec4 pet, pw; uniform vec3 ct[4]; // o: time, stars, fog, light; dk: 1 in a room not read in yet: dark, but for the candle by its Bible
 float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
+float w3(vec3 r) { return .5 * (n(r.xy + r.z * .6) + n(r.zy * 1.1 - r.x * .6 + 19.)); }
+// A pet's coat: its own colour (c) and up to four others (ct, by how much of each: pw), each strongest where its own field is:
+// 0 clouds, one into another; 1 marbled; 2 stripes; 3 patches; 4 spots. Where two are as strong, they mix
+vec3 coat() {
+	vec3 u = r + pet.z, s = u * 5. + 1.5 * (vec3(w3(u * 3.), w3(u * 3. + 31.), w3(u * 3. + 57.)) - .5), sum = vec3(0), cell = fract(s * 1.7) - .5;
+	int t = int(pet.w + .5); float z = clamp(dot(c, vec3(1)) / pb, .5, 1.25), all = 0., hard = t == 0 ? 9. : t == 1 ? 17. : t == 2 ? 5. : t == 3 ? 42. : 7.;
+	vec3 g = floor(s * 1.7); float pick = h(g.xy + g.z * 7.3) * 5., in_ = smoothstep(.5, .36, length(cell));
+	for (int i = 0; i < 5; i++) {
+		float a = i == 0 ? 1. - pw.x - pw.y - pw.z - pw.w : pw[i - 1], j = float(i), f; if (a < .004) continue;
+		if (t == 2) f = .5 + .5 * sin(u.z * 24. + u.y * 9. + 6. * w3(u * 4.) + j * 2.5);
+		else if (t == 4) f = floor(pick) == j ? in_ : 0.;
+		else if (t == 1) f = w3(s * .7 + 2.6 * w3(s * .9 + j * 7.) + j * 17.);
+		else f = w3(s * (t == 3 ? .75 : .5) + j * 17.);
+		float e = a * exp(hard * f); all += e; sum += e * (i == 0 ? c : ct[i - 1] * z);
+	}
+	return sum / all * (.9 + .16 * n(u.zy * 42. + u.x * 20.));
+}
 float line(vec2 f, vec2 w) { vec2 e = min(f, 1. - f) / w; return 1. - smoothstep(0., 1.5, min(e.x, e.y)); }
 void main() {
 	vec3 d = p - eye, k = c; float L = length(d); vec3 v = d / L;
@@ -54,6 +71,7 @@ void main() {
 		g *= mix(.62, .3 + .8 * sqrt(max(0., 1. - s * s)), far) * (1. - .45 * far * smoothstep(.035, 0., abs(y - .5)));
 		if (b < .085 && !flatt) g = vec3(.62, .42, .24) * (.55 + .5 * abs(sin(q.x * 40. + b * 60.))); else if (b < .12 && !flatt) g *= .6;
 		k *= g; }
+	else if (m == 15) k = coat();
 	else if (m == 0) k *= .93 + .1 * n(q * 14.) * far;
 	vec3 w = lamp - p; float a = dot(w, w);
 	vec3 l = (amb * (.72 + .28 * N.y) + sunC * max(dot(N, sun), 0.) * .9) * (1. - .93 * dk) + vec3(1., .78, .5) * max(dot(N, w) / sqrt(a), 0.) * mix(2.2 / (1. + a * .1), (1.5 + .12 * sin(o.x * 9.) * sin(o.x * 5.3)) / (1. + a * .55), dk);
@@ -76,7 +94,7 @@ precision mediump float; in vec2 u; uniform sampler2D T; uniform float l; out ve
 		F[N] = T[0] * x + T[3] * y + T[6] * z + T[9]; F[N + 1] = T[1] * x + T[4] * y + T[7] * z + T[10]; F[N + 2] = T[2] * x + T[5] * y + T[8] * z + T[11];
 		U[N + 3] = k; N += 4;
 	};
-	const ink = (c, m = PLAIN) => (c >> 16 & 255 | c & 0xff00 | (c & 255) << 16 | m << 24) >>> 0;
+	const ink = (c, m = PLAIN) => (c >> 16 & 255 | c & 0xff00 | (c & 255) << 16 | (c & COATED ? COAT : m) << 24) >>> 0;
 	const tri = (a, b, c, k) => { put(...a, k); put(...b, k); put(...c, k) };
 	const quad = (a, b, c, d, k) => { tri(a, b, c, k); tri(a, c, d, k) };
 	// Moved, turned (about y, then x, then z) and scaled, for what fn draws
@@ -778,7 +796,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			const j = await fetchPalace(code, 'hall').catch(e => { throw e.offline ? new Error('Not visited yet: it needs a connection') : e });
 			if (!j.data) throw new Error(`${name} hasn’t opened a palace yet`);
 			[d, ns, name] = [blank(j.data), await withWaiting(j, code), j.name || name]; d.fed = Array.isArray(j.fed) ? j.fed : [];
-			for (const [id, ts, what] of d.fed) { const p = what && (Array.isArray(d.pets) ? d.pets : []).find(p => p?.id === id); if (p && ts > num_(p.fl?.[1])) { const [b, c, h, e] = what.split(' '); eatTheirs(p, {b, c: +c, h: h === '-' ? '' : h, e}) } } // (what you've fed it, and their app hasn't yet)
+			for (const [id, ts, what] of d.fed) { const p = what && (Array.isArray(d.pets) ? d.pets : []).find(p => p?.id === id); if (p && ts > num_(p.fl?.[1])) { const [b, c, h, e] = what.split(' '); eatTheirs(p, {b, c: +c, h: h === '-' ? '' : h, e, ts}) } } // (what you've fed it, and their app hasn't yet)
 			for (const k of ['share', 'times', 'verses']) d[k] ||= {};
 		}
 		leave({code, name, d, got: code === 'pretend' ? null : new Set()}, ns);
@@ -859,7 +877,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 
 	// ---- A place: its triangles (in F), doors, what you can look at, what you bump into, what's written ----
 	const hex = (h, s, l) => { const f = n => { const k = (n + h / 30 + 120) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))) }; return f(0) << 16 | f(8) << 8 | f(4) };
-	const dim = (c, k) => [16, 8, 0].reduce((o, s) => o | Math.min(255, (c >> s & 255) * k) << s, 0);
+	const dim = (c, k) => [16, 8, 0].reduce((o, s) => o | Math.min(255, (c >> s & 255) * k) << s, c & COATED);
 	const mat = (table, spec) => { const [n, c] = spec.split('#'), [d, m] = table[n]; return [c ? parseInt(c, 16) : d, m] };
 	const wingOf = b => { let i = CANON.indexOf(b), w = 0; while (i >= WINGS[w][1]) i -= WINGS[w++][1]; return w };
 	const booksOf = w => { const a = WINGS.slice(0, w).reduce((n, x) => n + x[1], 0); return CANON.slice(a, a + WINGS[w][1]) };
@@ -1541,11 +1559,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const NESTS = ['lamb donkey ox', 'lion horse raven bear', 'deer goat lizard leviathan', 'eagle lion deer leviathan', 'bear dove horse goat', 'donkey lamb dove', 'ox eagle lion', 'lizard horse eagle'].map(x => x.split(' ')); // (by wing)
 	const STAGES = [[0, 'Baby', 2], [10, 'Young', 3], [35, 'Grown', 4], [100, 'Majestic', 5]]; // (from how many chapters, chapters a day)
 	const TINTS = {y: 0xffd84d, o: 0xffa64d, r: 0xff5a52, p: 0xff8fd0, v: 0xa472ff, b: 0x6cc0ff, t: 0x2fd0c4, g: 0x6fe08a, n: 0xb5835a};
+	// (in its coat they're pure; W and K, white and black, are of no highlight: from chapters read early, or at night, with none.
+	// A highlighted one read early gives a paler shade of its colour, at night a darker)
+	const PURE = {y: 0xffdc00, o: 0xff7400, r: 0xff0000, p: 0xff2ca4, v: 0x7a14ff, b: 0x0058ff, t: 0x00ccb8, g: 0x10c41c, n: 0x6e3a10, W: 0xffffff, K: 0x050507}, shade = (k, l) => l ? mix(PURE[k], l > 0 ? 0xffffff : 0, Math.min(1, Math.abs(l)) * .75) : PURE[k];
 	const GROWS = {O: ['Ox', 'horns'], G: ['Goat', 'curled horns'], D: ['Deer', 'antlers'], S: ['Sheep', 'wool'], B: ['Bird', 'wings'], L: ['Lion', 'a mane'], N: ['Serpent', 'spines'], A: ['Donkey', 'long ears'], H: ['Horse', 'a flowing tail'], C: ['Camel', 'a hump'], F: ['Fish', 'fins'], I: ['Insect', 'feelers'], R: ['Bear', 'claws and shaggy shoulders'], V: ['Leviathan', 'armour and fire']};
 	const HAS = 'AQQAAQABAAAIAAAAAQAAQAAQAQQAAAAAAAKJAAJAAAAATACAAAAAABAAAAAJAAJACKAAAAKJAAAAAJAAKAAAAAIAKKAIKAKLAAJACJAAAACAAIKAAKAAAAAQAEBACAACAACAACJAEJAGJAAAAHlAEJ,AAAAAIAAIADAAAAAAAARAAgAAOJAgJAABAALACIAEAAEAAAQAAAAAAAASACLACBACJAiDAABAASAACAAAAAAAALAAAAAAAABAAAACLAACAACAAQAAAAACAAA,AAbAAAAALAALAAaAAKAAbAADAALAACApQAAYAAAAAYAAQAADAAbAAAAACAAQAAAAALAALAAAAAAAAAAAJ,AAAAAAAAAAAAAACAAaAALAABAAIAAAAQZAAAAgAAAAAALACAAAAAALAABAABABAACJAAjAAhAAAAAAAAIAALAALAAAACLAAJAAAAAAAAJAAA,AgAAAAAAAAwQACBAAAAgJAhJAABAAAAEAAANAAAAIfAANAAJAEJAAJAgAAEAAABACZAAAAAAAABAAAAAAAiZAAAAAAAAAABbAAhAAA,AAAAAAAAAAAAAAAACLACJAABACAAAAAEAAAAAAAAAJACAAAAAEAAAAAAAAAAAAAAABAAAAkA,AGAAAAAACAEAAGIAqLAoCAIAAAAACAAAAACAAACAgjACCAAAAAAAAAACAAAAAAA,AAAAAQAAAAAA,AABAAAAAAAAAAAAAABAAIAGJACAACCAABACBAECAAJAKLACLBA4AAAAACAAAAAAACJAAAAAAACKAAAAKJAABAAAAIJAAA,AEwAAGAAAAAAAAAAADAAIAEAAAAAAAAAAAAJACAAAAAEAACABCpACCACAAACAAQAAUAAgAAJ,AGLACAAAAAUdAAAAAQAEhAgZAEAAOgAAAAkBACgAAQAAAAEQAAQAGBAABAEqAAQAEI,AAABEAAELACAAGJAGQAGAAMAAECAEBAEAAAAAEAAEAAAAAABAAhAFAAEAAAAAAAAAAAEAAAAAAA,AAAAAAAAAAAIAKIAAAAAAAAAAAAAAAAAgAKtAABAAAAADAAAAAIAEAAEAAAAAAJAAAAAAAAAAAAAAAAKJAERAAL,AEAAAAAAAAABAAZAgAAgJAEAAOgAkAAADAEAAADAMIAALAEAAAKAEJAAAAAAAEAAAAAAAAAAAEAAAAAAAACAAALAAJAAJAAJAAAAAAAELAAA,AAAAOAAAAAAAAAAAALAALAELAAAAAK,AAAAAAAAAAAAAAJAAAAOAAAAAABAAJAAAAAAASA,AAAAAAAAAAAAAAAAEAAAAAEAAAAAAA,AKJAAACAAAggAAAACBCgAAgADAQAAgACAAQQAgAAAAAAQAAAAgAAABAAAABAAgJAAAAAAAiJAgACBAAgAAAwAAAAAYAAIAAAAAAAAAAAQAABAAABAwAmXAABCAQAKL,AAAAAAAAAAAAAAAAAAAAgAQZAAAAAgAAQAAAAAAAAAAAAAAAAAwAAUAAAAEAAAAAghAAAAAAAAAAAAAAAAAAAABAAAAAAAGAAEAAAgAAgAAQAAAAAAAgAAAAAAAAAEAAAAAIAAAAAAAAAAAAAAIAATAABAAAAAAAAAAAQAAAAAwABgAAAAAAAAQAAAAAQAAAAAIAADAAAAEZAABAAAAAAAAAAAACBYAAAAEAAAIAgZAAYAAIAACAAAAAAAAQAAAAAAAAAAAACAAAAAAhwAABAAAAAAAAIAAAAAAAACAAAAAIAAAAAQAAQCGyAwQAABAAJAAAAgAAAAAAAAAAAAAAAKAAAAAAAAAAgAAAIAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAAAAAAAAAAAJAAAAAAAEQAARAAAAAA,AAQAAAAAAAAAAAEAgUAAVAAAAAAAAAAAAAAAAAAAABAABAAABAgAAAAAgAAgAEAAAgAhQAAAAAAAGwAAbBAgAAAAhyAAA,AAAAAJAAAAAAAAAAAAAAAAAAAQwAhQAAAAgQ,AEaAAcAAEAA-AAQAEaAAEAAE,ACLAEAAAAAAAAEgAAQAgJAAAAAAAAABBrAAAAAOAhAAAgAAYAAIAASAAAAAAAOAAEJAAAAAAAAAAAACBDAEAAAAAPhAEwACJAgAAAbAAkAEAAEAAAwAAAAgYAgAAAAAEYAAAAAAAARAAAAAAAAAAwAChEAAAAAIAAAAAAAAAAAAAACBhQAIaAAIAAAAEJAAAABpAuJ,AAAAKgAAJAEyAA5AEKAAQAFAAARAAIAAIAE4AAIACEAAQAAQAEAAAAAAQAAAAAAAGAAAIAAAAAoAAAAAAAAAAAAAAAAAJAAAAAIAARAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAlBAEAAAQAI5AE7AkrAAB,AAEAAABAwAAQAAA,AAxAgAAAQAADAAAAAAAAQAAAAAAAAwAAQAAAAAQAAAAAAAAAAEQAAAAAgAAAAACAAgAGAAAIAIIAECAGKAAACQQAAAAAQCAxAACAAKAAAAAIAAAAURAEbAAAAAgAAAAALAAQAALAALAQAAAA,AAAAAQAAAAARACBAAgBAwAACAAAAAAAEAAAA,AEAAAQAAAAQZAgrAAAAAQACTAAQAABAAwAAJBAhAEA,AgpAkCAAA,AAAAACAAyAkBBBhAEJAgIAAAABA,AAQ,AQAAQAAAJAgB,AEQAAIAAAAAIAEoAADABI,AAAAEwAkA,AUQAAAAEN,AQQAAIAAg,AAAAEA,AEAAAAAAAAAAAAQAEAAAAAAAAGKAEIAAoAEAAAIAOA,AAIAAAAAAAAR,AAAAAAApQAAAAAAAgQARIAARAAIABYAAAARIAQQAQAAQIAAAAQAAAIAIAAAAACQAABAJQAAQAAKAAYAAAAAA,AoQAAAAAAAAQAABAQIAAAAQAAgAAIAACQAAAAAQAAYAAAABA,AAAAAYABQAAAAQAAAAAAAAARAQQAhIAxAAgYACRAABAALAAAAAQAIAACAAAAAAAAAYAAAAQA,AAQAAZABAAAAAAAAQAAAAAAAAAAAAIAAAACAAAQAAAAAAAAAAAAAAQAAAAAAAQI,AAAAAAAAAAAAAAAAAAAABAEIAAAAAQAAQAgAAAAAABAAAAAAAAAAAAAAAAAIAAAAAAAEAAAAAAAAAAAAAABA,AAQAAAABAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAA,AAAAAAAAAAAAAAIAAAAAAAAAAAJABAAAAAAAAAAAAAAQQAAA,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAA,AAAAAAAAAAAAAAAAAA,AAAAAAAAAAAAAAAAAA,AAAAAAAAAAAA,AAAAAAAAAAAA,AAAAAAAAAAAAAAA,AAAAAAAAA,AAAAAAAAAAAAAABAAA,AAAAAAAgAAAg,AAAAAAAAA,AAA,AAAAAAAAAAAAAAAAAAAAAAAAAADAADAAgAAAAAI,AAAAAAAEQAAAAgA,AAIAAIAAAAAAAAo,AAAACAAAA,AAAAAAAAAAAAAAA,AAA,AAA,AAA,AAAAAAAAAAAxAAAAECAAAAAQAlwAAgAAAABQBBoAEAAAAABAAAAAEZAEQABAAAAAAA'.split(','); // (which of GROWS each chapter has: utils/chapterbeasts.py)
 	const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 	const beastsIn = (b, c) => { const s = HAS[CANON.indexOf(b)] || '', n = [3, 2, 1].reduce((n, i) => n << 6 | B64.indexOf(s[c * 3 - i]), 0); return n > 0 ? Object.keys(GROWS).filter((_, i) => n >> i & 1) : [] };
-	const mix = (a, b, t) => [16, 8, 0].reduce((o, s) => o | Math.round((a >> s & 255) * (1 - t) + (b >> s & 255) * t) << s, 0);
+	const mix = (a, b, t) => [16, 8, 0].reduce((o, s) => o | Math.round((a >> s & 255) * (1 - t) + (b >> s & 255) * t) << s, (a | b) & COATED);
 	// (the lab: a pretend pet, its clock (skew) and what it's been fed (t) set by hand)
 	let lab = null;
 	const PS = () => lab || S, clock = () => Date.now() + (lab?.skew || 0), savePets = () => { if (!lab) { persist(); keep() } };
@@ -1572,11 +1593,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (lab) return lab.t;
 		const ks = Object.keys(S.meals || {}), k = tallies.get(id); if (k?.of === ks.length) return k;
 		const o = {of: ks.length, n: 0, c: {}, e: 0, t: {}, fed: []};
-		for (const m of ks) { const [, p, b, c, h, e, , by] = m.split(' '); if (p === id) { if (by) (o.theirs ||= []).push([b, +c, decodeURIComponent(by)]); eat(o, {b, c: +c, h: h === '-' ? '' : h, e: e === '0' ? 0 : e}); o.last = Math.max(o.last || 0, +m.split(' ')[0]) } }
+		for (const m of ks) { const [ts, p, b, c, h, e, , by] = m.split(' '); if (p === id) { if (by) (o.theirs ||= []).push([b, +c, decodeURIComponent(by)]); eat(o, {b, c: +c, h: h === '-' ? '' : h, e: e === '0' ? 0 : e, ts: +ts}); o.last = Math.max(o.last || 0, +m.split(' ')[0]) } }
 		tallies.set(id, o); return o;
 	}
-	function eat(o, {b, c, h, e}) {
-		o.n++; for (const x of h) o.c[x] = (o.c[x] || 0) + 1 / h.length;
+	function eat(o, {b, c, h, e, ts}) {
+		const at_ = new Date(ts).getHours(), l = at_ >= 21 || at_ < 5 ? -1 : at_ < 9 ? 1 : 0, S_ = o.s ||= {}, xs = h || (l ? l > 0 ? 'W' : 'K' : '');
+		o.n++; for (const x of xs) { o.c[x] = (o.c[x] || 0) + (h ? 1 / h.length : .5); if (h) S_[x] = (S_[x] || 0) + l / h.length } // (s: how pale, or dark, each has been, in all)
 		if (e) { o.e++; if (e !== 'r') (o.said ||= []).push([b, c, e]) } o.fed.push([b, c]); (o.b ||= {})[b] = (o.b[b] || 0) + 1;
 		for (const x of beastsIn(b, c)) o.t[x] = (o.t[x] || 0) + 1;
 	}
@@ -1615,26 +1637,30 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 
 	// ---- How one looks: {k, n, c: its colours' amounts, e, t}: from its tally, or a friend's as sent ----
-	const lookOf = (p, t = tally(p.id)) => ({k: p.k, n: t.n, c: Object.entries(t.c).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 4), t: t.t});
+	const COATS = ['clouds', 'marbled', 'stripes', 'patches', 'spots'], lookOf = (p, t = tally(p.id)) => ({k: p.k, sd: seedOf(p), ...(lab && lab.pt != null && {pt: lab.pt}), n: t.n, c: Object.entries(t.c).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => [k, +v.toFixed(2), +((t.s?.[k] || 0) / v).toFixed(2)]), t: t.t});
 	const num = v => Math.max(0, Math.min(9999, +v || 0));
-	const theirPet = d => d && PETS[d.k] ? {k: d.k, n: num(d.n), c: (Array.isArray(d.c) ? d.c : []).filter(x => TINTS[x?.[0]]).slice(0, 4).map(([k, v]) => [k, num(v)]), t: Object.fromEntries(Object.entries(d.t || {}).filter(([k]) => GROWS[k]).map(([k, v]) => [k, num(v)]))} : null;
+	const theirPet = d => d && PETS[d.k] ? {k: d.k, sd: Math.max(0, Math.min(.9999, +d.sd || 0)), n: num(d.n), c: (Array.isArray(d.c) ? d.c : []).filter(x => PURE[x?.[0]] != null).slice(0, 4).map(([k, v, l]) => [k, num(v), Math.max(-1, Math.min(1, +l || 0))]), t: Object.fromEntries(Object.entries(d.t || {}).filter(([k]) => GROWS[k]).map(([k, v]) => [k, num(v)]))} : null;
 	const EGGC = [0xe8c890, 0xc8b8a0, 0xd8d090, 0xc8b0d8, 0xb8d0c0, 0xf0d8c0, 0xd8b0a0, 0xb0c8e0];
 	// (o: {t: seconds, walk: how far through a step, go: how fast 0 to 1, up: off the ground, low: lying down, dull})
 	function creature(L_, o = {}) {
-		const [, body, , , size] = PETS[L_.k], young = Math.exp(-L_.n / 14), s = size * (.6 + .57 * (1 - Math.exp(-L_.n / 42))), sum = L_.c.reduce((n, [, v]) => n + v, 0), much = Math.min(.88, sum / 9);
+		const [, body, , , size] = PETS[L_.k], young = Math.exp(-L_.n / 14), s = size * (.6 + .57 * (1 - Math.exp(-L_.n / 42))), sum = L_.c.reduce((n, [, v]) => n + v, 0), much = Math.min(1, sum / 11);
 		const base = {eagle: 0x6b4a2c, raven: 0x2c2e3c, dove: 0xeef0f4, lizard: 0x7f9a58, leviathan: 0x2f7a86}[L_.k] ?? BEASTS[L_.k][0], fade = c => o.dull ? mix(c, 0x77716a, .55) : c;
-		// (its body in the colour it's had most of, its other parts in the next ones, when there's enough of them)
-		const tint = i => L_.c[i] && L_.c[i][1] > sum * .12 ? mix(base, TINTS[L_.c[i][0]], much) : null, a = tint(0) ?? base, b = tint(1) ?? a, c = tint(2) ?? b, d = tint(3) ?? c, cs = [a, b, c, d].map(fade);
+		// (its coat: its own colour, and those it's been fed, by how much of each, in a pattern of its own: the shader's COAT;
+		// here only how light each part is)
+		const own_ = fade(base), cs = [1, .92, 1, .84].map(k => dim(own_, k) | COATED), of = c => [16, 8, 0].map(s => (c >> s & 255) / 255).map(v => v * v), cols = L_.c.map(([k, , l]) => of(fade(shade(k, l))));
+		if (L_.k === 'eagle') cs[2] = fade(0xe8dcc4) | COATED;
+		const lift = (o.up || 0) + (body === 'bird' ? o.low ? -.36 * s : (.12 + .05 * Math.sin((o.t || 0) * 2.2)) * s : 0), coat = {s, lift, sd: L_.sd || 0, pt: L_.pt ?? Math.floor(chance('coat' + (L_.sd || 0)) * COATS.length), w: [0, 1, 2, 3].map(i => L_.c[i] ? L_.c[i][1] / sum * much : 0), lum: of(own_).reduce((a, b) => a + b) + .01, c: [0, 1, 2, 3].flatMap(i => cols[i] || [0, 0, 0])};
 		const g = k => { const n = (L_.t[k] || 0) * ('RV'.includes(k) ? 4 : 1); return n < 2 ? 0 : Math.min(1, .15 + (n - 2) / 10) }, look_ = {cs, g, k: L_.k, flap: o.go || o.up > .02 ? Math.sin((o.t || 0) * 13) : Math.sin((o.t || 0) * 1.6) * .25 - .55, step: Math.sin(o.walk || 0) * (o.go || 0), young, t: o.t || 0, up: o.up > .01};
 		cyl(0, .012, 0, .3 * s, .3 * s, 0, 0x201a16, PLAIN, 10); // (its shadow)
-		at(0, (o.up || 0) + (body === 'bird' ? o.low ? -.36 * s : (.12 + .05 * Math.sin((o.t || 0) * 2.2)) * s : 0), 0, 0, s, () => {
+		at(0, lift, 0, 0, s, () => {
 			if (body === 'beast') {
 				const p = [...BEASTS[L_.k]]; p[1] *= 1 - .14 * young; p[2] *= 1 - .18 * young; p[4] *= 1 - .3 * young; p[7] *= 1 + .12 * young; p[8] *= 1 + .45 * young; p[11] *= 1 + .2 * young;
 				at(0, o.low ? -(p[1] - p[3] * 2.1) : 0, 0, 0, 1, () => beast(L_.k, {p, cs, step: look_.step * .09, more: A => grown(A, look_)}));
-			} else if (body === 'bird') bird(L_.k === 'dove' ? WHITE : base, {cs, hr: 1 + .4 * young, flap: look_.flap, more: A => grown(A, look_)});
+			} else if (body === 'bird') bird(L_.k === 'dove' ? WHITE : L_.k === 'eagle' ? 0x6b4a2c : 0x2c2e3c, {cs, hr: 1 + .4 * young, flap: look_.flap, more: A => grown(A, look_)});
 			else if (body === 'sea') leviathan(look_, o);
 			else lizard(look_);
 		});
+		return coat;
 	}
 	// A lizard: low, its legs out to the sides, its tail swinging
 	function lizard(q) {
@@ -1676,7 +1702,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			// Wings: feathers from the shoulder out, flapping
 			if (g('B')) {
 				const e = g('B'), span = (.22 + .5 * e) * (l / .3) ** .5, up = .55 + q.flap * .5, x0 = s * r * .6, y0 = y + r * .7, z0 = l * .45, n = 6;
-				for (let i = 0; i < n; i++) { const t = i / (n - 1), w = span * (1 - .45 * t), ex = x0 + s * w * Math.cos(up * (1 - .4 * t)), ey = y0 + w * Math.sin(up * (1 - .4 * t)), ez = z0 - .06 - t * (.3 + .2 * e) * l / .3 * .8, zr = z0 - t * l * .55; quad([x0, y0, zr + .03], [ex, ey, ez + .05], [ex - s * .03, ey - .01, ez - .03], [x0, y0 - .005, zr - .05], ink(i % 2 ? c : b)) }
+				for (let i = 0; i < n; i++) { const t = i / (n - 1), w = span * (1 - .45 * t), ex = x0 + s * w * Math.cos(up * (1 - .4 * t)), ey = y0 + w * Math.sin(up * (1 - .4 * t)), ez = z0 - .06 - t * (.3 + .2 * e) * l / .3 * .8, zr = z0 - t * l * .55; quad([x0, y0, zr + .03], [ex, ey, ez + .05], [ex - s * .03, ey - .01, ez - .03], [x0, y0 - .005, zr - .05], ink(i % 2 ? dim(b, .78) : b)) }
 			}
 			// Fins at its cheeks
 			if (g('F')) { const e = .06 + .12 * g('F'), [, fy, fz] = A.face; tri([s * hr * .8, fy + .03, fz - .1], [s * (hr * .8 + e), fy + e * .7, fz - .16 - e * .5], [s * hr * .8, fy - .04, fz - .12], ink(d, GOLD)) }
@@ -1802,7 +1828,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		};
 		draw();
 	}
-	const eatTheirs = (p, x) => { const l = theirPet(p); if (!l) return; const t = {n: l.n, c: Object.fromEntries(l.c), e: 0, t: l.t, fed: []}; eat(t, x); Object.assign(p, lookOf(p, t)) };
+	const eatTheirs = (p, x) => { const l = theirPet(p); if (!l) return; const t = {n: l.n, c: Object.fromEntries(l.c), s: Object.fromEntries(l.c.map(([k, v, x]) => [k, v * x])), e: 0, t: l.t, fed: []}; eat(t, x); Object.assign(p, lookOf(p, t)) };
 	// What friends have fed yours (ns: from the server): each once, counted as fed then; not after it had died. You aren't told
 	function fedBy(ns) {
 		let any = false; const M = S.meals ||= {}, had = new Set(Object.keys(M).map(k => k.split(' ')[6]).filter(Boolean));
@@ -1858,13 +1884,22 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		}
 	}
 	function drawPets(t, u) {
-		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; const s = still.matches ? 1 : t / 1000;
-		for (const o of beings) at(o.x, place_.key === 'hall' ? .05 : 0, o.z, o.ry, 1, () => {
-			if (o.egg) return eggShape(o.p, s, o.joy > t ? .16 : o.ready ? .09 : Math.sin(s * .7) > .96 ? .07 : 0);
-			creature(o.look, {t: s, walk: o.walk, go: o.go, up: o.up, low: o.mode === 'sleep' && !(o.joy > t) || o.how?.weak, dull: o.how?.weak});
-			if (o.joy > t) for (const [i, a] of [[0, -.2], [1, .15], [2, 0]]) { const f = (t / 900 + i / 3) % 1; at(a, .75 + f * .55, 0, 0, .16 * Math.sin(f * Math.PI), () => heart(0xff4d6e)) }
+		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; const s = still.matches ? 1 : t / 1000, y = place_.key === 'hall' ? .05 : 0, parts = beings.map(o => {
+			const from = N / 4; let coat = null;
+			at(0, y, 0, 0, 1, () => {
+				if (o.egg) return eggShape(o.p, s, o.joy > t ? .16 : o.ready ? .09 : Math.sin(s * .7) > .96 ? .07 : 0);
+				coat = creature(o.look, {t: s, walk: o.walk, go: o.go, up: o.up, low: o.mode === 'sleep' && !(o.joy > t) || o.how?.weak, dull: o.how?.weak});
+				if (o.joy > t) for (const [i, a] of [[0, -.2], [1, .15], [2, 0]]) { const f = (t / 900 + i / 3) % 1; at(a, .75 + f * .55, 0, 0, .16 * Math.sin(f * Math.PI), () => heart(0xff4d6e)) }
+			});
+			return [o, from, N / 4 - from, coat];
 		});
-		gl.uniform4f(u.mv, 0, 0, 1, 0); gl.bindVertexArray(pva); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, N / 4);
+		gl.bindVertexArray(pva); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.DYNAMIC_DRAW);
+		for (const [o, from, n, coat] of parts) {
+			gl.uniform4f(u.mv, o.x, o.z, Math.cos(o.ry), Math.sin(o.ry));
+			if (coat) { gl.uniform4f(u.pet, y + coat.lift, 1 / coat.s, coat.sd * 40, coat.pt); gl.uniform4fv(u.pw, coat.w); gl.uniform1f(u.pb, coat.lum); gl.uniform3fv(u['ct[0]'], coat.c) }
+			gl.drawArrays(gl.TRIANGLES, from, n);
+		}
+		gl.uniform4f(u.mv, 0, 0, 1, 0);
 	}
 	// What it says, over its head
 	function bubble(o, text) { o.say = {text, till: performance.now() + 2200 + text.length * 55}; wake() }
@@ -1992,20 +2027,23 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				${p.born && !died(p) ? `<div class="sec">Its day (${['cuddly', 'curious', 'a homebody', 'a loner', 'lively'][seedOf(p) * TEMPERS.length | 0]})</div><p class="legend">${day_(p).map(([h, [k, m]]) => `${h}:00 ${k === 'you' ? 'with you' : roomName(k)}${m === 'sleep' ? ' (asleep)' : ''}`).join('<br>')}</p><div class="chips"><button class="chip${lab.free ? ' on' : ''}" data-a="free">Let it go where it likes</button><button class="chip" data-a="temper">Another temper</button><button class="chip" data-a="find">Go to it</button></div>` : ''}
 				<div class="sec">Food in the larder: ${food().length}</div><div class="chips"><button class="chip" data-g="p">+ Plain chapter</button><button class="chip" data-g="h">+ Highlighted</button><button class="chip" data-g="e">+ Listened to</button><button class="chip" data-g="a">+ With animals</button>${p.born ? '<button class="chip on" data-a="feed">Open the feeding screen</button>' : ''}</div>
 				<div class="sec">Growth and speech</div>${slide('Chapters eaten', 'n', t.n, 150)}${slide('Times petted', 'p', p.pets || 0, 60)}${slide('Heard: audio Bible', 'e', lab.eb || 0, 15)}${slide('Heard: phone’s voice', 'h', lab.ep || 0, 15)}<div class="chips"><button class="chip" data-a="vb">Say a verse: audio Bible</button><button class="chip" data-a="vp">Say a verse: phone’s voice</button><button class="chip on" data-a="say">Make it speak</button><button class="chip" data-a="rec">Repeat a recording of yours</button></div>
-				<div class="sec">Highlight colours</div>${Object.keys(TINTS).map(k => slide('', 'c' + k, Math.round(t.c[k] || 0), 20, `<i class="ink" style="background:#${TINTS[k].toString(16).padStart(6, '0')}"></i>`)).join('')}
+				<div class="sec">Highlight colours</div>${Object.keys(PURE).map(k => slide({W: 'read early', K: 'read at night'}[k] || '', 'c' + k, Math.round(t.c[k] || 0), 20, `<i class="ink" style="border:1px solid #888;background:#${PURE[k].toString(16).padStart(6, '0')}"></i>`)).join('')}${slide('Highlighted ones: at night, by day, early', 'l', lab.tone ?? 5, 10)}
+				<div class="sec">Its coat</div><div class="chips">${COATS.map((n, i) => `<button class="chip${(lab.pt ?? Math.floor(chance('coat' + seedOf(p)) * COATS.length)) === i ? ' on' : ''}" data-c="${i}">${n}</button>`).join('')}</div>
 				<div class="sec">Animals in the chapters</div>${Object.entries(GROWS).map(([k, [a, w]]) => slide(`${a}: ${w}`, 't' + k, t.t[k] || 0, 14)).join('')}
 				<div class="row"><button class="btn" data-a="rand">Surprise me</button><button class="btn" data-a="zero">Clear</button><button class="btn" data-a="off">Leave the lab</button></div>`;
 			body.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { setPet('e1', {k: b.dataset.k, born: p.born || clock(), name: p.name || 'Test', fts: clock(), f: 1, ate: clock(), petted: clock()}); again(); see() });
 			body.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { lab.skew += b.dataset.t * HOUR; again(); see() });
+			body.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { lab.pt = +b.dataset.c; draw(); see() });
 			body.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { give(b.dataset.g); draw() });
 			body.querySelectorAll('[data-s]').forEach(i => i.oninput = () => {
 				const [a, k] = [i.dataset.s[0], i.dataset.s[1]], v = +i.value; i.nextElementSibling.textContent = v;
-				if (a === 'n') { t.n = v; t.fed = v ? [['gen', 1], ['psa', 23], ['joh', 3]] : []; t.b = v ? {gen: v / 4, psa: v / 2, joh: v / 4} : {} } else if (a === 'p') setPet('e1', {pets: v}); else if (a === 'e' || a === 'h') { lab[a === 'e' ? 'eb' : 'ep'] = v; const n = (k, m) => Array.from({length: m || 0}, (_, i) => [...[['gen', 1], ['psa', 23], ['joh', 3]][i % 3], k]); t.said = [...n('b', lab.eb), ...n('p', lab.ep)]; t.e = t.said.length } else t[a][k] = v;
+				if (a === 'l') { } else if (a === 'n') { t.n = v; t.fed = v ? [['gen', 1], ['psa', 23], ['joh', 3]] : []; t.b = v ? {gen: v / 4, psa: v / 2, joh: v / 4} : {} } else if (a === 'p') setPet('e1', {pets: v}); else if (a === 'e' || a === 'h') { lab[a === 'e' ? 'eb' : 'ep'] = v; const n = (k, m) => Array.from({length: m || 0}, (_, i) => [...[['gen', 1], ['psa', 23], ['joh', 3]][i % 3], k]); t.said = [...n('b', lab.eb), ...n('p', lab.ep)]; t.e = t.said.length } else t[a][k] = v;
+				if (a === 'l') lab.tone = v; if ('lc'.includes(a)) t.s = Object.fromEntries(Object.entries(t.c).map(([k, n]) => [k, n * ((lab.tone ?? 5) - 5) / 5]));
 				see();
 			});
 			const A = {egg: () => { const w = Math.random() * 8 | 0; start(); lab.pets.e1 = egg(w); go('hall'); s.close() }, hatch: () => { if (p.born) return toast('It has hatched: ask for a new egg'); lab.pets.e1.hatch = clock(); s.close(); place_.key === 'hall' ? enter('hall', null, true) : go('hall') },
 				feed: () => { s.close(); openPet('e1') }, say: () => { const o = with_(); if (o) { hush(); speak(o.p) } }, vb: () => { const o = with_(); if (o) { hush(); aloud(o, ['joh', 3, 'b'], 1) } }, vp: () => { const o = with_(); if (o) { hush(); aloud(o, ['joh', 3, 'p'], 1) } }, live: () => { setPet('e1', {ate: clock(), f: 1, fts: clock(), petted: clock()}); again(); see() }, stone: () => { s.close(); go('hall') }, free: () => { lab.free = !lab.free; if (lab.free) setPet('e1', {on: 0, sd: seedOf(p), born: Math.min(p.born, clock() - 2 * DAY)}); again(); see() }, temper: () => { setPet('e1', {sd: Math.random()}); again(); see() }, find: () => { const k = haunt(pets()[0])[0]; s.close(); if (k !== 'you' && k !== place_.key) go(k) }, rec: () => { const xs = [...taped.values()].flat(), o = with_(); if (!xs.length) return toast('You haven’t recorded any verses in this browser'); if (o) { hush(); repeat(o, xs[Math.random() * xs.length | 0]) } }, zero: () => { lab.t = blankTally(); again(); see() }, off: () => { lab = null; publish(); s.close(); enter(place_.key, null, true) },
-				rand: () => { const pick = (o, n, m) => Object.fromEntries(Object.keys(o).sort(() => Math.random() - .5).slice(0, n).map(k => [k, 2 + Math.random() * m | 0])); lab.t = {n: Math.random() * 130 | 0, e: Math.random() * 24 | 0, fed: [['gen', 1], ['psa', 23], ['joh', 3]], c: pick(TINTS, Math.random() * 4 | 0, 10), t: pick(GROWS, 1 + Math.random() * 3 | 0, 12)}; const ks = Object.keys(PETS); setPet('e1', {k: ks[Math.random() * ks.length | 0], born: p.born || clock(), name: p.name || 'Test'}); again(); see() }};
+				rand: () => { const pick = (o, n, m) => Object.fromEntries(Object.keys(o).sort(() => Math.random() - .5).slice(0, n).map(k => [k, 2 + Math.random() * m | 0])); lab.t = {n: Math.random() * 130 | 0, e: Math.random() * 24 | 0, fed: [['gen', 1], ['psa', 23], ['joh', 3]], c: pick(PURE, 1 + Math.random() * 4 | 0, 10), t: pick(GROWS, 1 + Math.random() * 3 | 0, 12)}; const ks = Object.keys(PETS); setPet('e1', {k: ks[Math.random() * ks.length | 0], born: p.born || clock(), name: p.name || 'Test'}); again(); see() }};
 			body.querySelectorAll('[data-a]').forEach(b => b.onclick = A[b.dataset.a]);
 		};
 		again(); see();
