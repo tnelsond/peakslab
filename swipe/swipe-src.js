@@ -390,24 +390,28 @@ function stock(b, c, v1, v2, by) { // (by: whose voice: b the audio Bible's, p t
 	if (v1) { const o = old(S.heard ||= {}, 72); o[k] = {v: ranges(new Set([...expand(o[k]?.v), ...versesOf(b, c).filter(v => v >= v1 && v <= v2)])), k: by, ts: now} }
 	else old(S.larder ||= {}, 24)[k] = {ts: now};
 }
-// Time in the palace (yours or a friend's): 5 seconds for each verse read (a verse again the same day: no more), gone 24 hours
-// later. S.stay: {"device hour": {n: verses read in that hour, u: seconds of theirs used, ts}}, synced; the oldest used first
+// Time in the palace (yours or a friend's): 5 seconds for each verse read (a verse again the same day: no more). It waits
+// till you finish a chapter: then all that's waiting is yours, for 24 hours. S.stay, synced: {"device wait": {n: verses
+// waiting, ts}, "device hour": {n: verses added in that hour, u: seconds of theirs used, ts}}; the oldest used first
 const stay = (() => {
-	const EACH = 5, HOUR_ = 36e5, now = () => Math.floor(Date.now() / HOUR_), hourOf = k => +k.split(' ')[1];
+	const EACH = 5, now = () => Math.floor(Date.now() / 36e5), when = k => k.split(' ')[1], mine = k => `${S.device} ${k}`;
+	const put = (k, n) => { S.stay[mine(k)] = {...S.stay[mine(k)], n: (S.stay[mine(k)]?.n || 0) + n, ts: Date.now()} };
 	const kept = () => {
-		if (!S.stay) { S.stay = {}; const n = S.days?.[today()] || 0; if (n) S.stay[`${S.device} ${now()}`] = {n, u: 0, ts: Date.now()} } // (what you'd read today before there was a limit)
-		for (const k in S.stay) if (!(now() - hourOf(k) <= 24)) delete S.stay[k];
-		return Object.entries(S.stay).sort(([a], [b]) => hourOf(a) - hourOf(b));
+		if (!S.stay) { S.stay = {}; const n = S.days?.[today()] || 0; if (n) put(Object.keys(S.larder || {}).length ? now() : 'wait', n) } // (what you'd read today before there was a limit)
+		for (const k in S.stay) if (when(k) !== 'wait' && !(now() - when(k) <= 24)) delete S.stay[k];
+		return Object.entries(S.stay).filter(([k]) => when(k) !== 'wait').sort(([a], [b]) => when(a) - when(b));
 	};
+	const waits = () => { kept(); return Object.keys(S.stay).filter(k => when(k) === 'wait') }, over = o => Math.max(0, o.n * EACH - (o.u || 0));
 	return {
-		EACH, add() { kept(); const k = `${S.device} ${now()}`, o = S.stay[k]; S.stay[k] = {n: (o?.n || 0) + 1, u: o?.u || 0, ts: Date.now()} },
-		chapter: () => Object.values(S.larder || {}).some(x => Date.now() - x.ts < 24 * HOUR_), // (one finished in the last 24 hours: else you're not let in)
-		left: () => kept().reduce((m, [, o]) => m + Math.max(0, o.n * EACH - o.u), 0),
-		spend(s) { for (const [k, o] of kept()) { const x = Math.min(s, Math.max(0, o.n * EACH - o.u)); if (x > 0) { S.stay[k] = {...o, u: +(o.u + x).toFixed(1), ts: Date.now()}; s -= x } if (s <= 0) return } },
+		EACH, add() { kept(); put('wait', 1) },
+		bank() { const n = stay.waiting() / EACH; if (!n) return; for (const k of waits()) S.stay[k] = {n: 0, ts: Date.now()}; put(now(), n) }, // (a chapter's finished)
+		waiting: () => waits().reduce((m, k) => m + S.stay[k].n, 0) * EACH, left: () => kept().reduce((m, [, o]) => m + over(o), 0),
+		spend(s) { for (const [k, o] of kept()) { const x = Math.min(s, over(o)); if (x > 0) { S.stay[k] = {...o, u: +((o.u || 0) + x).toFixed(1), ts: Date.now()}; s -= x } if (s <= 0) return } },
 	};
 })();
 function markRead(b, c, v1, v2, count = true, st = S) {
 	const book = st.read[b] ||= {};
+	let fresh = false; // (some of it not read before today)
 	const set = new Set(expand(book[c])), idle = count && speech.idle(b, c, v1);
 	for (const v of versesOf(b, c)) if (v >= v1 && v <= v2) {
 		if (count) {
@@ -415,7 +419,7 @@ function markRead(b, c, v1, v2, count = true, st = S) {
 			if (st.readDay?.day !== d) st.readDay = {day: d, k: []}; // (read again: counted once a day)
 			if (idle && (!set.has(v) || !st.readDay.k.includes(k))) { const o = S.idle ||= {}; o[S.device] = {n: (o[S.device]?.n || 0) + 1, ts: Date.now()} }
 			if (set.has(v) && !st.readDay.k.includes(k)) st.again[k] = (st.again[k] || 0) + 1;
-			if (!st.readDay.k.includes(k)) { st.readDay.k.push(k); stay.add() }
+			if (!st.readDay.k.includes(k)) { st.readDay.k.push(k); stay.add(); fresh = true }
 			st.days[d] = (st.days[d] || 0) + 1;
 			if (st === S && (S.track || 'read') === 'read') views.add(b, c); // (read: a view, however quickly)
 		}
@@ -423,6 +427,7 @@ function markRead(b, c, v1, v2, count = true, st = S) {
 	}
 	const more = set.size > expand(book[c]).length;
 	book[c] = ranges(set);
+	if (fresh && st === trackOf('read') && versesOf(b, c).every(v => set.has(v) && (more || st.readDay.k.includes(`${b} ${c}:${v}`)))) stay.bank(); // (read to the end; or all of it again today)
 	if (count && st === trackOf('read') && (more ? versesOf(b, c).every(v => set.has(v)) : v2 >= versesOf(b, c).at(-1))) { stock(b, c); earn({b, c}) } // (the chapter's done, or done again)
 }
 const today = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago); return d.toLocaleDateString('en-CA') }; // (YYYY-MM-DD, here)

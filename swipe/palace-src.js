@@ -1812,7 +1812,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const xs = mouse ? [[['W', 'A', 'S', 'D'].map(key).join(''), 'Walk'], [key('Shift'), 'Run'], ['🖱', 'Look around: move the mouse'], [key('E'), 'Use what you’re looking at (or click)'], [key('M'), 'The map: go to any room'], [key('C'), 'Decorate the room'], [key('I'), 'What you’ve put away'], [key('B'), 'The shop'], [key('Esc'), 'Leave']]
 			: [['◐', 'Walk: drag with your left thumb'], ['◑', 'Look around: drag with your right thumb'], ...(canTilt() ? [['📱', L.still ? 'Look around by turning the phone: it’s off' : 'Or turn the phone: you look the same way']] : []), ['●', 'Tap something to use it']];
 		const turn = canTilt() ? `<p class="legend">${iOS && !L.still ? '<span>Your iPhone will ask about motion: tap Allow.</span> ' : ''}<span>To turn this on or off: the phone button at the top.</span></p>` : '';
-		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like. Every verse you read gives you ${stay.EACH} seconds here.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p>${turn}<div class="row"><button class="btn">Walk in</button></div>`);
+		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like. Every verse you read gives you ${stay.EACH} seconds here, added when you finish a chapter.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p>${turn}<div class="row"><button class="btn">Walk in</button></div>`);
 		s.querySelector('.btn').onclick = () => { s.close(); q$('canvas')?.focus(); if (canTilt() && !L.still) tryTilt() };
 	}
 	// Looking round by turning the phone: what it is, on or off; no: the phone isn't saying how it's turned, and what to do
@@ -2505,14 +2505,15 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// ---- Your time in it: swipe.js's stay. Counted by the second while you can see it (not in the demo or the lab); when
 	// it's up you're out, once whatever's open over the room is closed ----
 	let ticking = 0, ticked = 0, owed = 0;
+	const mins = s => { const n = Math.max(0, Math.ceil(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` };
 	function timeUp() {
-		const s = sheet(stay.chapter() ? 'Your palace time is up' : 'Finish a chapter to go in', `${stay.chapter() ? '' : '<p>Finish any chapter, and palaces are open to you for 24 hours.</p>'}<p>Every verse you read gives you ${stay.EACH} seconds in the palace, yours or a friend’s. Unused time is gone after 24 hours.</p><div class="row"><button class="btn">Read</button></div>`);
+		const w = stay.waiting(), s = sheet('Finish a chapter to go in', `${w ? `<p><b translate="no">⏳ ${mins(w)}</b> <span>waiting for you: finish a chapter to add it</span></p>` : ''}<p>Every verse you read gives you ${stay.EACH} seconds in the palace, yours or a friend’s, added when you finish a chapter. Unused time is gone 24 hours later.</p><div class="row"><button class="btn">Read</button></div>`);
 		s.querySelector('.btn').onclick = () => { s.close(); useReading() };
 	}
 	function tick() {
 		if (!el) return; const now = performance.now(), d = Math.min(2, (now - ticked) / 1000), c = q$('.clock'), free = demo || lab; ticked = now;
 		if (!free && !document.hidden) owed += d;
-		const was = stay.left(), left = was - owed; if (c) { c.hidden = !!free; const n = Math.max(0, Math.ceil(left)); c.textContent = `⏳ ${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; c.classList.toggle('low', left < 30) }
+		const was = stay.left(), left = was - owed; if (c) { c.hidden = !!free; c.textContent = `⏳ ${mins(left)}`; c.classList.toggle('low', left < 30) }
 		if (free) return;
 		if (left < 30 && left + d >= 30) toast('30 seconds left in the palace');
 		if (owed >= 10 || left <= 0) pay();
@@ -2525,7 +2526,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (el) return go(key || 'hall');
 		if ('demo' in opts) demo = opts.demo;
 		if (guest) demo = null;
-		if (!demo && (stay.left() < 1 || !stay.chapter())) { guest = null; notes = []; return timeUp() }
+		if (!demo && stay.left() < 1) { guest = null; notes = []; return timeUp() }
 		ticked = performance.now(); owed = 0;
 		if (!demo && !guest && !L.since && readTotal() > 200) given(); // (all you'd read before there was a palace)
 		shares.clear(); counts.clear(); mine = null;
