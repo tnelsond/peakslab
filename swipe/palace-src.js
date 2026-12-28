@@ -10,7 +10,7 @@
 // Light on the phone: only the place you're in is there at all, made when you go in (a few ms) as one list of
 // triangles, 16 bytes a corner (where, colour, material), drawn in one call; its stone, wood and water are worked out
 // in the shader (no pictures, no models to download), what's written on the walls is one canvas. The picture's
-// made smaller if frames come slowly, and drawn less often when you stand still.
+// made smaller if frames come slowly, 30 a second at most, and drawn less often when you stand still.
 const Palace = (() => {
 	// ---- Materials (the shader's) ----
 	const PLAIN = 0, BLOCK = 1, TILE = 2, PLANK = 3, SOFT = 4, WATER = 5, FIRE = 6, SKY = 7, MARBLE = 8, CLOTH = 9, GOLD = 10, DOOR = 11, GLOW = 12, STILL = 13, REED = 14, COAT = 15, COATED = 1 << 24; // (STILL: water in something, without WATER's waves; COAT: a pet's, whatever is of a colour with COATED in it)
@@ -1211,10 +1211,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// ---- On the screen ----
 	let el = null, gl, pr, tp, vao, vb, tva, tb, tex, tn = 0, at0 = {}, place_ = null;
 	let carry = null, cva, cb; // (in your hands: {key, name, r: turned by, from: moved, not new, x, z, ry, ok: where it'd go, n})
-	let x = 0, z = 0, yaw = 0, pitch = 0, vx = 0, vz = 0, bob = 0, target = null, raf = 0, last = 0, drawn = 0, awake = 0, scale = 1, slow = 0, going = false;
+	let x = 0, z = 0, yaw = 0, pitch = 0, vx = 0, vz = 0, bob = 0, target = null, raf = 0, rest = 0, last = 0, drawn = 0, awake = 0, stir = 0, scale = 1, slow = 0, going = false;
 	let edge = 0, room_ = null; // (the mouse, not captured, at the screen's edge: turning, -1 or 1; the room you were last in)
 	const keys = new Set(), stick = {id: null, x: 0, y: 0};
-	const wake = () => { awake = performance.now() + 500; if (el && !raf) raf = requestAnimationFrame(frame) };
+	const wake = () => { awake = performance.now() + 500; if (el && !raf) { clearTimeout(rest); rest = 0; raf = requestAnimationFrame(frame) } };
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const CSS_ = `#palace{position:fixed;inset:0;z-index:9;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;color:#fff;font:15px/1.35 var(--font)}
 #palace canvas{width:100%;height:100%;display:block;outline:0}#palace .veil{position:absolute;inset:0;background:#000;transition:opacity .18s;pointer-events:none}
@@ -1476,7 +1476,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	// What you're looking at: the nearest thing the ray (from the eye, or through a tap) goes by
 	function look(dx = 0, dy = 0) {
-		const f = innerHeight / 2 / Math.tan(FOV / 2), cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw), rx = dx / f, ry = -dy / f;
+		const f = innerHeight / 2 / Math.tan(fov() / 2), cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw), rx = dx / f, ry = -dy / f;
 		let d = [sy * cp + cy * rx - sy * sp * ry, sp + cp * ry, -cy * cp + sy * rx + cy * sp * ry]; const l = Math.hypot(...d); d = d.map(v => v / l);
 		let best = null, bd = 1e9;
 		for (const h of place_.hots) { const v = [h.x - x, h.y - 1.65, h.z - z], t = v[0] * d[0] + v[1] * d[1] + v[2] * d[2]; if (t < .2 || t > h.far || t > bd) continue; if (Math.hypot(v[0] - d[0] * t, v[1] - d[1] * t, v[2] - d[2] * t) < h.r) { best = h; bd = t } }
@@ -1493,7 +1493,6 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		q$('.tape').hidden = !tape.on; if (tape.on) q$('.tape').textContent = '▶ ' + tape.on;
 	}
 	const turnIt = () => { carry.r += Math.PI / 4; wake() };
-	const FOV = 1.15;
 	function step(dt) {
 		const has_ = (...ks) => ks.some(k => keys.has(k)) ? 1 : 0;
 		const f = has_('KeyW', 'ArrowUp') - has_('KeyS', 'ArrowDown') - stick.y, s = has_('KeyD') - has_('KeyA') + stick.x;
@@ -1511,27 +1510,30 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		}
 		if (sp || f || s || keys.size || edge) wake();
 	}
+	// (30 frames a second at most, for the battery, or as Settings' quality has it: that while you move; about 20 if it's only a pet moving; standing still, 10 for
+	// the fires and the water; none with reduced motion, or a sheet over it. raf stays set while this runs, and till the next
+	// one is due, so that wake() doesn't ask for it sooner)
 	function frame(t) {
 		if (!el) return void (raf = 0);
-		// (raf stays set while this runs, so that wake() in it doesn't ask for a second frame)
-		const gap = t - last, dt = Math.min(.05, gap / 1000), sheetOn = document.querySelector('.sheet-bg'); last = t;
+		if (t - drawn < quality().every - 5) return void (raf = requestAnimationFrame(frame)); // (not due yet)
+		const gap = t - drawn, dt = Math.min(.05, (t - last) / 1000), sheetOn = document.querySelector('.sheet-bg'); last = t;
 		if (!sheetOn && !document.hidden) step(dt);
-		const busy = t < awake;
-		// (standing still: 12 frames a second for the fires and the water, none with reduced motion or a sheet over it)
-		raf = !document.hidden && (busy || !still.matches && !sheetOn) ? requestAnimationFrame(frame) : 0;
-		if (!busy && t - drawn < 80) return;
 		// (frames coming late while you move: a smaller picture)
-		if (busy && t - drawn < 200) { slow = gap > 24 ? slow + 1 : Math.max(0, slow - .5); if (slow > 14 && scale > .45) { scale *= .84; slow = 0 } }
-		if (beings.length) live(t, Math.min(.1, (t - drawn) / 1000));
+		if (t < awake && gap < 200) { slow = gap > quality().every + 15 ? slow + 1 : Math.max(0, slow - .5); if (slow > 10 && scale > .5) { scale *= .84; slow = 0 } }
+		if (beings.length) live(t, Math.min(.1, gap / 1000));
 		drawn = t; draw(t);
 		const h = carry ? null : look(); if (h !== target) { target = h; hud() }
-		if (place_.tape) tape.near(Math.hypot(x - place_.tape.x, z - place_.tape.z));
+		if (place_?.tape) tape.near(Math.hypot(x - place_.tape.x, z - place_.tape.z));
+		if (!el) return void (raf = 0);
+		const busy = t < awake, on = !document.hidden && (busy || t < stir || !still.matches && !sheetOn), next = () => { rest = 0; raf = requestAnimationFrame(frame) };
+		raf = on && busy ? -1 : 0; rest = on ? setTimeout(next, until(t, busy ? quality().every : t < stir ? 50 : 100)) : 0;
 	}
+	const fov = () => innerHeight > innerWidth ? 1.38 : 1.15; // (upright: more of the room above and below, and so to the sides)
 	function draw(t) {
-		const cv = gl.canvas, d = Math.min(devicePixelRatio || 1, 1.5) * scale, W = Math.round((cv.clientWidth || innerWidth) * d), H = Math.round((cv.clientHeight || innerHeight) * d);
+		const cv = gl.canvas, d = Math.min(devicePixelRatio || 1, quality().sharp) * scale, W = Math.round((cv.clientWidth || innerWidth) * d), H = Math.round((cv.clientHeight || innerHeight) * d);
 		if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H }
 		gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT);
-		const ey = 1.65 + (still.matches ? 0 : Math.sin(bob * 3.4) * .03), f = 1 / Math.tan(FOV / 2), n = .08, r = 260, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), a = f * H / W;
+		const ey = 1.65 + (still.matches ? 0 : Math.sin(bob * 3.4) * .03), f = 1 / Math.tan(fov() / 2), n = .08, r = 260, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), a = f * H / W;
 		// (view: right, up, back; then the projection)
 		const R_ = [cy, 0, sy], U_ = [-sy * sp, cp, cy * sp], B_ = [-sy * cp, -sp, cy * cp], e = [x, ey, z], dot = v => -(v[0] * e[0] + v[1] * e[1] + v[2] * e[2]), A = (r + n) / (n - r), B = 2 * r * n / (n - r), V = [];
 		for (let i = 0; i < 3; i++) V.push(a * R_[i], f * U_[i], A * B_[i], -B_[i]);
@@ -1863,7 +1865,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function live(t, dt) {
 		if (!guest && t > checked) { checked = t + 5000; if (beings.some(o => !o.egg && died(o.p))) { if (!lab) toast(mourn()); return enter(place_.key, null, true) } for (const o of beings) if (!o.egg && o.hot.sub !== moodOf(o, how(o.p))) refresh(o) }
 		for (const o of beings) {
-			o.up = o.joy > t ? Math.abs(Math.sin(t / 95)) * .16 : 0; o.go = 0; if (o.joy > t || o.say?.till > t) wake();
+			o.up = o.joy > t ? Math.abs(Math.sin(t / 95)) * .16 : 0; o.go = 0; if (o.joy > t || o.say?.till > t) stir = t + 200;
 			if (o.egg && !guest && !o.ready && clock() >= o.p.hatch) { o.ready = true; Object.assign(o.hot, {sub: 'It’s cracking!', verb: 'See what it is'}); if (target === o.hot) target = null; wake() }
 			if (o.egg || o.mode === 'sleep') continue;
 			const h = o.how, d = Math.hypot(o.x - x, o.z - z), fast = Math.hypot(vx, vz), [, , , near, busy, ] = temper(o.p), you = o.mode === 'you', far = near + (h?.shy ? 3 : 1.4);
@@ -1879,8 +1881,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (g > .12) {
 				const v = Math.min(you && d > far ? 7 : .7 + .35 * busy, g * 2.5 + .3), px = o.x, pz = o.z; o.x += dx / g * v * dt; o.z += dz / g * v * dt; nudge(o);
 				if (Math.hypot(o.x - px, o.z - pz) < v * dt * .3) { o.gx = o.x; o.gz = o.z } // (something's in the way)
-				o.go = Math.min(1, v / 1.5); o.walk += v * dt * 7; wake();
-			} else if (Math.abs(a) > .05) wake();
+				o.go = Math.min(1, v / 1.5); o.walk += v * dt * 7; stir = t + 200;
+			} else if (Math.abs(a) > .05) stir = t + 200;
 			o.hot.x = o.x; o.hot.z = o.z;
 			if (!guest && o.p.name && d < 7 && !document.querySelector('.sheet-bg') && t > (o.chat ||= t + 20000)) { o.chat = t + (90 - 70 * talk(o.p)) * (600 + Math.random() * 800) / temper(o.p)[5]; if (!o.say) speak(o.p) }
 		}
@@ -2054,7 +2056,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function close() {
 		if (!el) return;
 		hush(); beings = []; lab = null;
-		tape.stop(); document.exitPointerLock?.(); cancelAnimationFrame(raf); raf = 0; keys.clear(); stick.id = null; stick.x = stick.y = edge = 0;
+		tape.stop(); document.exitPointerLock?.(); cancelAnimationFrame(raf); clearTimeout(rest); raf = rest = 0; keys.clear(); stick.id = null; stick.x = stick.y = edge = 0;
 		gl.getExtension('WEBGL_lose_context')?.loseContext(); el.remove(); el = place_ = target = carry = guest = null; notes = []; taped.clear(); going = false;
 		$('#palaceBtn').classList.toggle('lit', L.queue.length > 0);
 		backdrop.run(); tilt(false);
@@ -2074,9 +2076,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="say" translate="no" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}${LOCAL || opts.lab ? '<button data-b="lab" title="Pet lab">🧪 Lab</button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="lock" title="Who sees this room" hidden></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="tilt" hidden></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
 		document.body.append(el);
 		const cv = q$('canvas');
-		gl = cv.getContext('webgl2', {antialias: devicePixelRatio < 1.5, alpha: false, powerPreference: 'low-power'});
+		scale = 1; slow = 0;
+		gl = cv.getContext('webgl2', {antialias: true, alpha: false, powerPreference: 'low-power'});
 		if (!gl) { el.remove(); el = null; return toast('Your browser can’t draw the palace (it needs WebGL 2)') }
-		cv.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); raf = 0 }); cv.addEventListener('webglcontextrestored', () => { if (el) { setup(); enter(place_.key, null, true) } });
+		cv.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); clearTimeout(rest); raf = rest = 0 }); cv.addEventListener('webglcontextrestored', () => { if (el) { setup(); enter(place_.key, null, true) } });
 		setup(); bind(cv); tilt(true); tiltBtn();
 		if (fresh) liftNew();
 		enter(key); q$('.veil').style.opacity = 0;

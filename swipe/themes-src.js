@@ -499,16 +499,25 @@ const PARTS = {
 	sparkle: {n: 26, make: (r, w, h) => ({x: r() * w, y: r() * h, s: 2 + r() * 4, ph: r() * 7}), step: (q, w, h, t) => { if (Math.sin(t / 1300 + q.ph) < -.995) { q.x = Math.random() * w; q.y = Math.random() * h } }, draw: (g, q, t, p) => { const a = Math.max(0, Math.sin(t / 1300 + q.ph)); g.globalAlpha = a * .8; g.strokeStyle = hsl(p.h + 60, 90, 85); g.lineWidth = 1; g.beginPath(); g.moveTo(q.x - q.s * a, q.y); g.lineTo(q.x + q.s * a, q.y); g.moveTo(q.x, q.y - q.s * a); g.lineTo(q.x, q.y + q.s * a); g.stroke() }},
 };
 
+// ---- How well it's drawn (Settings): the battery's or the eye's ----
+// px: the background's pixels a frame, every: ms from one frame to the next (20, 30 or 60 a second),
+// sharp: the palace's pixels to a CSS pixel, at most
+const QUALITY = {low: {px: 1e5, every: 50, sharp: .8}, mid: {px: 2e5, every: 33.3, sharp: 1.15}, high: {px: 4e5, every: 16.6, sharp: 2}};
+const quality = () => QUALITY[S.quality] || QUALITY.mid;
+// How long to wait before asking for the next frame, ms after the one of time t (asked for a little before it's due, whatever
+// the screen's own rate)
+const until = (t, ms) => Math.max(0, t + ms - 5 - performance.now());
+
 // ---- On the screen ----
 const backdrop = (() => {
 	const wrap = document.getElementById('bg'), fx = document.getElementById('fx');
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	let theme = null, parts = [], kind = null, kindName = '', raf = 0, W = 0, H = 0;
 	// A live scene: the shader's canvas on the screen, a frame at most every 33 ms, at a scale that keeps up
-	// (budget: pixels a frame, less while frames come slow; still, with reduced motion: one frame, sharp)
-	let live = false, budget = 2e5, slow = 0, lastT = 0;
+	// (keep: how much of the quality's pixels a frame, less while frames come slow; still, with reduced motion: one frame, sharp)
+	let live = false, keep = 1, slow = 0, lastT = 0;
 	const dpr = () => Math.min(devicePixelRatio || 1, 2);
-	const scale = () => still.matches ? Math.min(dpr(), Math.sqrt(1.6e6 / (W * H))) : Math.min(dpr(), Math.sqrt(budget / (W * H)));
+	const scale = () => still.matches ? Math.min(dpr(), Math.sqrt(1.6e6 / (W * H))) : Math.min(dpr(), Math.sqrt(quality().px * keep / (W * H)));
 	const fadeIn = c => requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('on')));
 	const clear = () => setTimeout(() => [...wrap.querySelectorAll('canvas.scene:not(.live)')].filter(x => x !== wrap.lastElementChild).forEach(x => x.remove()), 900);
 	const colors = t => {
@@ -561,6 +570,7 @@ const backdrop = (() => {
 	const LIVELY = 8000, EASE = 2500;
 	let now = 0, acted = 0, speed = 0, steps = 0;
 	function frame(time) {
+		if (lastT && time - lastT < quality().every - 5) return void (raf = requestAnimationFrame(frame)); // (not due yet)
 		raf = 0;
 		const gap = lastT ? time - lastT : 17, dt = Math.min(100, gap), d = 1, fw = Math.round(W * d), fh = Math.round(H * d);
 		speed = still.matches ? 0 : Math.min(speed + dt / 500, Math.max(0, 1 - Math.max(0, time - acted - LIVELY) / EASE));
@@ -574,12 +584,12 @@ const backdrop = (() => {
 		for (const q of parts) kind.draw(g, q, now, theme.pal, H);
 		g.globalAlpha = 1;
 		if (live && speed) {
-			// (frames coming more than 55 ms apart, several in a row: fewer pixels; quick again: back up, slowly)
-			if (lastT && gap < 1000) { slow = gap > 55 ? slow + 1 : Math.max(0, slow - 1); if (slow > 8) { budget = Math.max(6e4, budget * .7); slow = 0 } else if (gap < 42 && budget < 2e5) budget *= 1.01 }
+			// (frames coming late, several in a row: fewer pixels; quick again: back up, slowly)
+			if (lastT && gap < 1000) { slow = gap > quality().every + 20 ? slow + 1 : Math.max(0, slow - 1); if (slow > 8) { keep = Math.max(.3, keep * .7); slow = 0 } else if (gap < quality().every + 8) keep = Math.min(1, keep * 1.01) }
 			LIVE.draw(now, W, H, scale());
 		}
 		lastT = time;
-		if (speed && !document.hidden && !document.getElementById('palace')) raf = setTimeout(() => { raf = requestAnimationFrame(frame) }, 24); // (30 a second; in the palace: nothing's seen of it)
+		if (speed && !document.hidden && !document.getElementById('palace')) raf = setTimeout(() => { raf = requestAnimationFrame(frame) }, until(time, quality().every)); // ( in the palace: nothing's seen of it)
 	}
 	const run = () => { acted = performance.now(); if (!raf) { lastT = 0; raf = requestAnimationFrame(frame) } };
 	for (const e of ['pointerdown', 'pointerup', 'wheel', 'keydown']) addEventListener(e, x => { if (theme && !x.target.closest?.('.sheet-bg, #palace')) run() }, {capture: true, passive: true});

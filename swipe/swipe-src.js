@@ -3283,6 +3283,9 @@ async function openSettings() {
 		<div class="chips" style="margin-top:6px"><button class="chip ord-c" data-v="canon">Bible order</button><button class="chip ord-c" data-v="chrono">Chronological</button></div>
 		<div class="row"><button class="btn" id="szm">A−</button><span id="szv">${S.size}px</span><button class="btn" id="szp">A+</button></div>
 		<p class="legend">Listening (its speed, translation, whose voice, a sleep timer): hold Listen on a card.</p>
+		<h4>Picture quality</h4>
+		<div class="chips"><button class="chip qu" data-v="low">Low</button><button class="chip qu" data-v="mid">Medium</button><button class="chip qu" data-v="high">High</button></div>
+		<p class="legend">The moving background and the Bible palace: lower is easier on the battery, higher is sharper and smoother.</p>
 		<h4>You</h4>
 		<div class="row" id="acct"></div>
 		<div class="row" id="nmRow"><input type="text" id="nm" maxlength="40" value="${esc(S.name)}" placeholder="Your name (on comments): Anonymous"></div>
@@ -3360,6 +3363,7 @@ async function openSettings() {
 		collabs = [{...x, mine: true, verses: 0}, ...collabs]; trs.push(x.id); drawChips();
 	};
 	s.querySelectorAll('.lay').forEach(c => c.onclick = () => { S.layout = c.dataset.v; drawChips() });
+	s.querySelectorAll('.qu').forEach(c => { c.classList.toggle('on', c.dataset.v === (S.quality || 'mid')); c.onclick = () => { S.quality = c.dataset.v; persist(); s.querySelectorAll('.qu').forEach(x => x.classList.toggle('on', x === c)); backdrop.run() } });
 	s.querySelector('.gl-c').onclick = () => { S.gloss = !S.gloss; glosses(); drawChips() };
 	s.querySelectorAll('.ord-c').forEach(c => c.onclick = () => { S.order = c.dataset.v; drawChips() });
 	const size = d => { S.size = Math.max(13, Math.min(28, S.size + d)); s.querySelector('#szv').textContent = S.size + 'px'; document.documentElement.style.setProperty('--size', S.size + 'px') };
