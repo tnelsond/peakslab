@@ -371,5 +371,17 @@ i18n.add({
 	'Each counts once for a verse; reading counts again each day you read it. You can sell what you’ve put away, too. It’s only for your palace: it isn’t real money.': 'មួយៗរាប់ម្ដងសម្រាប់ខមួយ។ ការអានរាប់ម្ដងទៀតរាល់ថ្ងៃដែលអ្នកអាន។ អ្នកក៏អាចលក់របស់ដែលបានទុកដែរ។ វាសម្រាប់តែវិមានរបស់អ្នក៖ មិនមែនប្រាក់ពិតទេ។',
 	'Style': 'របៀបលេង', 'Tune': 'បទ', 'As written': 'តាមដើម', 'Gentle': 'ទន់ភ្លន់', 'Dance': 'រាំ', 'Swing': 'ស្វ៊ីង', 'Grand': 'អធិកអធម', 'Just the tune': 'តែបទប៉ុណ្ណោះ', 'Slowest': 'យឺតបំផុត', 'Slow': 'យឺត', 'Usual': 'ធម្មតា', 'Quick': 'លឿន', 'Quickest': 'លឿនបំផុត',
 	'Every verse you read gives you {n} seconds in the palace, yours or a friend’s, and every verse you listen to {m}, added when you finish a chapter. Unused time is gone 24 hours later.': 'រាល់ខដែលអ្នកអាន ឲ្យអ្នក {n} វិនាទីក្នុងវិមាន របស់អ្នក ឬរបស់មិត្ត ហើយរាល់ខដែលអ្នកស្ដាប់ ឲ្យ {m} វិនាទី បន្ថែមពេលអ្នកអានចប់មួយជំពូក។ ម៉ោងដែលមិនបានប្រើ នឹងបាត់ ២៤ ម៉ោងក្រោយមក។', '{n} seconds left in the palace': 'នៅសល់ {n} វិនាទីក្នុងវិមាន',
-	'Finish a chapter to go in': 'អានឲ្យចប់មួយជំពូក ដើម្បីចូល', 'waiting for you: finish a chapter to add it': 'កំពុងរង់ចាំអ្នក៖ អានឲ្យចប់មួយជំពូក ដើម្បីបន្ថែមវា'
+	'Finish a chapter to go in': 'អានឲ្យចប់មួយជំពូក ដើម្បីចូល', 'waiting for you: finish a chapter to add it': 'កំពុងរង់ចាំអ្នក៖ អានឲ្យចប់មួយជំពូក ដើម្បីបន្ថែមវា',
+	'Review and proofread': 'ពិនិត្យ និងអានកែ',
+	'Sign in to see the corrections people suggest for your translations, and to proofread verses: good as they are, or needing changes.': 'ចូលគណនី ដើម្បីមើលការកែដែលអ្នកដទៃស្នើសម្រាប់ការបកប្រែរបស់អ្នក និងដើម្បីអានកែខគម្ពីរ៖ ល្អហើយ ឬត្រូវការកែ។',
+	'Proofreading': 'ការអានកែ',
+	'{n} checked': 'បានពិនិត្យ {n}',
+	'Not translated yet': 'មិនទាន់បានបកប្រែ',
+	'Is it good as it is?': 'វាល្អហើយឬទេ?',
+	'✓ 1 person says it’s good': '✓ មនុស្សម្នាក់ថាវាល្អ',
+	'✓ {n} people say it’s good': '✓ មនុស្ស {n} នាក់ថាវាល្អ',
+	'Needs changes': 'ត្រូវការកែ',
+	'✓ Good': '✓ ល្អ',
+	'Good': 'ល្អ',
+	'You’ve been through all of it': 'អ្នកបានពិនិត្យវាទាំងអស់ហើយ'
 });

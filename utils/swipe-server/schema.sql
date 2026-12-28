@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS needs ( -- a verse flagged: it needs correcting, in a
 CREATE INDEX IF NOT EXISTS needs_chapter ON needs (b, c);
 CREATE INDEX IF NOT EXISTS needs_device ON needs (device, ts);
 CREATE INDEX IF NOT EXISTS needs_ip ON needs (ip, ts);
+CREATE TABLE IF NOT EXISTS checks ( -- a verse proofread, and good as it is
+	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL,
+	device TEXT NOT NULL, ts INTEGER NOT NULL,
+	PRIMARY KEY (b, c, tr, v, device)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS checks_device ON checks (device, ts);
 CREATE TABLE IF NOT EXISTS edit_votes ( -- a correction approved (ok 1) or not (0), by someone else
 	edit INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (edit, device)
