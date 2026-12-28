@@ -464,7 +464,7 @@ const timesRead = (b, c, v) => new Set(expand(S.read[b]?.[c])).has(v) ? 1 + (S.a
 const timesBook = (b, st = S) => { let n = 1e9; for (const c of chaptersOf(b)) { const set = new Set(expand(st.read?.[b]?.[c])); for (const v of versesOf(b, c)) if (!(n = Math.min(n, set.has(v) + (st.again?.[`${b} ${c}:${v}`] || 0)))) return 0 } return n < 1e9 ? n : 0 };
 const readCount = (b, st = S) => Object.entries(st.read?.[b] || {}).reduce((n, [c, r]) => n + expand(r).filter(v => versesOf(b, +c).includes(v)).length, 0);
 const isDone = (b, st = S) => { const t = totalVerses(b); return t > 0 && readCount(b, st) >= t };
-const pct = b => { const t = totalVerses(b); return t ? Math.floor(readCount(b) * 100 / t) : 0 };
+const pct = b => { const t = totalVerses(b); return t ? +(tally().count(b) * 100 / t).toFixed(1) : 0 }; // (a book's ring: of what the tab you're in counts)
 const bibleTotal = (st = S) => { let r = 0, t = 0; for (const b of order()) if (has(b)) { r += readCount(b, st); t += totalVerses(b) } return t ? r * 100 / t : 0 };
 const firstUnread = b => { for (const c of chaptersOf(b)) { const read = new Set(expand(S.read[b]?.[c])); const v = versesOf(b, c).find(v => !read.has(v)); if (v) return [c, v] } return null };
 // The first verse at or after (c, v) you haven't read; null if you've read the rest of the book
@@ -787,9 +787,14 @@ const recorded = (b, c, v) => { const x = `${b} ${c}:${v}`; if (rec.mine.has(x))
 // What progress counts: in Record, the verses you've recorded (of its translation's books); else what you've read
 const tally = () => S.view === 'record' && rec.tr ? {word: 'recorded', tr: rec.tr, has: (b, c, v) => rec.mine.has(`${b} ${c}:${v}`), books: CANON.filter(b => texts.get(rec.tr)?.books.has(b)), count: b => chaptersOf(b).reduce((n, c) => n + (rec.ch.get(`${b} ${c}`) || 0), 0), chap: (b, c) => (rec.ch.get(`${b} ${c}`) || 0) / (versesOf(b, c).length || 1)}
 	: S.view === 'edits' && proofText() ? proofTally(proofText().path) : {word: S.track === 'tag' ? 'tagged' : 'read', has: (b, c, v) => expand(S.read[b]?.[c]).includes(v), books: order().filter(has), count: b => readCount(b), chap: chapRead};
+// In Translate: the verses you've corrected (or written), flagged, or said are good; not those only read
 function proofTally(tr) {
-	const k = noteKey(tr), n = (b, c) => { const d = provedIn(k, b, c); return d.size && versesOf(b, c).filter(v => d.has(v)).length };
-	return {word: 'proofread', tr, has: (b, c, v) => provedIn(k, b, c).has(v), books: CANON.filter(has), count: b => chaptersOf(b).reduce((x, c) => x + n(b, c), 0), chap: (b, c) => n(b, c) / (versesOf(b, c).length || 1)};
+	const k = noteKey(tr), own = new Map(), add = (b, c, v, w) => own.set(`${b} ${c}`, {...own.get(`${b} ${c}`), [v]: w}); // (kept on this device: a private Bible's)
+	for (const x of local.needs()) if (x.tr === k) add(x.b, x.c, x.v, 'flag');
+	for (const e in S.edits) { const m = /^(\S+) (\S+) (\d+):(\d+)$/.exec(e); if (m?.[1] === k) add(m[2], +m[3], m[4], 'fix') }
+	const of = (b, c) => { const o = {}; for (const [w, l] of [['review', 'good'], ['need', 'flag'], ['edit', 'fix'], ['made', 'fix']]) for (const v of expand(S.deeds?.[`${w} ${k} ${b} ${c}`])) o[v] = l; return Object.assign(o, own.get(`${b} ${c}`)) };
+	const n = (b, c) => { const o = of(b, c); return versesOf(b, c).filter(v => o[v]).length };
+	return {word: 'reviewed', tr, of, books: CANON.filter(has), count: b => chaptersOf(b).reduce((x, c) => x + n(b, c), 0), chap: (b, c) => n(b, c) / (versesOf(b, c).length || 1)};
 }
 function recordCard(i) {
 	const x = rec.list[i];
@@ -1694,7 +1699,7 @@ async function reviewEl(card) {
 	el.className = 'card revcard' + (card.seen ? ' was-read' : '');
 	el.innerHTML = `<div class="head">${segHtml()}${P ? '<div class="prog"></div>' : ''}
 			<button class="refbtn" title="Chapters of ${esc(BOOK[b].en)}">${avatar(b)}<span><b>${esc(bookName(b))} <span class="ref">${refText(b, c, v, v)}</span></b></span></button>
-			${card.seen ? '<div class="seen"><span>✓ Proofread</span> <button class="fresh">Read something new ›</button></div>' : ''}</div>
+			${card.seen ? `<div class="seen"><span>${proofTally(path).of(b, c)[v] ? '✓ Reviewed' : '✓ Read before'}</span> <button class="fresh">Read something new ›</button></div>` : ''}</div>
 		<div class="card-body"><div class="verse" data-v="${v}">${lines}</div>${under}</div>
 		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
 		<div class="caption"><div class="metarow"><div class="meta">${meta}</div></div></div>
@@ -1800,8 +1805,7 @@ async function fillCounts(el, card) {
 		return;
 	}
 	const m = el.querySelector('.meta'); // (just the views; tapped: how many times you've read it, which friends have seen it)
-	m.innerHTML = (social.shared() && s.views != null ? `<button class="vw">${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}</button>` : '')
-		+ (s.likes ? `<span class="lks">${ICON.heart}<span>${s.likes === 1 ? '1 person likes this verse' : `${s.likes.toLocaleString()} people like this verse`}</span></span>` : '');
+	m.innerHTML = social.shared() && s.views != null ? `<button class="vw">${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}</button>` : '';
 	m.querySelector('.vw')?.addEventListener('click', () => openViews(card, s.views));
 }
 // A passage's: its chapter's views, how many times you've read it, and which of your friends have been in the chapter (and when)
@@ -2178,7 +2182,7 @@ function showEmpty() {
 	if (S.view === 'record' || S.view === 'edits') {
 		const R = S.view === 'record', trs = activeTexts().map(t => label(t.path)).join(', ');
 		const [h, p] = R ? [rec.list.length ? 'That’s all of them' : 'All recorded', rec.list.length ? `You went through all ${rec.list.length.toLocaleString()} verses still to record.` : S.recGoal === 'all' ? `Every verse of ${label(rec.tr || S.trs[0])} has your voice. Thank you!` : `Every verse of ${label(rec.tr || S.trs[0])} has a recording. To help where there are none, put another Bible first (Settings → Bibles).`]
-			: revNew() ? ['All proofread', `You’ve been through every verse of ${esc(label(proofText()?.path || S.trs[0]))}. Thank you!`]
+			: revNew() ? ['All read', `You’ve been through every verse of ${esc(label(proofText()?.path || S.trs[0]))}. Thank you!`]
 			: !server() ? ['Edits need the comments server', 'People’s corrections are shared there (Settings → Comments server).']
 			: !S.auth ? ['Review and proofread', 'Sign in to see the corrections people suggest for your translations, and to proofread verses: good as they are, or needing changes.']
 			: [edList.length ? 'That’s all of them' : 'Nothing to review', `No more corrections, flagged verses or taggings to look at in ${esc(trs)}. (Your friends’ taggings come here, and changes people make to yours.) Thank you!`];
@@ -3272,7 +3276,7 @@ function openGoto(b0 = null, c0 = null, here = null) {
 		if (!b) { // The books
 			const bs = refOf(q.value, T.books)?.c ? [] : bookMatch(q.value, T.books);
 			if (q.value.trim() && !bs.length) return box.innerHTML = ''; // (words, not a book)
-			box.innerHTML = `<p class="legend"><a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a> · ${R ? `${T.word === 'recorded' ? 'Recording' : 'Proofreading'} ${esc(label(T.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve ${T.word}.</p>
+			box.innerHTML = `<p class="legend"><a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a> · ${R ? `${T.word === 'recorded' ? 'Recording' : 'Reviewing'} ${esc(label(T.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve ${T.word}.</p>
 				<div class="shelf">${bs.map(x => `<button data-b="${x}" class="${x === jb ? 'here' : ''} ${T.count(x) >= totalVerses(x) ? 'done' : ''}">${avatar(x)}${esc(bookName(x))}${x === jb ? '<small class="now">Your journey</small>' : ''}</button>`).join('')}</div>`;
 			box.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { b = bt.dataset.b; q.value = ''; find(); draw() });
 			box.querySelector('.to-prog').onclick = e => { e.preventDefault(); s.close(); openProgress() };
@@ -3284,10 +3288,10 @@ function openGoto(b0 = null, c0 = null, here = null) {
 			box.querySelectorAll('.chapters button').forEach(bt => bt.onclick = () => { c = +bt.dataset.c; draw() });
 			box.querySelector('.go').onclick = e => { e.preventDefault(); s.close(); pick(b) };
 		} else { // Its verses
-			const read = new Set(versesOf(b, c).filter(v => T.has(b, c, v)));
+			const how = T.of?.(b, c), read = new Set(versesOf(b, c).filter(v => how ? how[v] : T.has(b, c, v)));
 			box.innerHTML = `<p class="legend"><a href="#" class="go">Read from the start of chapter ${c}</a></p>
-				<div class="chapters" style="${themeVars(b)}">${versesOf(b, c).map(v => `<button data-v="${v}" class="${read.has(v) ? 'done' : ''}" style="--f:0%">${v}</button>`).join('')}</div>
-				<p class="legend">Filled: the verses you’ve ${T.word}.</p>`;
+				<div class="chapters" style="${themeVars(b)}">${versesOf(b, c).map(v => `<button data-v="${v}" class="${read.has(v) ? 'done' : ''} ${how?.[v] || ''}" style="--f:0%">${v}</button>`).join('')}</div>
+				<p class="legend${how ? ' hows' : ''}">${how ? '<span class="good">Good</span><span class="flag">Flagged</span><span class="fix">Corrected</span>' : `Filled: the verses you’ve ${T.word}.`}</p>`;
 			box.querySelectorAll('.chapters button').forEach(bt => bt.onclick = () => { s.close(); pick(b, c, +bt.dataset.v) });
 			box.querySelector('.go').onclick = e => { e.preventDefault(); s.close(); pick(b, c) };
 		}
@@ -3316,11 +3320,11 @@ function openProgress() {
 	const row = b => { const [c, v] = posOf(b), n = T.count(b), p = Math.floor(n * 100 / (totalVerses(b) || 1));
 		return `<button class="prow ${b === jb ? 'here' : ''}" data-b="${b}" style="${themeVars(b)}">${avatar(b)}<span>${esc(bookName(b))}${bookName(b) !== BOOK[b].en ? ` <small>${esc(BOOK[b].en)}</small>` : ''}</span>
 			<small>${fin(b) ? `✓ ${T.word}` : n ? (R ? `${p}%` : `${p}% · at ${c}:${v}`) : b === jb ? 'up next' : ''}</small><span class="strip">${chaptersOf(b).map(c => `<i style="--f:${T.chap(b, c)}" title="${c}"></i>`).join('')}</span></button>` };
-	const s = sheet(R ? `${T.word === 'recorded' ? 'Your recording' : 'Your proofreading'} · ${esc(label(T.tr))}` : 'Your progress', `
+	const s = sheet(R ? `${T.word === 'recorded' ? 'Your recording' : 'Your review'} · ${esc(label(T.tr))}` : 'Your progress', `
 		<div class="prog-top"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" fill="none" stroke="var(--line)" stroke-width="9"/><circle cx="42" cy="42" r="36" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${all * 2.262} 226.2" transform="rotate(-90 42 42)"/></svg>
 			<div><div class="big">${all.toFixed(1)}%</div><div class="sm">of the Bible ${T.word}: ${r.toLocaleString()} of ${t.toLocaleString()} verses<br>${done} of ${seq.length} books finished${R ? '' : ` · ${saved} passage${saved === 1 ? '' : 's'} saved`}</div></div></div>
 		<div class="split"><div><b>${part(seq.filter(b => !nt.has(b)))}%</b><small>Old Testament</small></div><div><b>${part(seq.filter(b => nt.has(b)))}%</b><small>New Testament</small></div></div>
-		<p class="legend">${R ? 'Bible order' : S.order === 'canon' ? 'Bible order' : 'Your journey, in chronological order'}. Each book’s strip is its chapters, brighter as you ${T.word === 'recorded' ? 'record' : 'read'} them. Tap a book for its chapters.</p>
+		<p class="legend">${R ? 'Bible order' : S.order === 'canon' ? 'Bible order' : 'Your journey, in chronological order'}. Each book’s strip is its chapters, brighter as you ${T.word === 'recorded' ? 'record' : T.word === 'reviewed' ? 'review' : 'read'} them. Tap a book for its chapters.</p>
 		${seq.map(row).join('')}`);
 	s.querySelectorAll('.prow').forEach(bt => bt.onclick = () => { document.querySelectorAll('.sheet-bg').forEach(x => x.close?.()); openChapters(bt.dataset.b) });
 }
@@ -3464,7 +3468,7 @@ async function startCollab(froms, langs) {
 	let from = froms[0], done = null;
 	return new Promise(res => {
 		const s = sheet('Start a translation together', `<div class="set">
-			<p class="legend">Everyone who adds it can translate it, verse by verse (✎ Edit), and approve each other’s (Review); the most approved show.</p>
+			<p class="legend">Everyone who adds it can translate it, verse by verse (✎ Edit), and approve each other’s (Translate); the most approved show.</p>
 			<h4>Its name</h4><div class="row"><input type="text" id="cn" maxlength="60" placeholder="e.g. Tampuan New Testament"></div>
 			<h4>Its language</h4><div class="row"><input type="text" id="cl" list="cls" placeholder="A language, or its code (km, en, tpu)"><datalist id="cls">${langs.map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join('')}</datalist></div>
 			<h4>Translated from</h4><div class="chips">${froms.map((p, i) => `<button class="chip cf${i ? '' : ' on'}" data-p="${esc(p)}">${esc(label(p))}</button>`).join('')}</div>

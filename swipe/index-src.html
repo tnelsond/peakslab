@@ -102,13 +102,14 @@ button { font: inherit; color: inherit; cursor: pointer }
 .pb.b u { background: var(--theme) }
 .pb.a u { background: #fff }
 .pb small { opacity: .8 }
-.seg { display: flex; width: max-content; margin: 2px 0 10px; padding: 3px; border-radius: 999px; background: #0005; backdrop-filter: blur(6px) } /* (Review: changes, or new verses) */
+.seg { display: flex; width: max-content; margin: 2px 0 10px; padding: 3px; border-radius: 999px; background: #0005; backdrop-filter: blur(6px) } /* (Translate: changes, or new verses) */
 .seg button { border: 0; border-radius: 999px; padding: 6px 13px; background: none; color: #fffc; font: 700 12.5px/1 system-ui, sans-serif } .seg button.on { background: #fff; color: #111 } .seg b { color: var(--accent) }
 .journey .seg { margin: 0 auto 16px } .revcard .was { opacity: .8 } .revcard .edit { text-shadow: none } .revcard .rail .yes svg { stroke: #5fe39a } .revcard .rail .no svg { stroke: #ff8a9a }
-.lks { display: inline-flex; align-items: center; gap: 5px } .vw + .lks { margin-left: 12px } .lks svg { width: 14px; height: 14px; fill: var(--accent); stroke: none }
 .chapters { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px; margin: 6px 0 10px }
 .chapters button { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; color: var(--text); font: 600 15px/1 system-ui, sans-serif; background: linear-gradient(to top, color-mix(in srgb, var(--g1) 55%, transparent) var(--f), var(--soft) var(--f)) }
 .chapters button.done { background: var(--g1); color: #fff; border-color: var(--g1) }
+.chapters button.good, .hows .good::before { background: #2fa866; border-color: #2fa866 } .chapters button.flag, .hows .flag::before { background: #d97a2b; border-color: #d97a2b } .chapters button.fix, .hows .fix::before { background: #3b7fe0; border-color: #3b7fe0 } /* (Translate: what you've done with each) */
+.hows { display: flex; gap: 16px } .hows span::before { content: ''; display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px }
 .chapters button.at { outline: 2px solid var(--accent); outline-offset: 1px }
 .chapters button.here { box-shadow: 0 0 0 4px color-mix(in srgb, var(--g2) 40%, transparent) }
 .prow .strip { grid-column: 2 / 4; height: 7px; display: flex; gap: 1px; border-radius: 3px; overflow: hidden }
@@ -466,7 +467,7 @@ details.lang .chips { padding: 6px 0 4px }
 <canvas id="fx"></canvas>
 <header id="top">
 	<div class="logo"><img src="/peakslab.svg" alt="PeakSlab Swipe"></div>
-	<nav id="modes"><button data-m="read" class="on">Read</button><button data-m="review">Saved <span class="n"></span></button><button data-m="tag">Tag</button><button data-m="record">Record</button><button data-m="edits">Review</button></nav>
+	<nav id="modes"><button data-m="read" class="on">Read</button><button data-m="review">Saved <span class="n"></span></button><button data-m="tag">Tag</button><button data-m="record">Record</button><button data-m="edits">Translate</button></nav>
 	<button class="icon-btn" id="palaceBtn" title="Your Bible palace"><svg viewBox="0 0 24 24"><path d="M3 9.5L12 4l9 5.5zM5.5 10v8M10 10v8M14 10v8M18.5 10v8M3 20h18"/></svg></button>
 	<button class="icon-btn" id="setBtn" title="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
 </header>
