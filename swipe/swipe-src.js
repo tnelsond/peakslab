@@ -342,12 +342,9 @@ async function openNotes(path) {
 }
 const activeTexts = () => S.trs.map(p => texts.get(p)).filter(Boolean);
 // The text whose verse numbering the cards follow: the first one chosen that has the book
+// The one you read, listen, record, correct and comment in: always your first (the first that has the book)
 const primary = b => activeTexts().find(t => t.books.has(b));
 const has = b => !!primary(b);
-// The active translation: the one you listen in (Settings), your first unless you picked another. Recordings and
-// spoken comments are filed under it (under the first that has the book, if it hasn't)
-const activeTr = () => S.trs.includes(S.ttsTr) ? S.ttsTr : S.trs[0];
-const activeText = b => { const t = texts.get(activeTr()); return t?.books.has(b) ? t : primary(b) };
 // A book's name: always in your first translation's language (in the one after it, if the first hasn't that book)
 const bookName = b => { for (const t of activeTexts()) if (t.names[b]) return t.names[b]; return BOOK[b]?.en || b };
 // The languages you read (your translations'), in your order: comments and commentaries in them
@@ -744,7 +741,7 @@ function reviewCard(i) {
 // is the verses you've recorded; nothing here counts as read. One tap records, another saves and goes on. ----
 let rec = {tr: null, any: new Set(), mine: new Set(), list: []};
 async function loadRecorded() {
-	const tr = [activeTr(), ...S.trs].find(p => !isMine(p)); if (!tr) throw new Error('recordings are shared, and your Bible is private');
+	const tr = S.trs.find(p => !isMine(p)); if (!tr) throw new Error('recordings are shared, and your Bible is private');
 	const t = texts.get(tr), k = noteKey(tr), any = new Set(), mine = new Set(), others = new Set();
 	const add = (b, c, v1, v2, me, n = 1) => { for (let v = v1; v <= v2; v++) { const x = `${b} ${c}:${v}`; any.add(x); if (me) mine.add(x); if (n > (me ? 1 : 0)) others.add(x) } };
 	if (social.shared()) {
@@ -1434,7 +1431,7 @@ const hueOfWord = i => (i * 137.5 + 20) % 360;
 const unpackTag = (o = {}) => { const {cut = [], ...links} = o; return {links: structuredClone(links), cut: [...cut]} };
 const packTag = ({links, cut}) => ({...Object.fromEntries(Object.entries(links).filter(([, ws]) => ws.length)), ...(cut.length ? {cut} : {})});
 async function tagEl(card) {
-	const R = card.kind === 'tagrev', path = card.path = R ? card.path : primary(card.b)?.path || activeTr(), {b, c, v1: v} = card, t = texts.get(path) || await openText(path), lang = langOf(path);
+	const R = card.kind === 'tagrev', path = card.path = R ? card.path : primary(card.b)?.path || S.trs[0], {b, c, v1: v} = card, t = texts.get(path) || await openText(path), lang = langOf(path);
 	const [ch, ow, all] = await Promise.all([t.chapter(b, c), origWords(b, c, v), R ? [] : tagsOf(path, b, c)]);
 	const text = ch.get(v)?.text || '', mine = all.find(x => x.v === v && x.mine), others = all.filter(x => x.v === v && !x.mine);
 	// A translation with its own Strong's numbers (BSB, KJVS, ULT...) comes tagged: its words linked by them, shown, nothing to do
@@ -1652,6 +1649,14 @@ async function fillCounts(el, card) {
 	el.querySelector('.cmt .n').textContent = s.comments.length;
 	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
+	// (a flagged verse: a flag before it, in the translation it's in; tapped: why)
+	el.querySelectorAll('.flagged').forEach(x => x.remove());
+	for (const n of s.needs) {
+		const line = [...el.querySelectorAll(`.verse[data-v="${n.v}"] .tr`)].find(x => noteKey(x.dataset.p) === n.tr);
+		if (!line || line.querySelector('.flagged')) continue;
+		const f = document.createElement('button'); f.className = 'flagged'; f.title = 'Needs correction'; f.innerHTML = ICON.flag;
+		f.onclick = () => openEdit(card, line.dataset.p); line.prepend(f);
+	}
 	el.querySelector('.edt .fl').innerHTML = s.needs.length ? `${ICON.flag}${s.needs.length}` : '';
 	el.querySelector('.edt span').textContent = ne ? `${ne} edit${ne === 1 ? '' : 's'}` : 'Edit';
 	if (card.rec) { // Yours, how many others have recorded, and this verse's voices to hear (yours first)
@@ -1982,7 +1987,7 @@ async function show(card, enter = 'in-up') {
 	el.classList.add(enter);
 	$('#loading')?.remove();
 	if (!card.rec && !tagging && card.kind === 'passage') speech.say(card); // (listening: this one, now)
-	if (wordTapped && !speech.on && !tagging && card.kind === 'passage') setTimeout(() => { if (current === card && !speech.on) bibleAudio.warm(activeText(card.b), card).catch(() => {}) }, 700);
+	if (wordTapped && !speech.on && !tagging && card.kind === 'passage') setTimeout(() => { if (current === card && !speech.on) bibleAudio.warm(primary(card.b), card).catch(() => {}) }, 700);
 }
 let wordTapped = false; // (you've tapped a word to hear it: the cards after are made ready for it)
 
@@ -1993,7 +1998,7 @@ function showEmpty() {
 	const any = Object.keys(S.liked).length;
 	if (S.view === 'record' || S.view === 'edits') {
 		const R = S.view === 'record', trs = activeTexts().map(t => label(t.path)).join(', ');
-		const [h, p] = R ? [rec.list.length ? 'That’s all of them' : 'All recorded', rec.list.length ? `You went through all ${rec.list.length.toLocaleString()} verses still to record.` : `Every verse of ${label(activeTr())} has your voice. Thank you!`]
+		const [h, p] = R ? [rec.list.length ? 'That’s all of them' : 'All recorded', rec.list.length ? `You went through all ${rec.list.length.toLocaleString()} verses still to record.` : `Every verse of ${label(rec.tr || S.trs[0])} has your voice. Thank you!`]
 			: !server() ? ['Edits need the comments server', 'People’s corrections are shared there (Settings → Comments server).']
 			: !S.auth ? ['Review people’s corrections', 'Sign in to see the corrections people suggest for your translations, before and after, and approve them or not.']
 			: [edList.length ? 'That’s all of them' : 'Nothing to review', `No more corrections, flagged verses or taggings to look at in ${esc(trs)}. (Your friends’ taggings come here, and changes people make to yours.) Thank you!`];
@@ -2461,11 +2466,9 @@ async function openListen(card) {
 	const s = sheet('Listening', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	const chip = (cls, v, on, l) => `<button class="chip ${cls}${on ? ' on' : ''}" data-v="${v}">${l}</button>`;
 	const draw = async () => {
-		const t = activeText(card.b), ts = activeTexts().filter(x => x.books.has(card.b));
+		const t = primary(card.b);
 		const {all, order} = await voicesOf(card, t), left = speech.sleepAt ? Math.max(1, Math.round((speech.sleepAt - Date.now()) / 6e4)) : 0;
-		body.innerHTML = `<div class="set">${ts.length > 1 ? `<h4>Translation</h4>
-			<div class="chips">${ts.map(x => chip('l-tr', esc(x.path), x === t, esc(label(x.path)))).join('')}</div>` : ''}
-			<h4>Speed</h4>
+		body.innerHTML = `<div class="set"><h4>Speed</h4>
 			<div class="chips">${RATES.map(r => chip('l-rate', r, r === (S.ttsRate || 1), r + '×')).join('')}</div>
 			<h4>When it’s read</h4>
 			<div class="chips">${chip('l-end', 'next', !S.loop && !S.listenStop, '⏭ On to the next')}${chip('l-end', 'loop', S.loop, '🔁 Repeat this')}${chip('l-end', 'stop', !S.loop && S.listenStop, '⏹ Stop')}</div>
@@ -2478,7 +2481,6 @@ async function openListen(card) {
 			<h4>This passage (${esc(label(t.path))})</h4>
 			${all.map(v => `<button class="lvoice${v === order[0] ? ' on' : ''}" data-k="${esc(v.key)}"><span>${v.kind === 'rec' ? '🎙' : v.kind === 'bible' ? '📖' : '📱'}</span><b>${esc(v.label)}</b>${v.kind === 'rec' && v.rec.dur ? `<small>${v.rec.dur}s</small>` : ''}</button>`).join('')}
 			${S.voice != null ? `<p class="legend">Keeping to ${esc(S.voice === 'bible' ? 'the audio Bible' : S.voice === 'phone' ? 'the phone’s voice' : S.voice || 'your recordings')} where there’s one · <a href="#" class="unpick">stop</a></p>` : '<p class="legend">Tap a voice to hear it; it’s kept to on the next cards, where it has them.</p>'}</div>`;
-		body.querySelectorAll('.l-tr').forEach(b => b.onclick = () => { S.ttsTr = b.dataset.v; card.voice = null; persist(); draw(); if (speech.on) speech.say(card) });
 		body.querySelectorAll('.l-rate').forEach(b => b.onclick = () => { S.ttsRate = +b.dataset.v; persist(); speech.rate(); draw() });
 		body.querySelectorAll('.l-end').forEach(b => b.onclick = () => { S.loop = b.dataset.v === 'loop'; S.listenStop = b.dataset.v === 'stop'; persist(); draw() });
 		body.querySelectorAll('.l-sleep').forEach(b => b.onclick = () => { const m = +b.dataset.v; speech.sleep(m); if (m) { toast(`Stops in ${m} minutes`); if (!speech.on) speech.toggle() } draw() });
@@ -2495,7 +2497,7 @@ async function openListen(card) {
 }
 
 // ---- Listening: the verse read aloud (the speech the phone has), then on to the next by itself ----
-// In the translation you choose (Settings: one of those you read); its language from its file's name
+// In your first translation; its language from its file's name
 // (km-ulb: Khmer). Long verses in sentences (some speech stops after a while otherwise). The screen
 // stays on while it reads. It reads on for half an hour at most, then asks if you're still there: what it reads
 // counts as read, so someone has to be listening.
@@ -2517,7 +2519,7 @@ const speech = (() => {
 		card = c; who = ''; kind = '';
 		syn?.cancel(); rec.pause(); bibleAudio.stop(); button();
 		if (!on || c?.kind !== 'passage') return;
-		const t = activeText(c.b), ch = await t.chapter(c.b, c.c);
+		const t = primary(c.b), ch = await t.chapter(c.b, c.c);
 		const {order} = await voicesOf(c, t);
 		if (card !== c || !on) return;
 		const next = nextOf(c), el = deck.querySelector('.card:last-child');
@@ -2581,7 +2583,7 @@ const speech = (() => {
 		rate() {
 			if (!on) return;
 			if (kind === 'rec') rec.playbackRate = S.ttsRate || 1;
-			else if (kind === 'bible') { const f = bibleAudio.frame(), c = card, t = activeText(c.b); bibleAudio.play(t, c, deck.querySelector('.card:last-child'), nextOf(c), {frame: f}).catch(e => console.warn(e)) }
+			else if (kind === 'bible') { const f = bibleAudio.frame(), c = card, t = primary(c.b); bibleAudio.play(t, c, deck.querySelector('.card:last-child'), nextOf(c), {frame: f}).catch(e => console.warn(e)) }
 			else say(card);
 		},
 		// A word tapped (span, in its line). Listening: from it on (the audio Bible, or the phone's voice; a recording has
@@ -2589,7 +2591,7 @@ const speech = (() => {
 		async word(span) {
 			const line = span.closest('.tr'), c = current;
 			if (!line || c?.kind !== 'passage') return false;
-			const t = activeText(c.b), el = deck.querySelector('.card:last-child'), ours = line.dataset.p === t.path;
+			const t = primary(c.b), el = deck.querySelector('.card:last-child'), ours = line.dataset.p === t.path;
 			if (on) {
 				if (card !== c || !ours) return false;
 				if (kind === 'bible') return bibleAudio.play(t, c, el, nextOf(c), {span, line});
@@ -2657,7 +2659,7 @@ async function openComments(card) {
 	const name = `${esc(bookName(card.b))} ${refText(card.b, card.c, card.v1, card.v2)}`;
 	const hint = `Add a comment${myName() ? ` as ${esc(myName())}` : ''}…`;
 	const trs = activeTexts().filter(t => t.books.has(card.b));
-	let ctr = sentKey(activeText(card.b).path); // (the translation your comment's about)
+	let ctr = sentKey(primary(card.b).path); // (the translation your comment's about)
 	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${sentKey(t.path)}">${esc(label(t.path))}</button>`).join('')}<button class="chip who-sees" title="Who sees your comment"></button></div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="1000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
 	let take = null, cancel = null, only = false;
 	const s = sheet(`Comments · ${name}`, '<div class="empty">Loading…</div>', {foot, onclose: () => cancel?.()});
@@ -2789,7 +2791,7 @@ async function openRecord(card, want) {
 	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b) && !isMine(t.path));
 	if (!ts.length) return toast('Recordings are shared, and this Bible is private');
 	speech.stop();
-	let tr = (ts.find(t => t.path === want) || ts.find(t => t === activeText(b)) || ts[0]).path, take = null;
+	let tr = (ts.find(t => t.path === want) || ts[0]).path, take = null;
 	const s = sheet(`Record · ${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {
 		foot: '<div class="recbar"><button class="mic-btn" title="Record">' + ICON.mic + '</button><span class="rec-t">Tap to record, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>',
 		onclose: () => cancel(),
@@ -2834,7 +2836,7 @@ async function openRecord(card, want) {
 async function openEdit(card, want) {
 	if (card?.kind !== 'passage') return;
 	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b)), vs = versesOf(b, c).filter(v => v >= card.v1 && v <= card.v2);
-	let tr = ts.find(t => t.path === (want || card.tr))?.path || activeText(b).path;
+	let tr = ts.find(t => t.path === (want || card.tr))?.path || primary(b).path;
 	const s = sheet(`Edit · ${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {foot: '<div class="compose"><span class="legend">{Braces}: words the translators added</span><button class="post">Save</button></div>'});
 	const body = s.querySelector('.sheet-body');
 	let d = await social.chapter(b, c, true);
@@ -2848,7 +2850,7 @@ async function openEdit(card, want) {
 				if (current?.kind === 'passage' && !current.rec && S.view !== 'tag') fillCounts(deck.querySelector('.card:last-child'), current);
 			} catch (e) { toast('Couldn’t send it: ' + e.message) }
 		};
-		el.innerHTML = needsHtml(xs) + (xs.some(n => n.mine) ? '' : `<button class="undo flagit">${ICON.flag}<span>Needs correction</span></button>
+		el.innerHTML = needsHtml(xs) + (xs.some(n => n.mine) ? '' : `<button class="flagit">${ICON.flag}<span>Needs correction</span></button>
 			<form hidden><input maxlength="300" placeholder="What’s wrong with it? (if you like)"><button class="btn">Flag it</button></form>`);
 		const f = el.querySelector('form'), bt = el.querySelector('.flagit');
 		if (f) { bt.onclick = () => { bt.hidden = true; f.hidden = false; f.firstElementChild.focus() }; f.onsubmit = e => { e.preventDefault(); post({why: f.firstElementChild.value.trim()}, isMine(tr) || !social.shared() ? 'Flagged, on this device' : 'Flagged, for others to correct') } }
@@ -2860,10 +2862,10 @@ async function openEdit(card, want) {
 			const o = ch.get(v), mine = S.edits[editKey(tr, b, c, v)];
 			const others = (d.edits || []).filter(e => e.tr === k && e.v === v && !e.mine);
 			return `<div class="edit" data-v="${v}"><div class="sec">${esc(label(tr))}${vs.length > 1 ? ` · ${v}` : ''}${mine != null ? ' · ✎ yours' : ''}</div>
+				<div class="needs"></div>
 				${o?.from != null ? `<div class="orig">${esc(label(S.collabs[tr].base))}: ${esc(spoken(o.from))}</div>` : ''}
 				<textarea rows="3" data-orig="${esc(o?.text || '')}"${o?.from != null ? ' placeholder="Your translation"' : ''}>${esc(mine ?? o?.text ?? '')}</textarea>
 				${mine != null ? `<div class="orig">Was: ${o?.html || ''} <button class="undo back">Put it back</button></div>` : ''}
-				<div class="needs"></div>
 				${others.map(e => `<div class="comment"><div class="av" style="background:hsl(${hue(e.name)} 55% 48%)">${esc((e.name || '?')[0].toUpperCase())}</div>
 					<div class="c-main"><div class="c-name">${esc(e.name || 'Anonymous')}<small>${ago(e.ts)}${e.up || e.down ? ` · ✓ ${e.up} · ✗ ${e.down}` : ''}</small></div><div class="c-text plain">${esc(e.text)}</div><button class="use" data-t="${esc(e.text)}">Use this</button></div></div>`).join('')}
 			</div>`;
@@ -3327,7 +3329,7 @@ async function openSettings() {
 		<div class="chips">${uis.map(l => { const d = Object.keys(ab).find(k => ab[k][0] === l); return `<button class="chip ui-l${(S.ui || 'en') === l ? ' on' : ''}" data-l="${l}" translate="no">${UI_NAME[l] || (d ? d[0].toUpperCase() + d.slice(1) : l)}</button>` }).join('')}</div>
 		<h4>Bibles</h4>
 		<div class="rows" id="mine"></div>
-		<p class="legend">Shown together, in this order: the first is the one you read by.</p>
+		<p class="legend">Shown together, in this order: the first is the one you read, listen, record and correct in.</p>
 		<input type="search" class="trq" id="trq" placeholder="Add a Bible: a language, a name" autocomplete="off">
 		<div class="rows" id="found"></div>
 		<button class="btn" id="mineNew">+ Open a file of your own</button>
@@ -3342,7 +3344,7 @@ async function openSettings() {
 		<div class="chips" style="margin-top:6px"><button class="chip gl-c" title="Each Hebrew and Greek word’s meaning in English, under it">Glosses under the Hebrew and Greek</button></div>
 		<div class="chips" style="margin-top:6px"><button class="chip ord-c" data-v="canon">Bible order</button><button class="chip ord-c" data-v="chrono">Chronological</button></div>
 		<div class="row"><button class="btn" id="szm">A−</button><span id="szv">${S.size}px</span><button class="btn" id="szp">A+</button></div>
-		<p class="legend">Listening (its speed, translation, whose voice, a sleep timer): hold Listen on a card.</p>
+		<p class="legend">Listening (its speed, whose voice, a sleep timer): hold Listen on a card.</p>
 		<h4>Picture quality</h4>
 		<div class="chips"><button class="chip qu" data-v="low">Low</button><button class="chip qu" data-v="mid">Medium</button><button class="chip qu" data-v="high">High</button></div>
 		<p class="legend">The moving background and the Bible palace: lower is easier on the battery, higher is sharper and smoother.</p>

@@ -176,7 +176,7 @@ i18n.add({
 	// Settings (since streamlining)
 	'Translations': 'ការបកប្រែ', 'Change translations and commentaries': 'ប្តូរការបកប្រែ និងសេចក្តីអធិប្បាយ', 'Translation': 'ការបកប្រែ', 'More': 'ច្រើនទៀត',
 	'Shown together, in the order you tap them. Commentaries show in each verse’s comments.': 'បង្ហាញជាមួយគ្នា តាមលំដាប់ដែលអ្នកប៉ះ។ សេចក្តីអធិប្បាយបង្ហាញក្នុងមតិនៃខនីមួយៗ។',
-	'Listening (its speed, translation, whose voice, a sleep timer): hold Listen on a card.': 'ការស្តាប់ (ល្បឿន ការបកប្រែ សំឡេងរបស់អ្នកណា ម៉ោងឈប់)៖ ចុចជាប់លើ «ស្តាប់» នៅលើកាត។',
+	'Listening (its speed, whose voice, a sleep timer): hold Listen on a card.': 'ការស្តាប់ (ល្បឿន សំឡេងរបស់អ្នកណា ម៉ោងឈប់)៖ ចុចជាប់លើ «ស្តាប់» នៅលើកាត។',
 	'None: comments stay on this device': 'គ្មាន៖ មតិនៅលើឧបករណ៍នេះ',
 	// Listening (holding Listen)
 	'Listening': 'ការស្តាប់', 'Speed': 'ល្បឿន', 'When it’s read': 'ពេលអានចប់',
@@ -332,5 +332,6 @@ i18n.add({
 	'High': 'ខ្ពស់',
 	'The moving background and the Bible palace: lower is easier on the battery, higher is sharper and smoother.': 'ផ្ទៃខាងក្រោយដែលមានចលនា និងវិមានព្រះគម្ពីរ៖ ទាបជាងសន្សំថ្ម ខ្ពស់ជាងច្បាស់ និងរលូនជាង។',
 	'Correct it, or say it needs correcting': 'កែវា ឬប្រាប់ថាវាត្រូវការកែ', 'Needs correction': 'ត្រូវការកែ', 'What’s wrong with it? (if you like)': 'មានអ្វីខុស? (បើចង់ប្រាប់)', 'Flag it': 'ដាក់សញ្ញា', 'Take it back': 'ដកវិញ', 'Flagged, for others to correct': 'បានដាក់សញ្ញា ដើម្បីឲ្យអ្នកដទៃកែ', 'Flagged, on this device': 'បានដាក់សញ្ញា នៅលើឧបករណ៍នេះ', 'Taken back': 'បានដកវិញ',
-	'Still listening?': 'នៅស្តាប់ឬទេ?', 'It pauses after 30 minutes.': 'វាផ្អាកក្រោយ ៣០ នាទី។', 'Resume': 'បន្ត'
+	'Still listening?': 'នៅស្តាប់ឬទេ?', 'It pauses after 30 minutes.': 'វាផ្អាកក្រោយ ៣០ នាទី។', 'Resume': 'បន្ត',
+	'Shown together, in this order: the first is the one you read, listen, record and correct in.': 'បង្ហាញជាមួយគ្នា តាមលំដាប់នេះ៖ ទីមួយគឺសម្រាប់អាន ស្តាប់ ថត និងកែ។'
 });

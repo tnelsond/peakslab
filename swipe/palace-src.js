@@ -1960,7 +1960,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	async function aloud(o, [b, c, kind], q) {
 		const me = va.on = {}; bibleAudio.unlock();
 		try {
-			const tx = activeText(b), ch = await tx.chapter(b, c), vs = [...ch.keys()].filter(v => ch.get(v).text).sort((x, y) => ch.get(x).text.length - ch.get(y).text.length), v = vs[Math.random() * Math.ceil(vs.length * (.2 + .8 * q)) | 0], s = spoken(ch.get(v).text).trim();
+			const tx = primary(b), ch = await tx.chapter(b, c), vs = [...ch.keys()].filter(v => ch.get(v).text).sort((x, y) => ch.get(x).text.length - ch.get(y).text.length), v = vs[Math.random() * Math.ceil(vs.length * (.2 + .8 * q)) | 0], s = spoken(ch.get(v).text).trim();
 			if (va.on !== me) return;
 			await speech.aloud(tx, {b, c, v1: v, v2: v}, kind, s, () => { if (va.on !== me) return; bubble(o, `${s.length > 180 ? s.slice(0, s.lastIndexOf(' ', 180)) + '…' : s} (${bookName(b)} ${c}:${v})`); o.say.till = Infinity });
 			if (va.on === me && o.say) o.say.till = performance.now() + 900; wake();
