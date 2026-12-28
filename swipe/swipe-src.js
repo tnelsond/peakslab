@@ -3580,8 +3580,8 @@ setTimeout(() => {
 		}
 		if (!S.helped) help(); else askNotes();
 		here.check();
-		const pal = new URLSearchParams(location.search).get('palace'); // (?palace: straight in; =demo: as if everything were read)
-		if (pal != null) { $('#help')?.remove(); openPalace(CANON.includes(pal) ? pal : undefined, pal === 'demo' ? {demo: 'all'} : {}) }
+		const pal = new URLSearchParams(location.search).get('palace'); // (?palace: straight in; =demo: as if everything were read; =animaltest: so, and a pretend pet to try everything with)
+		if (pal != null) { $('#help')?.remove(); openPalace(CANON.includes(pal) ? pal : pal === 'animaltest' ? 'hall' : undefined, pal === 'demo' ? {demo: 'all'} : pal === 'animaltest' ? {demo: 'all', lab: true} : {}) }
 		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 		keepOffline().catch(e => console.warn('Keeping it offline:', e));

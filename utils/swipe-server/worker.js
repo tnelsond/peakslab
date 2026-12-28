@@ -348,7 +348,7 @@ export default {
 				const code = url.searchParams.get('code'), who = code ? await friend(db, user.id, code) : user.id;
 				if (!who) return bad(req, 'Not your friend', 404);
 				const [u, p, ns] = await db.batch([db.prepare('SELECT name FROM users WHERE id = ?').bind(who), db.prepare('SELECT data FROM palaces WHERE id = ?').bind(who),
-					db.prepare("SELECT id, room, name, text, ts, device = ?2 AS mine FROM notes WHERE owner = ?1 AND hidden = 0 AND (room != 'pet' OR (?1 = ?2 AND ts > ?3)) ORDER BY ts DESC LIMIT 700").bind(who, user.id, Date.now() - 30 * 864e5)]); // (what's been fed to their pets: only for them, for 30 days)
+					db.prepare("SELECT id, room, name, text, ts, device = ?2 AS mine FROM notes WHERE owner = ?1 AND hidden = 0 AND (room != 'pet' OR ts > ?3) ORDER BY ts DESC LIMIT 700").bind(who, user.id, Date.now() - 30 * 864e5)]);
 				const data = p.results[0]?.data ? JSON.parse(p.results[0].data) : null, theirs = who !== user.id, closed = data?.closed || []; // (closed: the rooms only they see: their boards too; no palace: no visitors, no messages)
 				// (room: only what's in it, as a visitor walks: its walls (and the verses hung there from others); hall: the palace too, but
 				// what's on the other walls. None, or an older app: all of it)
@@ -360,8 +360,11 @@ export default {
 					const of = new Set([room, ...Object.values(ws[room]?.pin || {}).filter(k => k.includes(' ')).map(k => k.split(' ')[0])]);
 					for (const k of WALLS) walls[k] = Object.fromEntries(Object.entries(data[k] || {}).filter(([r]) => k === 'walls' ? r === room : of.has(r)));
 				}
+				// (what friends have fed their pets, for 30 days: whole for them, among the notes; a visitor's told when each was fed, and what only if it was by them)
+				const fed = theirs ? ns.results.filter(x => x.room === 'pet').map(x => { const [, pet, ...what] = x.text.split(' '); return [pet, x.ts, x.mine ? what.join(' ') : ''] }) : undefined;
+				if (theirs) ns.results = ns.results.filter(x => x.room !== 'pet');
 				if (room) ns.results = ns.results.filter(x => x.room === (room === 'hall' ? 'guests' : room));
-				return json(req, {name: u.results[0]?.name || '', data: room && data ? walls : data, notes: ns.results.filter(x => !theirs || data && !closed.includes(x.room)).map(x => ({...x, id: String(x.id), mine: !!x.mine}))});
+				return json(req, {name: u.results[0]?.name || '', fed, data: room && data ? walls : data, notes: ns.results.filter(x => !theirs || data && !closed.includes(x.room)).map(x => ({...x, id: String(x.id), mine: !!x.mine}))});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/viewers') { // Which of your friends have been in a chapter, the day each last was
 				if (!user) return bad(req, 'Sign in first', 401);

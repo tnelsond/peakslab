@@ -723,7 +723,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const d = {seen: {}, share: {}, times: {}, verses: {}, walls: {}, put: {}, rooms: Object.fromEntries(Object.entries(K().rooms).filter(([k]) => !isShut(k))), closed: CANON.filter(isShut), queue: [], bag: [...K().queue, ...K().bag]};
 		// (what stands in a room only you see: not sent)
 		for (const x of all_().flatMap(own)) { const p = K().put[x.key], here = p && exists(p.at) ? p.at : home(x.key); if (x.won && !isShut(here)) { d.seen[x.key] = x.level || 1; if (p) d.put[x.key] = p } }
-		d.bag = d.bag.filter(k => d.seen[k]); if (!lab) d.pets = pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0)).map(p => { const {cap, day} = how(p); return {id: p.id, nm: p.name || '', ...lookOf(p), fl: [+(p.f ?? 1).toFixed(2), p.fts || p.born, cap, day]} }); if (!lab) d.rip = pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)]);
+		d.bag = d.bag.filter(k => d.seen[k]); if (!lab) d.pets = pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0)).map(p => { const {cap, day} = how(p); return {id: p.id, nm: p.name || '', ...lookOf(p), fl: [+(p.f ?? 1).toFixed(2), p.fts || p.born, cap, day, Math.max(p.born, p.ate || 0, tally(p.id).last || 0)], born: p.born, sd: seedOf(p), lk: likes(p).map(xs => xs.filter(([k]) => !isShut(k)))} }); d.tz = new Date().getTimezoneOffset(); if (!lab) d.rip = pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)]);
 		const pins = new Set(Object.entries(K().walls).flatMap(([b, w]) => Object.values(w.pin).map(k => k.includes(' ') ? k : `${b} ${k}`)));
 		const mineOpen = cats().filter(c => !isShut('my:' + c.id)); d.cats = mineOpen.map(c => [c.id, c.name]); d.texts = {};
 		for (const b of [...CANON.filter(b => has(b) && !isShut(b)), ...mineOpen.map(c => 'my:' + c.id), ...HALLS]) {
@@ -739,10 +739,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	let later = 0;
 	const mineShown = () => social.shared() && !!S.auth;
 	function publish(wait = 3000) {
-		clearTimeout(later);
+		clearTimeout(later); if (lab) return;
 		if (mineShown()) later = setTimeout(async () => {
 			const data = L.shut ? null : asMe(() => { shares.clear(); counts.clear(); return snapshot() }), s = S.auth?.id + JSON.stringify(data), k = [...s].reduce((h, c) => (h * 33 ^ c.charCodeAt(0)) >>> 0, 5381) + '.' + s.length; // (kept: the same isn't sent again the next time either)
-			if (!S.auth || k === L.sent) return;
+			if (!S.auth || lab || k === L.sent) return;
 			try { await social.send('palace', {data}); L.sent = k; save('swipe-palace', L) } catch (e) { console.warn('Palace not sent:', e.message) }
 		}, wait);
 	}
@@ -769,6 +769,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const onWalls = key => guest?.d.n ? guest.d.n[key] || 0 : versesFor(key).length;
 	// To a friend's (true: you're there). 'pretend': one made up, to try it with
 	async function callOn(code, name) {
+		if (lab) { lab = null; publish() } // (nothing pretend for theirs)
 		let d, ns;
 		if (code === 'pretend') {
 			[d, ns] = [structuredClone(asMe(() => { demo = 'half'; return snapshot() })), [{id: 'p1', room: 'guests', name: 'Ruth', text: 'What a lovely palace!', ts: Date.now() - 9e6}, {id: 'p2', room: 'gen', name: 'Boaz', text: 'I like where you put the ark.', ts: Date.now() - 9e7}]];
@@ -776,7 +777,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		} else {
 			const j = await fetchPalace(code, 'hall').catch(e => { throw e.offline ? new Error('Not visited yet: it needs a connection') : e });
 			if (!j.data) throw new Error(`${name} hasn’t opened a palace yet`);
-			[d, ns, name] = [blank(j.data), await withWaiting(j, code), j.name || name];
+			[d, ns, name] = [blank(j.data), await withWaiting(j, code), j.name || name]; d.fed = Array.isArray(j.fed) ? j.fed : [];
+			for (const [id, ts, what] of d.fed) { const p = what && (Array.isArray(d.pets) ? d.pets : []).find(p => p?.id === id); if (p && ts > num_(p.fl?.[1])) { const [b, c, h, e] = what.split(' '); eatTheirs(p, {b, c: +c, h: h === '-' ? '' : h, e}) } } // (what you've fed it, and their app hasn't yet)
 			for (const k of ['share', 'times', 'verses']) d[k] ||= {};
 		}
 		leave({code, name, d, got: code === 'pretend' ? null : new Set()}, ns);
@@ -790,12 +792,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		shares.clear(); counts.clear(); mine = null; arrive(); go('hall');
 	}
 	// (then what has to be asked for: the recordings, and yours: the messages)
-	const petNews = by => { const s = mourn(), w = mourn(true); if (s && s !== w) toast(s); else if (by || w) toast(by || w) };
+	const petNews = () => { const s = mourn(); if (s) toast(s) };
 	async function arrive() {
 		const at = guest, still_ = () => el && guest === at;
 		const again = () => { if (still_() && !carry && !going) enter(place_.key, null, true) };
 		loadTaped().then(rs => { if (!still_()) return; tapes(rs); if (taped.has(place_.key) || place_.key === 'hall') again() }).catch(e => console.warn('Recordings:', e));
-		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; const by = lab ? '' : fedBy(ns); ns = ns.filter(x => x.room !== 'pet'); petNews(by); if (by && !ns.length) again(); notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
+		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; const by = !lab && fedBy(ns); ns = ns.filter(x => x.room !== 'pet'); petNews(); if (by && !ns.length) again(); notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
 	}
 	const hasNotes = () => !!guest || !!demo || mineShown();
 	const notesIn = room => notes.filter(x => x.room === room), fresh_ = room => !guest && !demo ? notesIn(room).filter(x => !x.mine && x.ts > (L.read?.[room] || 0)).length : 0;
@@ -1082,7 +1084,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		};
 		if (key === 'hall' && hasNotes()) board(N_, N_.doors.length > 1 ? 0 : 2.3, 'guests'); // (straight ahead, between the doors)
 		// A stone for each pet that died, its name on it, where it used to rest
-		if (key === 'hall' && (!demo || lab)) for (const [nm, k, n] of guest ? (Array.isArray(guest.d.rip) ? guest.d.rip.slice(0, 12) : []) : pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)])) {
+		if (key === 'hall' && (!demo || lab)) for (const [nm, k, n] of guest ? [...(Array.isArray(guest.d.rip) ? guest.d.rip.slice(0, 12) : []), ...theirPets().filter(d => d.died).map(d => [d.nm, d.k, +d.id.slice(1)])] : pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)])) {
 			if (!PETS[k]) continue;
 			const [px, pz] = SPOTS[((+n || 1) - 1) % SPOTS.length], ry = Math.atan2(-px, 5 - pz), c = 0x9a958c, to = (a, b, d) => [px + a * Math.cos(ry) + d * Math.sin(ry), b, pz - a * Math.sin(ry) + d * Math.cos(ry)], name = String(nm).slice(0, 24);
 			at(px, 0, pz, ry, 1, () => { box(0, 0, .02, .86, .1, .4, dim(c, .8), BLOCK); cut([[-.34, .1], [.34, .1], [.34, .62], [.26, .8], [.13, .89], [0, .92], [-.13, .89], [-.26, .8], [-.34, .62]], -.07, .14, c, BLOCK); for (const [a, b] of [[-.32, 0xffffff], [.33, 0xf4c0d0], [.24, 0xffe27a]]) { rod([a, .1, .16], [a, .22, .17], .008, 0x4a7a3a); ball(a, .24, .17, .035, b, PLAIN, .025, .035, 5) } });
@@ -1442,13 +1444,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		document.exitPointerLock?.();
 		const mail = room => fresh_(room) ? `${fresh_(room)} new` : '', local = /^(localhost|127\.)/.test(location.hostname);
 		const friends = [...(local ? [{code: 'pretend', name: 'Naomi (pretend)'}] : []), ...(S.auth && social.shared() ? friendsKept()?.friends || [] : [])].filter(f => f.code !== guest?.code);
-		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + (guest ? '' : pets().filter(p => p.born && !died(p)).map(p => `<button class="pal-row" data-pet="${p.id}"><span>🐾</span><span translate="no">${esc(p.name || i18n.tr(PETS[p.k][0]))}</span><small>${mood(how(p))}</small></button>`).join('')) + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[isShut(b) && (guest || mineShown()) ? '🔒' : '', mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
+		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + (guest ? '' : pets().filter(p => p.born && !died(p)).map(p => `<button class="pal-row" data-pet="${p.id}"><span>🐾</span><span translate="no">${esc(p.name || i18n.tr(PETS[p.k][0]))}</span><small><span>${mood(how(p))}</span> · <span>${with_(p.id) ? 'Here' : haunt(p)[0] === 'you' ? 'With you' : roomName(haunt(p)[0])}</span></small></button>`).join('')) + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[isShut(b) && (guest || mineShown()) ? '🔒' : '', mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
 			+ (guest && !myCats().length ? '' : `<div class="sec">${guest ? `${esc(guest.name)}’s own wing` : 'Your own wing'}</div>${myCats().map(c => `<button class="pal-row" data-k="my:${c.id}"><span>🚪</span><span translate="no">${esc(c.name)}</span><small>${isShut('my:' + c.id) ? '🔒 · ' : ''}${onWalls('my:' + c.id)}</small></button>`).join('')}${guest ? '' : '<div class="row" style="margin-top:8px"><button class="btn" id="newRoom">A new room</button></div>'}`)
 			+ (friends.length ? `<div class="sec">Your friends’ palaces</div>${friends.map(f => `<button class="pal-row" data-f="${esc(f.code)}"><span>🏛</span><span>${esc(f.name)}</span></button>`).join('')}` : '')
 			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>');
 		s.classList.add('pal-map');
 		if (s.querySelector('#newRoom')) s.querySelector('#newRoom').onclick = () => { s.close(); makeRoom() };
-		s.querySelectorAll('[data-pet]').forEach(b => b.onclick = () => { s.close(); openPet(b.dataset.pet) });
+		s.querySelectorAll('[data-pet]').forEach(b => b.onclick = () => { s.close(); const p = pets().find(p => p.id === b.dataset.pet), at_ = haunt(p)[0]; with_(p.id) || at_ === 'you' ? openPet(p.id) : go(at_) }); // (over to it)
 		s.querySelector('#how').onclick = () => { s.close(); explain() };
 		s.querySelectorAll('[data-f]').forEach(r => r.onclick = () => callOn(r.dataset.f, r.lastElementChild.textContent).then(() => s.close(), e => toast(e.message)));
 		if (s.querySelector('#shut')) s.querySelector('#shut').onclick = () => { L.shut = !L.shut; keep(); s.close(); toast(L.shut ? 'Your palace is closed to visitors' : 'Your friends can visit your palace') };
@@ -1544,7 +1546,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 	const beastsIn = (b, c) => { const s = HAS[CANON.indexOf(b)] || '', n = [3, 2, 1].reduce((n, i) => n << 6 | B64.indexOf(s[c * 3 - i]), 0); return n > 0 ? Object.keys(GROWS).filter((_, i) => n >> i & 1) : [] };
 	const mix = (a, b, t) => [16, 8, 0].reduce((o, s) => o | Math.round((a >> s & 255) * (1 - t) + (b >> s & 255) * t) << s, 0);
-	// (the lab, on this computer only: a pretend pet, its clock (skew) and what it's been fed (t) set by hand)
+	// (the lab: a pretend pet, its clock (skew) and what it's been fed (t) set by hand)
 	let lab = null;
 	const PS = () => lab || S, clock = () => Date.now() + (lab?.skew || 0), savePets = () => { if (!lab) { persist(); keep() } };
 	const pets = () => Object.entries(PS().pets || {}).map(([id, p]) => ({id, ...p})).sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
@@ -1575,7 +1577,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	function eat(o, {b, c, h, e}) {
 		o.n++; for (const x of h) o.c[x] = (o.c[x] || 0) + 1 / h.length;
-		if (e) { o.e++; if (e !== 'r') (o.said ||= []).push([b, c, e]) } o.fed.push([b, c]);
+		if (e) { o.e++; if (e !== 'r') (o.said ||= []).push([b, c, e]) } o.fed.push([b, c]); (o.b ||= {})[b] = (o.b[b] || 0) + 1;
 		for (const x of beastsIn(b, c)) o.t[x] = (o.t[x] || 0) + 1;
 	}
 	const stageOf = n => STAGES.findLast(s => n >= s[0]);
@@ -1606,7 +1608,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (!food().some(y => y.b === x.b && y.c === x.c && y.ts === x.ts)) return toast('That’s gone bad');
 		const was = h.stage;
 		(PS().meals ||= {})[`${x.ts} ${p.id} ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}`] = 1; if (lab) eat(lab.t, x);
-		setPet(p.id, {f: Math.max(0, h.f) + 1, fts: clock(), ate: clock()});
+		setPet(p.id, {f: Math.max(0, h.f) + 1, fts: clock(), ate: clock(), rooms: {...p.rooms, [place_.key]: (p.rooms?.[place_.key] || 0) + 1}});
 		const now = how({...p, ...PS().pets[p.id]}).stage; joy(2200, p.id); speak(p, true);
 		if (now !== was) toast(`${p.name} has grown: ${i18n.tr(now)}`);
 		return true;
@@ -1708,31 +1710,70 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const SPOTS = [-67.5, -112.5, -22.5, -157.5, 22.5, 157.5, 67.5, 112.5, -45, -135, 180, 0].map((a, i) => [Math.cos(a * Math.PI / 180) * (i < 8 ? 3.75 : 2.7), Math.sin(a * Math.PI / 180) * (i < 8 ? 3.75 : 2.7)]); // (each its own, by its number)
 	const forward = (a, d) => [x + Math.sin(yaw + a) * d, z - Math.cos(yaw + a) * d];
 	function gather(P, stay) {
-		const was = stay && beings.find(b => !b.rest && !b.egg); beings = [];
+		const was = stay ? beings : [], hall = P.key === 'hall', now = performance.now(); beings = [];
 		const add = (o, hot) => { o.hot = {x: o.x, y: .5, z: o.z, r: .5, far: 6, pet: 1, raw: !!o.p.name, ...hot}; P.hots.push(o.hot); beings.push(o); return o };
-		if (guest) { // (all of theirs in the hall, the one that goes about with them in front)
-			if (P.key === 'hall') (Array.isArray(guest.d.pets) ? guest.d.pets.slice(0, 12) : []).forEach((d, i) => {
-				const look = theirPet(d), name = String(d?.nm || '').slice(0, 24), id = /^e\d{1,2}$/.test(d?.id) ? d.id : ''; if (!look || !id) return;
-				const [px, pz] = i ? SPOTS[(id.slice(1) - 1) % SPOTS.length] : [1.6, 2.2], o = add({p: {name, id, k: look.k}, look, rest: !!i, x: px, z: pz, ry: Math.atan2(-px, 5 - pz)}, {name: name || PETS[look.k][0], sub: PETS[look.k][0], verb: 'Pet it', act: () => { o.joy = performance.now() + 2200; bubble(o, i18n.tr(PETS[look.k][3]) + '!') }, alt: ['Feed it', () => feedTheirs(o, d)]});
-			});
+		// (where it is in the room: where it was, beside you, or a spot of its own)
+		const put = (p, mode) => {
+			const w = was.find(b => b.p.id === p.id && !b.egg), i = beings.filter(b => b.mode === 'you').length, a = chance(p.id + P.key + p.k) * 6.3;
+			const [px, pz] = w ? [w.x, w.z] : mode === 'you' ? forward(.5 + i * .5, 2.3) : hall ? SPOTS[(p.id.slice(1) - 1) % SPOTS.length] : [Math.cos(a) * 2.4, Math.sin(a) * 2.4];
+			return {p, mode: w?.mode === 'roam' && mode === 'sleep' ? 'roam' : mode, x: px, z: pz, hx: w?.hx ?? px, hz: w?.hz ?? pz, ry: w?.ry ?? (mode === 'you' ? yaw : Math.atan2(-px, (hall ? 5 : 0) - pz)), gx: px, gz: pz, next: now + 1500 + Math.random() * 4000, walk: 0, joy: w?.joy, say: w?.say};
+		};
+		if (guest) { // (theirs, about their palace as they are when they're not with them)
+			for (const d of theirPets()) {
+				if (d.died || d.at !== P.key) continue;
+				const o = add({...put(d, d.mode === 'you' ? 'roam' : d.mode), look: theirPet(d), how: d}, {name: d.nm || PETS[d.k][0], raw: !!d.nm, sub: mood(d), verb: 'Pet it', act: () => { if (o.mode === 'sleep') o.mode = 'roam'; o.joy = performance.now() + 2200; bubble(o, i18n.tr(PETS[d.k][3]) + '!') }, alt: ['Feed it', () => feedTheirs(o, d)]});
+				nudge(o);
+			}
 			return;
 		}
 		if (demo && !lab) return;
-		const mine = yours(), rest = P.key === 'hall' ? pets().filter(p => p.id !== mine?.id && !died(p)) : [];
-		rest.forEach(p => {
-			const [px, pz] = SPOTS[(p.id.slice(1) - 1) % SPOTS.length], ry = Math.atan2(-px, 5 - pz);
-			if (!p.born) { const ready = clock() >= p.hatch, o = add({p, egg: true, ready, x: px, z: pz, ry}, {name: 'An egg', sub: ready ? 'It’s cracking!' : p.hatch - clock() < 24 * HOUR ? 'Something’s moving in it' : 'Warm, and quiet', verb: ready ? 'See what it is' : 'Keep it warm', act: () => ready || clock() >= p.hatch ? hatch(p) : (o.joy = performance.now() + 1500, wake())}); return }
-			refresh(add({p, look: lookOf(p), rest: true, x: px, z: pz, ry}, {name: p.name || PETS[p.k][0], verb: p.name ? 'Pet it' : 'Name it', act: () => p.name ? petIt(p.id) : nameIt(p), alt: ['Feed it', () => openPet(p.id)]}));
-		});
-		if (!mine) return;
-		const [ax, az] = forward(.5, 2.3), o = add({p: mine, look: lookOf(mine), x: was?.x ?? ax, z: was?.z ?? az, ry: was?.ry ?? yaw, gx: was?.x ?? ax, gz: was?.z ?? az, next: 0, walk: 0, joy: was?.joy, say: was?.say},
-			{name: mine.name || PETS[mine.k][0], verb: mine.name ? 'Pet it' : 'Name it', act: () => mine.name ? petIt(mine.id) : nameIt(mine), alt: ['Feed it', () => openPet(mine.id)]});
-		nudge(o); refresh(o);
+		for (const p of pets()) {
+			if (!p.born) {
+				if (!hall) continue;
+				const [px, pz] = SPOTS[(p.id.slice(1) - 1) % SPOTS.length], ready = clock() >= p.hatch, o = add({p, egg: true, ready, x: px, z: pz, ry: Math.atan2(-px, 5 - pz)}, {name: 'An egg', sub: ready ? 'It’s cracking!' : p.hatch - clock() < 24 * HOUR ? 'Something’s moving in it' : 'Warm, and quiet', verb: ready ? 'See what it is' : 'Keep it warm', act: () => ready || clock() >= p.hatch ? hatch(p) : (o.joy = performance.now() + 1500, wake())});
+				continue;
+			}
+			if (died(p)) continue;
+			const [at_, mode] = haunt(p); if (at_ !== 'you' && at_ !== P.key) continue;
+			const o = add(put(p, mode), {name: p.name || PETS[p.k][0], verb: p.name ? 'Pet it' : 'Name it', act: () => p.name ? petIt(p.id) : nameIt(p), alt: ['Feed it', () => openPet(p.id)]});
+			nudge(o); refresh(o);
+		}
 	}
-	const with_ = id => beings.find(b => !b.egg && (id ? b.p.id === id : !b.rest));
-	const refresh = o => { if (guest) return; o.p = pets().find(p => p.id === o.p.id) || o.p; o.look = lookOf(o.p); o.how = how(o.p); o.hot.sub = mood(o.how); if (target === o.hot) target = null; wake() };
+	// ---- What it's like: each has a temper of its own, and is about the palace as it likes: with you, in the hall, in the rooms
+	// of the books it's been fed, or where you feed it; which, by the time of day; asleep at night (some, by day). Every 3
+	// hours it may be somewhere else. Called, it's with you for an hour; the day it hatches, too; starving, it lies in the hall ----
+	const chance = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); return ((h ^ h >>> 16) >>> 0) / 4294967296 };
+	// [how much it likes to be with you, in the hall, in the rooms it knows; how near it comes; how restless it is; how much it talks]
+	const TEMPERS = [[5, 1, 2, 1.5, 1, 1.2], [2, 1, 6, 2.4, 1.7, 1], [2, 5, 1.5, 2, .5, .8], [.8, 1, 5, 3.6, 1.2, .5], [3, 1.5, 3, 1.8, 2.2, 2]], BYDAY = ['lion', 'raven', 'leviathan', 'lizard']; // (those asleep by day)
+	const seedOf = p => p.sd ?? +chance(p.id + p.k + p.born).toFixed(4), temper = p => TEMPERS[seedOf(p) * TEMPERS.length | 0], most_ = (o, n) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).slice(0, n);
+	const likes = p => p.lk || [most_(tally(p.id).b, 6), most_(p.rooms, 4)]; // ([[the books it's been fed most, how many]], [[where, how many]])
+	function haunt(p, t = clock(), h_ = p.lk ? p : how(p)) {
+		if (lab && !lab.free && !p.lk || t - (p.on || 0) < HOUR || t - p.born < DAY) return ['you', 'you'];
+		if (h_.weak) return ['hall', 'sleep'];
+		const l = new Date(t - (p.tz ?? new Date(t).getTimezoneOffset()) * 6e4), h = l.getUTCHours(), sd = seedOf(p), slot = `${sd} ${l.toISOString().slice(0, 10)} ${h / 3 | 0}`, [you, hall, out] = temper(p);
+		const ok = ([k]) => exists(k) && !/^my:|^mine$/.test(k) && (!ROOMS[k] || has(k)), [ate, fedAt] = likes(p).map(xs => xs.filter(ok)), sum = xs => xs.reduce((n, x) => n + x[1], 0) || 1;
+		if ((BYDAY.includes(p.k) ? h >= 9 && h < 17 : h >= 21 || h < 5) && chance('z' + slot) > .12) return [out > hall && ate[0] ? ate[0][0] : 'hall', 'sleep'];
+		// (in the morning, where it's fed; by day, among its books; in the evening, with you, or by the others in the hall)
+		const am = h >= 5 && h < 10, pm = h >= 17, xs = [['you', you * (pm ? 1.8 : 1) * (h_.hungry ? 1.5 : 1) * (h_.shy ? .25 : 1)], ['hall', hall * (pm ? 1.6 : 1)], ...ate.map(([k, n]) => [k, out * (am || pm ? .6 : 1.3) * n / sum(ate)]), ...fedAt.map(([k, n]) => [k, out * (am ? 1.4 : .4) * n / sum(fedAt)])];
+		let r = chance(slot) * xs.reduce((n, x) => n + x[1], 0); const at_ = (xs.find(x => (r -= x[1]) <= 0) || xs[0])[0];
+		return [at_, at_ === 'you' ? 'you' : 'roam'];
+	}
+	const roomName = k => k === 'hall' ? 'The great hall' : /^w\d$/.test(k) ? WINGS[k[1]][0] : bookName(k);
+	// A friend's pets as they are now, though they've been away: what's been fed them since (by you, or others) counted
+	function theirPets() {
+		return (Array.isArray(guest?.d.pets) ? guest.d.pets : []).slice(0, 12).filter(d => theirPet(d) && /^e\d{1,2}$/.test(d.id)).map(d => {
+			const [f0, fts, cap, day, ate] = (Array.isArray(d.fl) ? d.fl : [0, 0, 3, 2]).map(num_), life = PETS[d.k][5] * DAY, now = Date.now(), nm = String(d.nm || '').slice(0, 24); let f = f0, at_ = fts, last = Math.max(ate || 0, fts ? 0 : now) || fts, gone = false;
+			for (const [, ts] of (guest.d.fed || []).filter(x => x[0] === d.id && x[1] > at_).sort((a, b) => a[1] - b[1])) { if (ts - last > life) break; f = Math.min(cap, Math.max(0, f - (ts - at_) / DAY * day) + 1); at_ = last = ts }
+			gone = now - last > life; f -= (now - at_) / DAY * day;
+			const x = {...d, nm, p: 0, name: nm, tz: num_(guest.d.tz), sd: Math.max(0, Math.min(.9999, num_(d.sd))), lk: [0, 1].map(i => (Array.isArray(d.lk?.[i]) ? d.lk[i] : []).slice(0, 6).filter(x => typeof x?.[0] === 'string' && !isShut(x[0])).map(x => [x[0], num(x[1])])), born: num_(d.born), on: 0, died: gone, hungry: f <= 0, full: f > cap - .6, weak: now - last > life * .6, shy: false};
+			const [r, mode] = haunt(x, now); return Object.assign(x, {at: r === 'you' ? 'hall' : r, mode});
+		});
+	}
+	const with_ = id => beings.find(b => !b.egg && (!id || b.p.id === id));
+	const refresh = o => { if (guest) return; o.p = pets().find(p => p.id === o.p.id) || o.p; o.look = lookOf(o.p); o.how = how(o.p); o.hot.sub = moodOf(o); if (target === o.hot) target = null; wake() };
+	const moodOf = (o, h = o.how) => o.mode === 'sleep' && !h.hungry && !h.weak ? 'Asleep' : mood(h);
 	const joy = (ms, id) => { const o = with_(id); if (o) { refresh(o); o.joy = performance.now() + ms } };
-	function petIt(id) { const {p} = with_(id), more = clock() - (p.last || 0) > HOUR; setPet(p.id, {petted: clock(), ...(more && {pets: (p.pets || 0) + 1, last: clock()})}); joy(2200, id); speak(p); navigator.vibrate?.(15) }
+	function petIt(id) { const o = with_(id), {p} = o; if (o.mode === 'sleep') { o.mode = 'roam'; o.next = performance.now() + 4000 } const more = clock() - (p.last || 0) > HOUR; setPet(p.id, {petted: clock(), ...(more && {pets: (p.pets || 0) + 1, last: clock()})}); joy(2200, id); speak(p); navigator.vibrate?.(15) }
 	function bring(p) { setPet(p.id, {on: clock()}); enter(place_.key, null, true); toast(`${p.name || i18n.tr(PETS[p.k][0])} comes with you`) }
 	// Those that have died since you were last told; those that soon will
 	function mourn(only) { // (only: those starving)
@@ -1745,43 +1786,44 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function feedTheirs(o, d) {
 		document.exitPointerLock?.();
 		const s = sheet(raw(o.hot.name), '<div class="petb"></div>', {peek: true}), body = s.querySelector('.petb'), g = guest; let busy_ = false;
-		const [f, fts, cap, day] = (Array.isArray(d.fl) ? d.fl : [0, 0, 3, 2]).map(num_), full = () => Math.min(cap, f - (Date.now() - fts) / DAY * day) + (d.got || 0) > cap - .6;
+		const now = () => theirPets().find(x => x.id === d.id);
 		const draw = () => {
 			const fs = food(); body.innerHTML = chapterList(fs);
 			body.querySelectorAll('[data-f]').forEach(b => b.onclick = async () => {
-				const x = fs.find(x => `${x.b} ${x.c} ${x.ts}` === b.dataset.f); if (busy_) return; if (full()) return toast('It’s full: later'); busy_ = true;
+				const x = fs.find(x => `${x.b} ${x.c} ${x.ts}` === b.dataset.f); if (busy_) return; if (!now()?.hungry) return toast('It isn’t hungry'); busy_ = true;
 				try {
 					const spoke = (await social.chapter(x.b, x.c).catch(() => null))?.recordings?.some(r => r.mine); // (you've recorded some of it: it'll say that, in your voice)
 					if (g.code !== 'pretend') await social.send('note', {code: g.code, room: 'pet', text: `${x.ts} ${o.p.id} ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}${spoke ? 'v' : ''}`});
-					(PS().meals ||= {})[`${x.ts} @ ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}`] = 1; savePets(); d.got = (d.got || 0) + 1;
-					const t = {n: num(d.n), c: Object.fromEntries(o.look.c), e: 0, t: {...o.look.t}, fed: []}; eat(t, x); Object.assign(d, lookOf(o.p, t)); o.look = theirPet(d);
+					(PS().meals ||= {})[`${x.ts} @ ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}`] = 1; savePets(); if (guest !== g) return; (g.d.fed ||= []).push([d.id, Date.now()]);
+					const p = g.d.pets.find(p => p.id === d.id); eatTheirs(p, x); o.look = theirPet(p); o.how = now(); o.hot.sub = mood(o.how); if (o.mode === 'sleep') o.mode = 'roam';
 					o.joy = performance.now() + 2200; bubble(o, i18n.tr(PETS[o.look.k][3]) + '!'); if (s.isConnected) draw();
 				} catch (e) { toast(e.offline ? 'It needs a connection' : e.message) } finally { busy_ = false }
 			});
 		};
 		draw();
 	}
-	// What friends have fed yours (ns: from the server): each once, counted as fed then; not after it had died
+	const eatTheirs = (p, x) => { const l = theirPet(p); if (!l) return; const t = {n: l.n, c: Object.fromEntries(l.c), e: 0, t: l.t, fed: []}; eat(t, x); Object.assign(p, lookOf(p, t)) };
+	// What friends have fed yours (ns: from the server): each once, counted as fed then; not after it had died. You aren't told
 	function fedBy(ns) {
-		const who = {}, M = S.meals ||= {}, had = new Set(Object.keys(M).map(k => k.split(' ')[6]).filter(Boolean));
+		let any = false; const M = S.meals ||= {}, had = new Set(Object.keys(M).map(k => k.split(' ')[6]).filter(Boolean));
 		for (const x of ns.filter(x => x.room === 'pet' && !x.mine && !had.has(x.id)).sort((a, b) => a.ts - b.ts)) {
 			const [, id, b, c, h, e] = x.text.split(' '), p = pets().find(p => p.id === id); if (!p?.born || !ROOMS[b] || !/^[a-z-]+$/.test(h)) continue;
 			if (x.ts - Math.max(p.born, p.ate || 0, tally(id).last || 0) > PETS[p.k][5] * DAY) continue;
 			const {f, cap} = how(p); M[`${x.ts} ${id} ${b} ${+c} ${[...h].filter(k => TINTS[k]).join('') || '-'} ${/^[bpr]/.test(e) ? e[0] : 0} ${x.id}${e.endsWith('v') ? ' ' + encodeURIComponent(x.name) : ''}`] = 1;
-			setPet(id, {f: Math.min(cap, Math.max(0, f) + 1), fts: clock(), ate: Math.max(p.ate || 0, x.ts)}); (who[id] ||= new Set()).add(x.name);
+			setPet(id, {f: Math.min(cap, Math.max(0, f) + 1), fts: clock(), ate: Math.max(p.ate || 0, x.ts)}); any = true;
 		}
-		const [id, by] = Object.entries(who)[0] || []; if (id) { const p = pets().find(p => p.id === id); return `${[...by].join(', ')} fed ${p.name || i18n.tr(PETS[p.k][0])}` }
+		return any;
 	}
 	const num_ = v => +v || 0, chapterList = fs => fs.map(x => `<button class="saved-item" data-f="${x.b} ${x.c} ${x.ts}"><b translate="no">${esc(bookName(x.b))} ${x.c}</b></button>`).join('') || '<p class="legend">You haven’t finished a chapter in the last 12 hours.</p>';
 	function hatch(p) {
 		setPet(p.id, {born: clock(), fts: clock(), f: .8, petted: clock(), on: clock()});
-		if (lab) lab.t = blankTally(); enter(place_.key, null, true); joy(4000); nameIt({...p, born: 1});
+		if (lab) lab.t = blankTally(); enter(place_.key, null, true); joy(4000, p.id); nameIt({...p, born: 1});
 		if (lay()) toast('There’s another egg');
 	}
 	function nameIt(p) {
 		document.exitPointerLock?.();
 		const s = sheet(p.name ? 'Its name' : `It’s a${/^[aeiou]/i.test(PETS[p.k][0]) ? 'n' : ''} ${i18n.tr(PETS[p.k][0]).toLowerCase()}!`, `<p class="legend">${p.name ? '' : 'What will you call it?'}</p><div class="row"><input type="text" id="pn" maxlength="24" value="${esc(p.name || '')}" placeholder="Its name"><button class="btn">Name it</button></div>`, {peek: true});
-		const i = s.querySelector('#pn'), ok = () => { const n = i.value.replace(/\s+/g, ' ').trim(); if (!n) return i.focus(); setPet(p.id, {name: n}); s.close(); enter(place_.key, null, true); joy(2000) };
+		const i = s.querySelector('#pn'), ok = () => { const n = i.value.replace(/\s+/g, ' ').trim(); if (!n) return i.focus(); setPet(p.id, {name: n}); s.close(); enter(place_.key, null, true); joy(2000, p.id) };
 		s.querySelector('.btn').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') ok(); e.stopPropagation() }; i.focus();
 	}
 	// Kept in the room: out of its walls, and what stands in it
@@ -1791,32 +1833,35 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	let checked = 0;
 	function live(t, dt) {
-		if (!guest && t > checked) { checked = t + 5000; if (beings.some(o => !o.egg && died(o.p))) { if (!lab) toast(mourn()); return enter(place_.key, null, true) } for (const o of beings) if (!o.egg && o.hot.sub !== mood(how(o.p))) refresh(o) }
+		if (!guest && t > checked) { checked = t + 5000; if (beings.some(o => !o.egg && died(o.p))) { if (!lab) toast(mourn()); return enter(place_.key, null, true) } for (const o of beings) if (!o.egg && o.hot.sub !== moodOf(o, how(o.p))) refresh(o) }
 		for (const o of beings) {
 			o.up = o.joy > t ? Math.abs(Math.sin(t / 95)) * .16 : 0; o.go = 0; if (o.joy > t || o.say?.till > t) wake();
 			if (o.egg && !guest && !o.ready && clock() >= o.p.hatch) { o.ready = true; Object.assign(o.hot, {sub: 'It’s cracking!', verb: 'See what it is'}); if (target === o.hot) target = null; wake() }
-			if (o.rest || o.egg) continue;
-			const h = o.how, d = Math.hypot(o.x - x, o.z - z), fast = Math.hypot(vx, vz), far = h?.shy ? 5.5 : 3.4;
+			if (o.egg || o.mode === 'sleep') continue;
+			const h = o.how, d = Math.hypot(o.x - x, o.z - z), fast = Math.hypot(vx, vz), [, , , near, busy, ] = temper(o.p), you = o.mode === 'you', far = near + (h?.shy ? 3 : 1.4);
 			if (h?.weak) continue;
-			if (d > 13 || !isFinite(d)) { [o.x, o.z] = forward(2.6, 1.8); nudge(o) }
-			if (d > far || fast > 1 && d > far - 1) { [o.gx, o.gz] = forward(.6, h?.shy ? 4.2 : 2.3); o.next = t + 3000 }
-			else if (t > o.next && !still.matches && !o.say) { const a = Math.random() * 6.3; o.gx = o.x + Math.cos(a) * 1.4; o.gz = o.z + Math.sin(a) * 1.4; if (Math.hypot(o.gx - x, o.gz - z) < 1.3) { o.gx = o.x; o.gz = o.z } o.next = t + 5000 + Math.random() * 11000 }
-			const dx = o.gx - o.x, dz = o.gz - o.z, g = Math.hypot(dx, dz), to = g > .12 ? Math.atan2(dx, dz) : Math.atan2(x - o.x, z - o.z), a = Math.atan2(Math.sin(to - o.ry), Math.cos(to - o.ry));
+			if (you && (d > 13 || !isFinite(d))) { [o.x, o.z] = forward(2.6, 1.8); nudge(o) }
+			if (you && (d > far || fast > 1 && d > far - .8)) { [o.gx, o.gz] = forward(.6, near + (h?.shy ? 2 : .4)); o.next = t + 3000 }
+			else if (t > o.next && !still.matches && !o.say) { // (about it, or where it likes to be; the friendlier, the oftener over to you)
+				const a = Math.random() * 6.3, to = !you && d < 7 && !h?.shy && Math.random() < .9 / near; [o.gx, o.gz] = to ? forward(Math.random() - .5, near) : [(you ? o.x : o.hx) + Math.cos(a) * 1.6, (you ? o.z : o.hz) + Math.sin(a) * 1.6];
+				if (!to && Math.hypot(o.gx - x, o.gz - z) < 1.3) { o.gx = o.x; o.gz = o.z } o.next = t + (4000 + Math.random() * 11000) / busy;
+			}
+			const dx = o.gx - o.x, dz = o.gz - o.z, g = Math.hypot(dx, dz), to = g > .12 ? Math.atan2(dx, dz) : d < 6 ? Math.atan2(x - o.x, z - o.z) : o.ry, a = Math.atan2(Math.sin(to - o.ry), Math.cos(to - o.ry));
 			o.ry += a * Math.min(1, dt * (g > .12 ? 9 : 3));
 			if (g > .12) {
-				const v = Math.min(d > far ? 7 : 1.1, g * 2.5 + .3), px = o.x, pz = o.z; o.x += dx / g * v * dt; o.z += dz / g * v * dt; nudge(o);
+				const v = Math.min(you && d > far ? 7 : .7 + .35 * busy, g * 2.5 + .3), px = o.x, pz = o.z; o.x += dx / g * v * dt; o.z += dz / g * v * dt; nudge(o);
 				if (Math.hypot(o.x - px, o.z - pz) < v * dt * .3) { o.gx = o.x; o.gz = o.z } // (something's in the way)
 				o.go = Math.min(1, v / 1.5); o.walk += v * dt * 7; wake();
 			} else if (Math.abs(a) > .05) wake();
 			o.hot.x = o.x; o.hot.z = o.z;
-			if (!guest && o.p.name && d < 7 && !document.querySelector('.sheet-bg') && t > (o.chat ||= t + 20000)) { o.chat = t + (90 - 70 * talk(o.p)) * (600 + Math.random() * 800); if (!o.say) speak(o.p) }
+			if (!guest && o.p.name && d < 7 && !document.querySelector('.sheet-bg') && t > (o.chat ||= t + 20000)) { o.chat = t + (90 - 70 * talk(o.p)) * (600 + Math.random() * 800) / temper(o.p)[5]; if (!o.say) speak(o.p) }
 		}
 	}
 	function drawPets(t, u) {
 		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; const s = still.matches ? 1 : t / 1000;
 		for (const o of beings) at(o.x, place_.key === 'hall' ? .05 : 0, o.z, o.ry, 1, () => {
 			if (o.egg) return eggShape(o.p, s, o.joy > t ? .16 : o.ready ? .09 : Math.sin(s * .7) > .96 ? .07 : 0);
-			creature(o.look, {t: s, walk: o.walk, go: o.go, up: o.up, low: o.rest && !(o.joy > t) || o.how?.weak, dull: o.how?.weak});
+			creature(o.look, {t: s, walk: o.walk, go: o.go, up: o.up, low: o.mode === 'sleep' && !(o.joy > t) || o.how?.weak, dull: o.how?.weak});
 			if (o.joy > t) for (const [i, a] of [[0, -.2], [1, .15], [2, 0]]) { const f = (t / 900 + i / 3) % 1; at(a, .75 + f * .55, 0, 0, .16 * Math.sin(f * Math.PI), () => heart(0xff4d6e)) }
 		});
 		gl.uniform4f(u.mv, 0, 0, 1, 0); gl.bindVertexArray(pva); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, N / 4);
@@ -1919,14 +1964,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const draw = () => {
 			if (!el || !get()) return;
 			const p = get(), fs = food();
-			body.innerHTML = chapterList(fs) + '<div class="row"><button class="btn" id="nm">Rename</button>' + (yours()?.id === id ? '' : '<button class="btn" id="br">Bring it along</button>') + '</div>';
+			body.innerHTML = chapterList(fs) + '<div class="row"><button class="btn" id="nm">Rename</button>' + (with_(id)?.mode === 'you' ? '' : '<button class="btn" id="br">Bring it along</button>') + '</div>';
 			if (body.querySelector('#br')) body.querySelector('#br').onclick = () => { s.close(); bring(p) };
 			body.querySelector('#nm').onclick = () => { s.close(); nameIt(p) };
 			body.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const x = fs.find(x => `${x.b} ${x.c} ${x.ts}` === b.dataset.f); if (feed(p, x)) navigator.vibrate?.(20); const m = body.parentElement.scrollTop; draw(); body.parentElement.scrollTop = m });
 		};
 		s.redraw = draw; const tick = setInterval(() => wake(), 400); draw();
 	}
-	// ---- The lab (on this computer only): every part of it by hand ----
+	// ---- The lab (on this computer, or by ?palace=animaltest): every part of it by hand, nothing of it kept or sent ----
 	const LOCAL = /^(localhost|127\.)/.test(location.hostname), blankTally = () => ({n: 0, c: {}, e: 0, t: {}, fed: []});
 	function openLab() {
 		document.exitPointerLock?.();
@@ -1937,12 +1982,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const see = () => { const o = with_(); if (o) { o.gx = o.x; o.gz = o.z; yaw = Math.atan2(o.x - x, z - o.z); pitch = -.42; refresh(o) } };
 		const give = f => { const all = CANON.filter(has).flatMap(b => chaptersOf(b).map(c => [b, c])).filter(([b, c]) => f !== 'a' || beastsIn(b, c).length), [b, c] = all[Math.random() * all.length | 0], ks = Object.keys(TINTS).sort(() => Math.random() - .5); lab.larder[`${b} ${c}`] = {ts: Math.round(clock() - Math.random() * 6 * HOUR), h: f === 'h' ? ks.slice(0, 1 + Math.random() * 3 | 0).join('') : '', e: f === 'e' ? 'bp'[Math.random() * 2 | 0] : 0} };
 		const slide = (l, id, v, max, css = '') => `<label class="sl"><span>${css}${l}</span><input type="range" min="0" max="${max}" step="1" value="${v}" data-s="${id}"><output>${v}</output></label>`;
+		const day_ = p => { const f = lab.free, t0 = clock(), was = [p.on, p.born]; lab.free = true; p.on = 0; p.born -= 2 * DAY; p.sd = seedOf({...p, born: was[1], sd: p.sd}); const xs = Array.from({length: 8}, (_, i) => { const t = new Date(t0 + i * 3 * HOUR); return [t.getHours(), haunt(p, +t, {})] }); lab.free = f; [p.on, p.born] = was; return xs };
 		const draw = () => {
 			const p = pets()[0], t = lab.t, h = p?.born && how(p);
 			body.innerHTML = `<p class="legend">Pretend: nothing here touches your own reading or pets.</p><p id="ls"><b>${p.born ? `${PETS[p.k][0]}, ${h.stage}${died(p) ? "" : `: ${mood(h)}`}` : `An egg: hatches in ${Math.max(0, (p.hatch - clock()) / 24 / HOUR).toFixed(1)} days`}</b><br><small>${p.born ? (died(p) ? 'It has died: its stone’s in the great hall' : `Full ${h.f.toFixed(1)} of ${h.cap}, eats ${h.day} a day, dies in ${(left(p) / DAY).toFixed(1)} days unfed`) : 'In the great hall'} · clock +${(lab.skew / 24 / HOUR).toFixed(1)} days</small></p>
 				<div class="sec">Animal</div><div class="chips">${Object.keys(PETS).map(k => `<button class="chip${p.k === k ? ' on' : ''}" data-k="${k}">${PETS[k][0]}</button>`).join('')}</div>
 				<div class="sec">Egg</div><div class="chips"><button class="chip" data-a="egg">New random egg</button><button class="chip" data-a="hatch">Make it ready to hatch</button></div>
 				<div class="sec">Time</div><div class="chips">${[[6, '+6 hours'], [12, '+12 hours'], [24, '+1 day'], [72, '+3 days'], [168, '+1 week']].map(([n, l]) => `<button class="chip" data-t="${n}">${l}</button>`).join('')}${p.born ? (died(p) ? '<button class="chip" data-a="stone">See its stone</button>' : '') + '<button class="chip" data-a="live">Bring it back</button>' : ''}</div>
+				${p.born && !died(p) ? `<div class="sec">Its day (${['cuddly', 'curious', 'a homebody', 'a loner', 'lively'][seedOf(p) * TEMPERS.length | 0]})</div><p class="legend">${day_(p).map(([h, [k, m]]) => `${h}:00 ${k === 'you' ? 'with you' : roomName(k)}${m === 'sleep' ? ' (asleep)' : ''}`).join('<br>')}</p><div class="chips"><button class="chip${lab.free ? ' on' : ''}" data-a="free">Let it go where it likes</button><button class="chip" data-a="temper">Another temper</button><button class="chip" data-a="find">Go to it</button></div>` : ''}
 				<div class="sec">Food in the larder: ${food().length}</div><div class="chips"><button class="chip" data-g="p">+ Plain chapter</button><button class="chip" data-g="h">+ Highlighted</button><button class="chip" data-g="e">+ Listened to</button><button class="chip" data-g="a">+ With animals</button>${p.born ? '<button class="chip on" data-a="feed">Open the feeding screen</button>' : ''}</div>
 				<div class="sec">Growth and speech</div>${slide('Chapters eaten', 'n', t.n, 150)}${slide('Times petted', 'p', p.pets || 0, 60)}${slide('Heard: audio Bible', 'e', lab.eb || 0, 15)}${slide('Heard: phone’s voice', 'h', lab.ep || 0, 15)}<div class="chips"><button class="chip" data-a="vb">Say a verse: audio Bible</button><button class="chip" data-a="vp">Say a verse: phone’s voice</button><button class="chip on" data-a="say">Make it speak</button><button class="chip" data-a="rec">Repeat a recording of yours</button></div>
 				<div class="sec">Highlight colours</div>${Object.keys(TINTS).map(k => slide('', 'c' + k, Math.round(t.c[k] || 0), 20, `<i class="ink" style="background:#${TINTS[k].toString(16).padStart(6, '0')}"></i>`)).join('')}
@@ -1953,11 +2000,11 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			body.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { give(b.dataset.g); draw() });
 			body.querySelectorAll('[data-s]').forEach(i => i.oninput = () => {
 				const [a, k] = [i.dataset.s[0], i.dataset.s[1]], v = +i.value; i.nextElementSibling.textContent = v;
-				if (a === 'n') { t.n = v; t.fed = v ? [['gen', 1], ['psa', 23], ['joh', 3]] : [] } else if (a === 'p') setPet('e1', {pets: v}); else if (a === 'e' || a === 'h') { lab[a === 'e' ? 'eb' : 'ep'] = v; const n = (k, m) => Array.from({length: m || 0}, (_, i) => [...[['gen', 1], ['psa', 23], ['joh', 3]][i % 3], k]); t.said = [...n('b', lab.eb), ...n('p', lab.ep)]; t.e = t.said.length } else t[a][k] = v;
+				if (a === 'n') { t.n = v; t.fed = v ? [['gen', 1], ['psa', 23], ['joh', 3]] : []; t.b = v ? {gen: v / 4, psa: v / 2, joh: v / 4} : {} } else if (a === 'p') setPet('e1', {pets: v}); else if (a === 'e' || a === 'h') { lab[a === 'e' ? 'eb' : 'ep'] = v; const n = (k, m) => Array.from({length: m || 0}, (_, i) => [...[['gen', 1], ['psa', 23], ['joh', 3]][i % 3], k]); t.said = [...n('b', lab.eb), ...n('p', lab.ep)]; t.e = t.said.length } else t[a][k] = v;
 				see();
 			});
 			const A = {egg: () => { const w = Math.random() * 8 | 0; start(); lab.pets.e1 = egg(w); go('hall'); s.close() }, hatch: () => { if (p.born) return toast('It has hatched: ask for a new egg'); lab.pets.e1.hatch = clock(); s.close(); place_.key === 'hall' ? enter('hall', null, true) : go('hall') },
-				feed: () => { s.close(); openPet('e1') }, say: () => { const o = with_(); if (o) { hush(); speak(o.p) } }, vb: () => { const o = with_(); if (o) { hush(); aloud(o, ['joh', 3, 'b'], 1) } }, vp: () => { const o = with_(); if (o) { hush(); aloud(o, ['joh', 3, 'p'], 1) } }, live: () => { setPet('e1', {ate: clock(), f: 1, fts: clock(), petted: clock()}); again(); see() }, stone: () => { s.close(); go('hall') }, rec: () => { const xs = [...taped.values()].flat(), o = with_(); if (!xs.length) return toast('You haven’t recorded any verses in this browser'); if (o) { hush(); repeat(o, xs[Math.random() * xs.length | 0]) } }, zero: () => { lab.t = blankTally(); again(); see() }, off: () => { lab = null; s.close(); enter(place_.key, null, true) },
+				feed: () => { s.close(); openPet('e1') }, say: () => { const o = with_(); if (o) { hush(); speak(o.p) } }, vb: () => { const o = with_(); if (o) { hush(); aloud(o, ['joh', 3, 'b'], 1) } }, vp: () => { const o = with_(); if (o) { hush(); aloud(o, ['joh', 3, 'p'], 1) } }, live: () => { setPet('e1', {ate: clock(), f: 1, fts: clock(), petted: clock()}); again(); see() }, stone: () => { s.close(); go('hall') }, free: () => { lab.free = !lab.free; if (lab.free) setPet('e1', {on: 0, sd: seedOf(p), born: Math.min(p.born, clock() - 2 * DAY)}); again(); see() }, temper: () => { setPet('e1', {sd: Math.random()}); again(); see() }, find: () => { const k = haunt(pets()[0])[0]; s.close(); if (k !== 'you' && k !== place_.key) go(k) }, rec: () => { const xs = [...taped.values()].flat(), o = with_(); if (!xs.length) return toast('You haven’t recorded any verses in this browser'); if (o) { hush(); repeat(o, xs[Math.random() * xs.length | 0]) } }, zero: () => { lab.t = blankTally(); again(); see() }, off: () => { lab = null; publish(); s.close(); enter(place_.key, null, true) },
 				rand: () => { const pick = (o, n, m) => Object.fromEntries(Object.keys(o).sort(() => Math.random() - .5).slice(0, n).map(k => [k, 2 + Math.random() * m | 0])); lab.t = {n: Math.random() * 130 | 0, e: Math.random() * 24 | 0, fed: [['gen', 1], ['psa', 23], ['joh', 3]], c: pick(TINTS, Math.random() * 4 | 0, 10), t: pick(GROWS, 1 + Math.random() * 3 | 0, 12)}; const ks = Object.keys(PETS); setPet('e1', {k: ks[Math.random() * ks.length | 0], born: p.born || clock(), name: p.name || 'Test'}); again(); see() }};
 			body.querySelectorAll('[data-a]').forEach(b => b.onclick = A[b.dataset.a]);
 		};
@@ -1984,7 +2031,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		key ||= fresh ? home(fresh) : exists(room_) ? room_ : 'hall';
 		if (!$('#palCss')) document.head.insertAdjacentHTML('beforeend', `<style id="palCss">${CSS_}</style>`);
 		el = document.createElement('div'); el.id = 'palace';
-		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="say" translate="no" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button><button data-b="lab" title="Pet lab">🧪 Lab</button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="lock" title="Who sees this room" hidden></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="tilt" hidden></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
+		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="say" translate="no" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}${LOCAL || opts.lab ? '<button data-b="lab" title="Pet lab">🧪 Lab</button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="lock" title="Who sees this room" hidden></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="tilt" hidden></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
 		document.body.append(el);
 		const cv = q$('canvas');
 		gl = cv.getContext('webgl2', {antialias: devicePixelRatio < 1.5, alpha: false, powerPreference: 'low-power'});
@@ -1993,7 +2040,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		setup(); bind(cv); tilt(true); tiltBtn();
 		if (fresh) liftNew();
 		enter(key); q$('.veil').style.opacity = 0;
-		arrive(); publish();
+		arrive(); publish(); if (opts.lab) openLab();
 		if (!mineShown()) petNews(); // (else once it's known what friends have fed them)
 		if (lay() || pets().some(p => !p.born && clock() >= p.hatch)) { if (!guest && !demo) { toast(pets().some(p => !p.born && clock() >= p.hatch) ? 'Your egg’s hatching, in the great hall' : 'There’s an egg for you in the great hall'); if (place_.key === 'hall') enter('hall', null, true) } }
 		// (the first time: how to get about; before turning the phone was told of: that, once)
@@ -2095,5 +2142,5 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	document.addEventListener('visibilitychange', () => { keys.clear(); wake() });
 	// (once a sheet over it closes: drawn again)
 	new MutationObserver(() => el && wake()).observe(document.body, {childList: true});
-	return {publish, texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2]), ...Object.values(PETS).flatMap(p => [p[0], p[3]]), ...STAGES.map(s => s[1])], pet: () => ({beings, lab, food: food(), how: yours() && how(yours()), voiced: sound.n || 0}), openLab, openPet, labSet: f => { f(lab, tapes); enter(place_.key, null, true) }, open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
+	return {publish, texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2]), ...Object.values(PETS).flatMap(p => [p[0], p[3]]), ...STAGES.map(s => s[1])], pet: () => ({beings, lab, food: food(), how: yours() && how(yours()), voiced: sound.n || 0, theirs: guest ? theirPets() : [], feedTheirs: n => { const d = theirPets().find(d => d.nm === n), o = beings.find(b => b.p.id === d.id) || {p: d, look: theirPet(d), hot: {name: n}}; feedTheirs(o, d) }}), openLab, openPet, labSet: f => { f(lab, tapes); enter(place_.key, null, true) }, open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
 })();
