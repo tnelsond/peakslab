@@ -1105,22 +1105,30 @@ const bless = a => { if (a.blessed) return; a.blessed = true; a.src = SILENT; a.
 // One recording playing at a time; its button (a .aud) shows it
 const player = (() => {
 	const a = new Audio();
-	let btn = null;
-	const off = () => { btn?.classList.remove('on'); btn = null; a.pause() };
-	a.onended = off;
+	let btn = null, bible = false; // (bible: what's playing is an audio Bible's)
+	const off = () => { btn?.classList.remove('on'); btn = null; a.pause(); if (bible) { bible = false; bibleAudio.stop() } };
+	a.onended = () => { if (a.src !== SILENT) off() }; // (bless's silence over while a recording's still coming: not its end)
 	return {
 		async toggle(bt, key) {
 			const was = btn;
 			off();
 			if (was === bt) return;
-			speech.stop(); bless(a);
+			speech.stop();
 			btn = bt; bt.classList.add('on');
+			if (key.startsWith('bible:')) { // (a passage of an audio Bible: bibleKey)
+				const [path, b, c, v1, v2] = JSON.parse(key.slice(6)), end = () => { if (btn === bt) off() };
+				bible = true; bibleAudio.unlock();
+				try { if (!await bibleAudio.play(texts.get(path), {b, c, v1, v2}, deck.querySelector('.card:last-child'), end) && btn === bt) { off(); toast('It hasn’t this passage') } } catch (e) { if (btn === bt) { off(); toast('Couldn’t play it: ' + e.message) } }
+				return;
+			}
+			bless(a);
 			try { a.src = await audioSrc(key); if (btn === bt) await a.play() } catch (e) { if (btn === bt) { off(); toast('Couldn’t play it: ' + e.message) } }
 		},
 		stop: off,
 	};
 })();
-const audBtn = (key, dur) => `<button class="aud" data-a="${esc(key)}"><span class="pl">${ICON.tri}</span><span class="ps">${ICON.pause}</span>${mmss(dur || 0)}</button>`;
+const bibleKey = (path, {b, c, v1, v2}) => 'bible:' + JSON.stringify([path, b, c, v1, v2]);
+const audBtn = (key, dur) => `<button class="aud" data-a="${esc(key)}"><span class="pl">${ICON.tri}</span><span class="ps">${ICON.pause}</span>${key.startsWith('bible:') ? '' : mmss(dur || 0)}</button>`;
 // Yours: delete it; another's: report it (once)
 // Your private comments: never sent to the comments server; only in your own reading kept on your devices. S.jots: {id: {b, c,
 // v1, v2, tr, text, at, ts}} (text '': deleted). Shown among a verse's comments, to you: their id 'me:' and this
@@ -1688,7 +1696,9 @@ async function fillCounts(el, card) {
 		if (rec.others.has(k) && !rs.some(r => !r.mine)) { await social.chapter(card.b, card.c, true); rs = await recordingsOf(card, card.tr).catch(() => []) } // (newer than what's kept)
 		if (!el.isConnected) return;
 		el.querySelector('.meta').textContent = `You’ve recorded ${rec.mine.size.toLocaleString()} verse${rec.mine.size === 1 ? '' : 's'} · others, ${n.toLocaleString()}`;
-		el.querySelector('.voices').innerHTML = rs.map(r => `<span class="voice">${audBtn(r.audio, r.dur)}<small>${r.mine ? 'You' : esc(r.name || 'Anonymous')}</small></span>`).join('');
+		const bible = await bibleAudio.of(texts.get(card.tr), card.b).catch(() => null);
+		if (!el.isConnected) return;
+		el.querySelector('.voices').innerHTML = (bible ? `<span class="voice">${audBtn(bibleKey(card.tr, card))}<small>${esc(bible.name)}</small></span>` : '') + rs.map(r => `<span class="voice">${audBtn(r.audio, r.dur)}<small>${r.mine ? 'You' : esc(r.name || 'Anonymous')}</small></span>`).join('');
 		bindAud(el.querySelector('.voices'));
 		return;
 	}
@@ -2822,13 +2832,14 @@ async function openRecord(card, want) {
 	const body = s.querySelector('.sheet-body'), st = s.querySelector('.rec-t'), tk = s.querySelector('.take'), save = s.querySelector('.post');
 	const draw = async fresh => {
 		if (fresh) await social.chapter(b, c, true);
-		const t = texts.get(tr), ch = await t.chapter(b, c), rs = await recordingsOf(card, tr).catch(() => []);
+		const t = texts.get(tr), ch = await t.chapter(b, c), rs = await recordingsOf(card, tr).catch(() => []), bible = await bibleAudio.of(t, b).catch(() => null);
 		body.innerHTML = `${ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${x.path}">${esc(label(x.path))}</button>`).join('')}</div>` : ''}
 			<div class="read-me">${versesOf(b, c).filter(v => v >= card.v1 && v <= card.v2).map(v => verseIn(t, ch, b, c, v)?.html || '').join(' ')}</div>
 			<p class="legend">Filed under ${esc(label(tr))}. Listen plays it in place of the phone’s voice. ${social.shared() ? 'Everyone hears it.' : 'Only on this device until the app has a comments server.'}</p>
-			<div class="sec">Recordings · ${rs.length}</div>
+			<div class="sec">Recordings · ${rs.length + !!bible}</div>
+			${bible ? `<div class="comment"><div class="av book" style="background:hsl(${hue(bible.name)} 45% 40%)">${esc(bible.name[0])}</div><div class="c-main"><div class="c-name">${esc(bible.name)}<small>the audio Bible</small></div>${audBtn(bibleKey(tr, card))}</div></div>` : ''}
 			${rs.map(r => `<div class="comment"><div class="av" style="background:hsl(${hue(r.name)} 55% 48%)">${esc((r.name || '?')[0].toUpperCase())}</div>
-				<div class="c-main"><div class="c-name">${esc(r.name || 'Anonymous')}<small>${r.mine ? 'you · ' : ''}${ago(r.ts)}</small></div>${audBtn(r.audio, r.dur)}${acts('recording', r)}</div></div>`).join('') || '<div class="empty">Nobody has recorded it yet.</div>'}`;
+				<div class="c-main"><div class="c-name">${esc(r.name || 'Anonymous')}<small>${r.mine ? 'you · ' : ''}${ago(r.ts)}</small></div>${audBtn(r.audio, r.dur)}${acts('recording', r)}</div></div>`).join('') || (bible ? '' : '<div class="empty">Nobody has recorded it yet.</div>')}`;
 		body.querySelectorAll('.trp').forEach(x => x.onclick = () => { tr = x.dataset.p; draw() });
 		bindAud(body);
 		bindActs(body, async () => { await draw(true); if (current === card) fillCounts(deck.querySelector('.card:last-child'), card) });
