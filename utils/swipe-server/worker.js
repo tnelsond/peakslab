@@ -40,7 +40,7 @@
 //                                     their Bible palace (the app's own JSON; null: none to visit), and the messages left in it
 //   POST /v1/palace  {data} (signed in): yours, for your friends to visit; null: not any more
 //   POST /v1/note    {code, room, text} (signed in) -> {id}: a message in a friend's palace (or yours, without a code): room
-//                                     'guests' (the guestbook: its text can be empty), or a book's board
+//                                     'guests' (the guestbook: its text can be empty), a book's board, or 'pet' (a chapter fed to theirs)
 //   GET  /v1/activity?code=CODE (signed in; yours or a friend's) -> [{kind, id, tr, b, c, v1, v2, text, audio, dur, ts}]: what they've
 //                                     posted, the newest first (kind: comment, recording, tag or edit; at most 300)
 //   GET  /v1/tags?tr=km-ulb&b=gen&c=1&d= -> [{id, v, links, name, ts, mine}]: a chapter's taggings (its words linked to the
@@ -348,7 +348,7 @@ export default {
 				const code = url.searchParams.get('code'), who = code ? await friend(db, user.id, code) : user.id;
 				if (!who) return bad(req, 'Not your friend', 404);
 				const [u, p, ns] = await db.batch([db.prepare('SELECT name FROM users WHERE id = ?').bind(who), db.prepare('SELECT data FROM palaces WHERE id = ?').bind(who),
-					db.prepare('SELECT id, room, name, text, ts, device = ?2 AS mine FROM notes WHERE owner = ?1 AND hidden = 0 ORDER BY ts DESC LIMIT 500').bind(who, user.id)]);
+					db.prepare("SELECT id, room, name, text, ts, device = ?2 AS mine FROM notes WHERE owner = ?1 AND hidden = 0 AND (room != 'pet' OR (?1 = ?2 AND ts > ?3)) ORDER BY ts DESC LIMIT 700").bind(who, user.id, Date.now() - 30 * 864e5)]); // (what's been fed to their pets: only for them, for 30 days)
 				const data = p.results[0]?.data ? JSON.parse(p.results[0].data) : null, theirs = who !== user.id, closed = data?.closed || []; // (closed: the rooms only they see: their boards too; no palace: no visitors, no messages)
 				// (room: only what's in it, as a visitor walks: its walls (and the verses hung there from others); hall: the palace too, but
 				// what's on the other walls. None, or an older app: all of it)
@@ -490,7 +490,9 @@ export default {
 			if (url.pathname === '/v1/note') { // A message in a friend's palace, or yours
 				const text = String(p.text || '').trim(), room = String(p.room || '');
 				if (!user) return bad(req, 'Sign in first', 401);
-				if (room !== 'guests' && !BOOKS.has(room)) return bad(req, 'Which room?');
+				// (pet: a chapter fed to a friend's pet, for their app to give it: "<when> <the pet> gen 1 <colours> <listened>", and v if they've recorded some of it)
+				if (room === 'pet' && !(p.code && /^\d{13} e\d{1,2} [0-9a-z]{3} \d{1,3} [a-z-]{1,4} [0bpr]v?$/.test(text) && BOOKS.has(text.split(' ')[2]))) return bad(req, 'Fed what?');
+				if (room !== 'guests' && room !== 'pet' && !BOOKS.has(room)) return bad(req, 'Which room?');
 				if (text.length > 500 || (!text && room !== 'guests')) return bad(req, 'A message is 1 to 500 characters');
 				const owner = p.code ? await friend(db, user.id, p.code) : user.id;
 				if (!owner) return bad(req, 'Not your friend', 404);
@@ -523,7 +525,7 @@ export default {
 				const [on, rq, nt, st] = await db.batch([
 					db.prepare('SELECT COUNT(*) AS n FROM follows f JOIN users u ON u.id = f.whom WHERE f.who = ? AND u.seen > ?').bind(user.id, now - ONLINE),
 					db.prepare("SELECT COUNT(*) AS n FROM friend_requests r JOIN users u ON u.id = r.who WHERE r.whom = ? AND r.status = 'pending' AND u.banned = 0").bind(user.id),
-					db.prepare('SELECT MAX(ts) AS ts FROM notes WHERE owner = ?1 AND device != ?1 AND hidden = 0').bind(user.id),
+					db.prepare("SELECT MAX(ts) AS ts FROM notes WHERE owner = ?1 AND device != ?1 AND hidden = 0 AND room != 'pet'").bind(user.id),
 					db.prepare('SELECT ts FROM state WHERE id = ?').bind(user.id),
 					db.prepare('UPDATE users SET seen = ?1 WHERE id = ?2 AND (seen IS NULL OR seen < ?1 - 200000)').bind(now, user.id), // (an older app says so each minute)
 				]);

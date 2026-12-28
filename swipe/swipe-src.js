@@ -387,6 +387,12 @@ const refText = (b, c, v1, v2) => `${c}:${v1}${v2 > v1 ? '–' + v2 : ''}`;
 const expand = s => (s || '').split(',').filter(Boolean).flatMap(r => { const [a, z = a] = r.split('-').map(Number); return Array.from({length: z - a + 1}, (_, i) => a + i) });
 const ranges = vs => { const o = []; for (const v of [...vs].sort((a, b) => a - b)) { const l = o.at(-1); if (l && v === l[1] + 1) l[1] = v; else o.push([v, v]) } return o.map(([a, z]) => a === z ? `${a}` : `${a}-${z}`).join(',') };
 // Read: the verses marked; counted (count), each time again too (S.again), and how many a day (S.days)
+// Food for the palace's pet: a chapter read, for 12 hours (palace.js); and what you've listened to of it. Older ones go
+function stock(b, c, v1, v2, by) { // (by: whose voice: b the audio Bible's, p the phone's, r a recording)
+	const now = Date.now(), k = `${b} ${c}`, old = (o, h) => { for (const x in o) if (now - o[x].ts > h * 36e5) delete o[x]; return o };
+	if (v1) { const o = old(S.heard ||= {}, 72); o[k] = {v: ranges(new Set([...expand(o[k]?.v), ...versesOf(b, c).filter(v => v >= v1 && v <= v2)])), k: by, ts: now} }
+	else old(S.larder ||= {}, 24)[k] = {ts: now};
+}
 function markRead(b, c, v1, v2, count = true, st = S) {
 	const book = st.read[b] ||= {};
 	const set = new Set(expand(book[c]));
@@ -403,7 +409,7 @@ function markRead(b, c, v1, v2, count = true, st = S) {
 	}
 	const more = set.size > expand(book[c]).length;
 	book[c] = ranges(set);
-	if (count && st === trackOf('read') && (more ? versesOf(b, c).every(v => set.has(v)) : v2 >= versesOf(b, c).at(-1))) earn({b, c}); // (the chapter's done, or done again)
+	if (count && st === trackOf('read') && (more ? versesOf(b, c).every(v => set.has(v)) : v2 >= versesOf(b, c).at(-1))) { stock(b, c); earn({b, c}) } // (the chapter's done, or done again)
 }
 const today = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago); return d.toLocaleDateString('en-CA') }; // (YYYY-MM-DD, here)
 // ---- Two tracks, each its own place in every book, likes, swipes and progress: reading, and tagging (a
@@ -1742,7 +1748,7 @@ function mergeTrack(L, R) {
 const readTotal = () => Object.values(trackOf('read').read || {}).reduce((n, b) => n + Object.values(b).reduce((m, r) => m + expand(r).length, 0), 0);
 const sync = (() => {
 	let busy = null;
-	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed'];
+	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard']; // (the last four: the palace's pets)
 	const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => a < z ? -1 : a > z)) : v); // (the same, in any order)
 	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}, ...Object.fromEntries(NEWER.map(k => [k, S[k] || {}]))}); // (tagging's progress: by translation)
 	// S.synced: what the server had when last asked or sent (ts), and this device's then (h: its hash): the same, nothing's sent
@@ -2519,6 +2525,7 @@ const speech = (() => {
 	// At the end of card c's: again (Repeat), stop (Stop after this), or on to the next card
 	const nextOf = c => () => {
 		if (!on || card !== c || current !== c) return;
+		stock(c.b, c.c, c.v1, c.v2, {rec: 'r', bible: 'b'}[kind] || 'p'); persist(); // (heard)
 		if (S.loop) return setTimeout(() => { if (on && card === c && current === c) say(c) }, 600);
 		if (S.listenStop) return stop();
 		setTimeout(() => { if (on && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350);
@@ -2567,6 +2574,16 @@ const speech = (() => {
 			say(current);
 		},
 		say: c => { if (on) say(c) }, stop,
+		// Verses c of text t (s: as the phone would say them) in a voice (b: the audio Bible's, p: the phone's), for the palace's pet; begun(): it's heard. Done at its end
+		async aloud(t, c, k, s, begun) {
+			if (on) return;
+			if (k === 'b') { begun(); return new Promise((ok, no) => bibleAudio.play(t, c, document.createElement('div'), ok).then(did => did || setTimeout(ok, 2500), no)) }
+			if (!syn) return begun();
+			const l = lang(t.path), v = voice(l), u = new SpeechSynthesisUtterance(s); u.lang = v?.lang || l; if (v) u.voice = v; u.rate = S.ttsRate || 1;
+			syn.cancel(); syn.speak(u); begun();
+			return new Promise(ok => { u.onend = u.onerror = ok; setTimeout(ok, 4000 + s.length * 150) });
+		},
+		quiet() { if (!on) { syn?.cancel(); bibleAudio.stop() } },
 	};
 })();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && speech.on) navigator.wakeLock?.request('screen').catch(() => {}) });

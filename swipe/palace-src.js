@@ -159,27 +159,28 @@ precision mediump float; in vec2 u; uniform sampler2D T; uniform float l; out ve
 	// The beasts: [colour, height at the shoulder, half its length, how deep in the chest, neck: up, forward, how thick (of
 	// its chest); head: how long, how thick; its muzzle's colour, its feet's; ears: how long, how far out, how far up]
 	const BEASTS = {
-		lamb: [0xf0ebe0, .46, .24, .15, .1, .1, .5, .17, .062, 0xd9c9b4, 0x4a4038, .1, .9, -.25], ram: [0xe3d6bc, .56, .3, .18, .1, .13, .55, .21, .078, 0xb9a486, 0x4a4038, .08, .9, -.3],
+		bear: [0x5e4030, .56, .38, .2, .06, .15, .72, .2, .11, 0xa8876a, 0x241a14, .06, .45, .7], lamb: [0xf0ebe0, .46, .24, .15, .1, .1, .5, .17, .062, 0xd9c9b4, 0x4a4038, .1, .9, -.25], ram: [0xe3d6bc, .56, .3, .18, .1, .13, .55, .21, .078, 0xb9a486, 0x4a4038, .08, .9, -.3],
 		goat: [0x8d6a4c, .56, .29, .14, .2, .14, .5, .2, .062, 0xd8c6a8, 0x2c241e, .12, .95, -.1], donkey: [0x8b8582, .68, .34, .155, .25, .19, .58, .27, .08, 0xe8e2d8, 0x2c2826, .23, .3, 1],
 		horse: [0x9a5a32, .82, .4, .17, .38, .24, .62, .31, .085, 0x4a2c1c, 0x1e1a18, .1, .3, 1], calf: [AU, .58, .32, .17, .13, .17, .62, .21, .085, 0xffd060, 0xd89a28, .11, 1, .05],
 		lion: [0xc98f3e, .6, .37, .165, .1, .17, .7, .17, .1, 0xe8cfa0, 0xc98f3e, .06, .6, .8], deer: [0xa8703f, .72, .3, .13, .3, .15, .45, .2, .058, 0x5a3a24, 0x2a1c14, .13, .9, .55], ox: [0x5b4335, .74, .43, .225, .07, .22, .7, .27, .115, 0xc9b49a, 0x241a14, .13, 1, -.05]};
 	// (200 to 300 triangles each)
-	function beast(kind) {
-		const [c, h, l, r, up, fw, nk, hl, hr, muz, foot, el_, ex, ey] = BEASTS[kind], is = (...k) => k.includes(kind), m = is('calf') ? GOLD : PLAIN, y = h - r, paw = is('lion'); open_ = true;
+	// (o, a pet's: {p: its own numbers, cs: its colours, step: how far its feet are forward, more: what's added to it})
+	function beast(kind, o_ = {}) {
+		const [c0, h, l, r, up, fw, nk, hl, hr, muz, foot, el_, ex, ey] = o_.p || BEASTS[kind], [c, c2, c3, c4] = o_.cs || [c0, c0, c0, c0], g_ = o_.step || 0, is = (...k) => k.includes(kind), m = is('calf') ? GOLD : PLAIN, y = h - r, paw = is('lion', 'bear'); open_ = true;
 		// Its body, from the rump to the breast (wool: in lumps); its neck; its head, from the back of it to the muzzle
-		const hump = is('ox') ? .06 : 0, tuck = is('lion', 'deer', 'goat', 'horse') ? .02 : 0;
-		if (is('lamb', 'ram')) for (const [u, v, q] of [[-.62, .08, 1.12], [.02, .18, 1.2], [.6, .1, 1.1]]) ball(0, y + v * r, u * l, q * r, c, SOFT, undefined, undefined, 6);
-		else rods([[0, y + r * .1, -l], [0, y + r * .08, -l * .82], [0, y + tuck, -l * .1], [0, y + hump * .5, l * .55], [0, y - r * .02, l * .95]], [0, r * .9, r * (is('lion', 'deer') ? .82 : 1), r * 1.06 + hump * .4, r * .3], c, m, 0, 6);
+		const hump = is('ox', 'bear') ? .06 : 0, tuck = is('lion', 'deer', 'goat', 'horse') ? .02 : 0;
+		if (is('lamb', 'ram')) for (const [u, v, q] of [[-.62, .08, 1.12], [.02, .18, 1.2], [.6, .1, 1.1]]) ball(0, y + v * r, u * l, q * r, [c4, c2, c][u < 0 ? 0 : u < .5 ? 1 : 2], SOFT, undefined, undefined, 6);
+		else rods([[0, y + r * .1, -l], [0, y + r * .08, -l * .82], [0, y + tuck, -l * .1], [0, y + hump * .5, l * .55], [0, y - r * .02, l * .95]], [0, r * .9, r * (is('lion', 'deer') ? .82 : 1), r * 1.06 + hump * .4, r * .3], [c, c, c2, c], m, 0, 6);
 		const ny = y + r * .25 + up, nz = l * .8 + fw, dn = is('horse', 'donkey', 'deer') ? .62 : is('ox', 'calf') ? .5 : .42, H = t => [0, ny - hl * t * dn, nz + hl * t * .8];
 		rods([[0, y - r * .1, l * .6], [0, y + r * .3 + up * .45, l * .75 + fw * .45], H(.05)], [r * (nk + .12), r * nk, hr * .95], c, m, 0, 5);
-		rods([H(-.12), H(.14), H(.74), H(.93), H(.97)], [hr * .6, hr * 1.05, hr * .72, hr * .64, 0], [c, c, muz, is('lion', 'lamb', 'ram', 'deer') ? 0x2a1a14 : muz], m, 0, 5);
+		rods([H(-.12), H(.14), H(.74), H(.93), H(.97)], [hr * .6, hr * 1.05, hr * .72, hr * .64, 0], [c3, c3, muz, is('lion', 'lamb', 'ram', 'deer') ? 0x2a1a14 : muz], m, 0, 5);
 		for (const a of [-1, 1]) {
 			const e = H(.34), ez = hr * .16, X = z => a * hr * (1.07 - z), Y = e[1] + hr * .3; quad([X(0), Y - ez, e[2] - ez], [X(0), Y + ez, e[2] - ez], [X(.06), Y + ez, e[2] + ez], [X(.06), Y - ez, e[2] + ez], ink(0x1c120a));
 			// Legs: the fore ones straight; the hind ones bent back at the hock; hooves, or paws
-			const x = r * .55, k = r * (is('lion', 'ox') ? .32 : .22), f = l * .68, b = -l * .74, bz = b - l * .06, cs = [c, c, foot, foot], end = paw ? [1, 1] : [.85, 1.25];
-			rods([[a * x * .9, y - r * .1, f], [a * x, h * .4, f - .01], [a * x, .07, f], [a * x, 0, f]], [r * .42, k, k * end[0], k * end[1]], cs, m, 0, 4);
-			rods([[a * x * .8, y, b], [a * x, h * .5, b + l * .13], [a * x, h * .3, b - l * .16], [a * x, .07, bz], [a * x, 0, bz]], [r * .62, r * .42, k * .95, k * end[0], k * end[1]], [c, ...cs], m, 0, 4);
-			if (paw) for (const z of [f, bz]) box(a * x, 0, z + .025, .095, .05, .15, c);
+			const x = r * .55, k = r * (is('bear') ? .4 : is('lion', 'ox') ? .32 : .22), f = l * .68, b = -l * .74, bz = b - l * .06, cs = [c, c2, foot, foot], st = g_ * a, end = paw ? [1, 1] : [.85, 1.25];
+			rods([[a * x * .9, y - r * .1, f], [a * x, h * .4, f - .01 + st * .4], [a * x, .07, f + st], [a * x, 0, f + st]], [r * .42, k, k * end[0], k * end[1]], cs, m, 0, 4);
+			rods([[a * x * .8, y, b], [a * x, h * .5, b + l * .13], [a * x, h * .3, b - l * .16 - st * .5], [a * x, .07, bz - st], [a * x, 0, bz - st]], [r * .62, r * .42, k * .95, k * end[0], k * end[1]], [c, ...cs], m, 0, 4);
+			if (paw) for (const z of [f + st, bz - st]) box(a * x, 0, z + .025, .095, .05, .15, c);
 			// Ears: out, or up
 			const o = H(-.02), t = [a * (hr * .7 + el_ * ex), o[1] + hr * .55 + el_ * ey, o[2] - (is('horse', 'donkey') ? .01 : .03)];
 			rods([[a * hr * .55, o[1] + hr * .45, o[2]], [(a * hr * .55 + t[0]) / 2, (o[1] + hr * .5 + t[1]) / 2 + .008, o[2] - .005], t], [hr * .2, hr * (paw ? .5 : .38), 0], c, m, 0, 3);
@@ -192,11 +193,11 @@ precision mediump float; in vec2 u; uniform sampler2D T; uniform float l; out ve
 			if (is('deer')) { horn([[.02, .05, 0], [.07, .17, -.06], [.14, .32, -.06], [.1, .47, .03]], .016, 0x7a5636); for (const p of [[[.05, .14, -.04], [.05, .22, .06]], [[.12, .27, -.07], [.13, .36, .06]], [[.14, .33, -.05], [.21, .42, -.07]]]) horn(p, .011, 0x7a5636) }
 		}
 		// Tails, manes and beards
-		const T0 = [0, y + r * .5, -l * .96], tail = (ps, r, c_ = c) => rods([T0, ...ps.map(([y, z]) => [0, T0[1] + y, T0[2] + z])], r, c_, m, 0, 3);
+		const T0 = [0, y + r * .5, -l * .96], tail = (ps, r, c_ = c4) => rods([T0, ...ps.map(([y, z]) => [0, T0[1] + y, T0[2] + z])], r, c_, m, 0, 3);
 		if (is('horse')) tail([[.02, -.07], [-.14, -.13], [-.4, -.12]], [.03, .05, .06, 0], 0x2a1a12);
 		else if (is('lamb', 'ram')) tail([[-.02, -.05], [-.13, -.06]], [.05, .045, 0]);
-		else if (is('goat', 'deer')) tail([[.05, -.08]], [.045, 0], is('deer') ? WHITE : c);
-		else { const d = m ? c : paw ? 0x6b3d18 : 0x2a201a; tail(paw ? [[-.12, -.1], [-.29, -.2], [-.32, -.26], [-.35, -.33]] : [[-.03, -.05], [-.3, -.05], [-.36, -.05], [-.44, -.05]], [.024, .02, .018, .036, 0], [c, c, d, d]) }
+		else if (is('goat', 'deer', 'bear')) tail([[.05, -.08]], [.045, 0], is('deer') ? WHITE : c);
+		else { const d = m ? c : paw ? 0x6b3d18 : 0x2a201a; tail(paw ? [[-.12, -.1], [-.29, -.2], [-.32, -.26], [-.35, -.33]] : [[-.03, -.05], [-.3, -.05], [-.36, -.05], [-.44, -.05]], [.024, .02, .018, .036, 0], [c4, c4, d, d]) }
 		if (is('horse', 'donkey')) {
 			const w = is('horse'), dk = w ? 0x2a1a12 : 0x4a4442, C = t => [0, y + r * .7 + (H(-.1)[1] + hr * .7 - y - r * .7) * t - .03 * Math.sin(t * Math.PI), l * .5 + (H(-.1)[2] - l * .5) * t - .01 * Math.sin(t * Math.PI)];
 			rods([0, .5, 1.05].map(C), w ? [.03, .07, .02] : [.03, .05, .01], dk, SOFT, 0, 4); if (w) rods([H(-.1), H(.3)].map(([x, y, z]) => [0, y + hr * .85, z + .01]), .03, dk, SOFT, 0, 3);
@@ -204,12 +205,13 @@ precision mediump float; in vec2 u; uniform sampler2D T; uniform float l; out ve
 		if (is('goat')) rods([H(.75), [0, H(.75)[1] - .13, H(.75)[2] - .005]].map(([x, y, z]) => [x, y - .03, z]), .03, 0xe0d2b8, SOFT, 0, 3);
 		if (is('ox')) rods([[0, y + r * .1, l * .98], [0, y - r * .55, l * .95], [0, y - r * .75, l * .5]], [.05, .06, .01], c, m, 0, 3);
 		// (a lion's: a ruff of points, long and short, round its face, and down its breast)
-		if (paw) {
+		if (is('lion')) {
 			const e = H(0), p = i => { const t = i * Math.PI / 8, q = hr * (i % 2 ? 1.75 : 2.35); return [q * Math.sin(t), e[1] - .02 + q * 1.05 * Math.cos(t), e[2] - (i % 2 ? .02 : .06)] };
 			for (let i = 0; i < 16; i++) { tri([0, e[1], e[2] + .07], p(i), p(i + 1), ink(i & 2 ? 0x6b3d18 : 0x7f4a1e, SOFT)); tri([0, e[1] - .02, e[2] - .2], p(i), p(i + 1), ink(0x5a3214, SOFT)) }
 			ball(0, y + r * .1, l * .92, r * .8, 0x6b3d18, SOFT, r * 1.1, r * .6, 5);
 		}
 		open_ = false;
+		o_.more?.({y, l, r, hr, head: [0, H(0)[1] + hr * .75, H(0)[2]], face: H(.3), neck: [0, y + r * .4 + up * .4, l * .8 + fw * .4], rump: T0, mouth: H(.95), feet: [-1, 1].flatMap(a => [l * .68 + g_ * a, -l * .74 - l * .06 - g_ * a].map(z => [a * r * .55, z + (paw ? .1 : .03)]))});
 	}
 	const boat = (sail = true) => { for (const [y, w, l] of [[.0, .2, .7], [.1, .32, .95], [.2, .4, 1.1]]) box(0, y, 0, l, .11, w, WOOD, PLANK); for (const s of [-1, 1]) at(s * .55, .1, 0, 0, 1, () => cut([[0, 0], [s * .18, .32], [0, .22]], -.05, .1, WOOD)); if (sail) { rod([0, .3, 0], [0, 1.25, 0], .025, DARK); cut([[.04, .42], [.5, .5], [.04, 1.2]], 0, .02, WHITE); cut([[-.04, .42], [-.38, .5], [-.04, 1.1]], 0, .02, WHITE) } };
 	const waves = () => { cyl(0, 0, 0, .5, .5, .06, SEA, WATER, 16) };
@@ -225,20 +227,21 @@ precision mediump float; in vec2 u; uniform sampler2D T; uniform float l; out ve
 	const bread = () => { for (const [x, z] of [[-.2, 0], [.12, .12], [.08, -.18]]) ball(x, .1, z, .2, 0xc98d4a, SOFT, .1); ball(-.03, .24, 0, .19, 0xd39a55, SOFT, .09) };
 	const fish = (c = 0x6f9fb8, s = 1) => at(0, 0, 0, 0, s, () => { ball(0, .3, 0, .42, c, PLAIN, .2, .13, 10); cut([[.35, .3], [.62, .5], [.56, .3], [.62, .1]], -.02, .04, c); cut([[-.08, .46], [.12, .62], [.16, .46]], -.015, .03, c); for (const z of [-1, 1]) ball(-.27, .36, z * .09, .03, 0x111111) });
 	// (wings up and spread, each feather by itself at the tips; an eagle: a pale head, a hooked beak)
-	const bird = (c = WHITE) => {
-		const eagle = c !== WHITE, d = eagle ? 0x4a321e : 0xdfe3ea;
+	const bird = (c0 = WHITE, o_ = {}) => {
+		const eagle = c0 !== WHITE, [c, d, c3, c4] = o_.cs ? [o_.cs[0], o_.cs[1] === o_.cs[0] ? dim(o_.cs[0], .72) : o_.cs[1], o_.cs[2], o_.cs[3]] : [c0, eagle ? 0x4a321e : 0xdfe3ea, eagle ? 0xe8dcc4 : c0, 0], hr = o_.hr || 1, fl = o_.flap == null ? 1 : o_.flap;
 		rods([[0, .47, -.22], [0, .49, -.1], [0, .52, .06], [0, .585, .16], [0, .63, .2]], [.03, .095, .12, .075, .06], c, PLAIN, 0, 6);
-		ball(0, .645, .225, .07, eagle ? 0xe8dcc4 : c, PLAIN, undefined, .08, 5);
+		ball(0, .645, .225, .07 * hr, c3, PLAIN, undefined, .08 * hr, 5);
 		eagle ? rods([[0, .65, .28], [0, .65, .335], [0, .61, .355]], .026, 0xe8b030, PLAIN, .003, 4) : rods([[0, .64, .285], [0, .625, .35]], .02, 0xc98a5a, PLAIN, .003, 4);
 		for (const s of [-1, 1]) {
-			ball(s * .055, .665, .255, .013, 0x111111, PLAIN, undefined, undefined, 3);
-			const w = (ps, c, z = 0) => { const k = ink(c, PLAIN); for (let i = 1; i < ps.length - 1; i++) tri(...[0, i, i + 1].map(j => [s * ps[j][0], ps[j][1] + z, ps[j][2]]), k) };
+			ball(s * .055 * hr, .665, .255, .013 * hr, 0x111111, PLAIN, undefined, undefined, 3);
+			const w = (ps, c, z = 0) => { const k = ink(c, PLAIN); for (let i = 1; i < ps.length - 1; i++) tri(...[0, i, i + 1].map(j => [s * ps[j][0], .56 + (ps[j][1] - .56) * fl + z, ps[j][2]]), k) };
 			w([[.06, .56, .1], [.26, .74, .13], [.3, .76, -.06], [.07, .54, -.12]], c); w([[.26, .74, .13], [.46, .84, .04], [.42, .82, -.1], [.3, .76, -.07]], c);
 			for (let i = 0; i < 6; i++) { const t = i / 5, a = [.46 - .15 * t, .84 - .075 * t, .04 - .11 * t], q = [.66 - .25 * t, .95 - .18 * t, .0 - .24 * t]; w([[a[0], a[1], a[2]], [q[0], q[1], q[2]], [q[0] - .045, q[1] - .02, q[2] - .03], [a[0] - .05, a[1] - .02, a[2] - .025]], d, -.004) }
 			for (let i = 0; i < 4; i++) w([[.1 + i * .055, .57 + i * .05, -.06], [.09 + i * .065, .555 + i * .053, -.2 - .01 * i], [.045 + i * .06, .52 + i * .053, -.19], [.05 + i * .055, .53 + i * .05, -.06]], d, -.004);
 			rods([[s * .04, .43, .02], [s * .045, .39, .03], [s * .05, .385, .07]], .012, 0xe0a030, PLAIN, .006, 3);
 		}
 		{ const k = ink(d, PLAIN); for (let i = -2; i < 3; i++) quad([i * .012 - .014, .465, -.18], [i * .012 + .014, .465, -.18], [i * .055 + .03, .45, -.4 + .012 * i * i], [i * .055 - .025, .45, -.4 + .012 * i * i], k) }
+		o_.more?.({y: .5, l: .2, r: .11, hr: .07 * hr, head: [0, .645 + .06 * hr, .215], face: [0, .645, .25], neck: [0, .58, .16], rump: [0, .47, -.2], mouth: [0, .64, .34], feet: []});
 	};
 	const wheel = (y = .45, r = .42, c = WOOD, m = PLANK) => { ring(0, y, 0, r, .045, c, m); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 4; rod([-r * Math.cos(a), y - r * Math.sin(a), 0], [r * Math.cos(a), y + r * Math.sin(a), 0], .02, c, m) } ball(0, y, 0, .07, c, m) };
 	const swirl = (c = 0x8b93a3) => { const p = Array.from({length: 44}, (_, i) => { const t = i * .5, r = .05 + i * .0095; return [r * Math.cos(t), .06 + i * .024, r * Math.sin(t)] }); rods(p, p.map((_, i) => i < 43 ? .05 + i * .0014 : .01), c, SOFT, 0, 6) };
@@ -618,6 +621,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		for (const [k, on] of Object.entries({night: h < 4, dawn: h >= 4 && h < 6, noon: h === 12, sunday: !t.getDay(), christmas: md === '12-25', newyear: md === '1-1', five: L.day[1] >= 5})) if (on) L.did[k] = (L.did[k] || 0) + 1;
 		L.best = Math.max(L.best || 0, L.day[1]);
 		asMe(() => {
+			if (lay()) unlocked([i18n.tr('An egg')]); else { const w = L.warned !== d && mourn(true); if (w) { L.warned = d; save('swipe-palace', L); $('#palaceBtn').classList.add('lit'); toast(w) } }
 			const xs = given(b, c); if (xs.length) unlocked(xs.map(x => { const n = i18n.tr(x.name); return i18n.tr(x.paint ? `${n}, a new colour (${i18n.tr(x.sub)})` : x.up ? `${n} (improved)` : n) }));
 		});
 		publish();
@@ -719,7 +723,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const d = {seen: {}, share: {}, times: {}, verses: {}, walls: {}, put: {}, rooms: Object.fromEntries(Object.entries(K().rooms).filter(([k]) => !isShut(k))), closed: CANON.filter(isShut), queue: [], bag: [...K().queue, ...K().bag]};
 		// (what stands in a room only you see: not sent)
 		for (const x of all_().flatMap(own)) { const p = K().put[x.key], here = p && exists(p.at) ? p.at : home(x.key); if (x.won && !isShut(here)) { d.seen[x.key] = x.level || 1; if (p) d.put[x.key] = p } }
-		d.bag = d.bag.filter(k => d.seen[k]);
+		d.bag = d.bag.filter(k => d.seen[k]); if (!lab) d.pets = pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0)).map(p => { const {cap, day} = how(p); return {id: p.id, nm: p.name || '', ...lookOf(p), fl: [+(p.f ?? 1).toFixed(2), p.fts || p.born, cap, day]} }); if (!lab) d.rip = pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)]);
 		const pins = new Set(Object.entries(K().walls).flatMap(([b, w]) => Object.values(w.pin).map(k => k.includes(' ') ? k : `${b} ${k}`)));
 		const mineOpen = cats().filter(c => !isShut('my:' + c.id)); d.cats = mineOpen.map(c => [c.id, c.name]); d.texts = {};
 		for (const b of [...CANON.filter(b => has(b) && !isShut(b)), ...mineOpen.map(c => 'my:' + c.id), ...HALLS]) {
@@ -780,17 +784,18 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	// From one palace to another: a friend's, or back to yours
 	function leave(g, ns = []) {
-		tape.stop(); carry = null; guest = g; notes = ns; demo = null; going = false; taped.clear();
+		tape.stop(); hush(); carry = null; guest = g; notes = ns; demo = null; going = false; taped.clear();
 		if (!el) return open('hall');
 		const m = q$('[data-b=demo]'); if (m) m.textContent = 'Yours';
 		shares.clear(); counts.clear(); mine = null; arrive(); go('hall');
 	}
 	// (then what has to be asked for: the recordings, and yours: the messages)
+	const petNews = by => { const s = mourn(), w = mourn(true); if (s && s !== w) toast(s); else if (by || w) toast(by || w) };
 	async function arrive() {
 		const at = guest, still_ = () => el && guest === at;
 		const again = () => { if (still_() && !carry && !going) enter(place_.key, null, true) };
 		loadTaped().then(rs => { if (!still_()) return; tapes(rs); if (taped.has(place_.key) || place_.key === 'hall') again() }).catch(e => console.warn('Recordings:', e));
-		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
+		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; const by = lab ? '' : fedBy(ns); ns = ns.filter(x => x.room !== 'pet'); petNews(by); if (by && !ns.length) again(); notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
 	}
 	const hasNotes = () => !!guest || !!demo || mineShown();
 	const notesIn = room => notes.filter(x => x.room === room), fresh_ = room => !guest && !demo ? notesIn(room).filter(x => !x.mine && x.ts > (L.read?.[room] || 0)).length : 0;
@@ -830,7 +835,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		let job = 0, on = null;
 		const stop = () => { job++; on = null; a.pause(); hud() };
 		async function play(b) {
-			stop();
+			stop(); hush();
 			const me = ++job;
 			on = 'Rewinding…'; hud();
 			bless(a); // (in the tap: phones play sound only from one)
@@ -1076,6 +1081,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			say(px, y, pz, .66, 'The message board', count_(where, guest ? 'Leave a message' : 'Nothing yet'), () => openNotes(where), 'Look', {far: 6});
 		};
 		if (key === 'hall' && hasNotes()) board(N_, N_.doors.length > 1 ? 0 : 2.3, 'guests'); // (straight ahead, between the doors)
+		// A stone for each pet that died, its name on it, where it used to rest
+		if (key === 'hall' && (!demo || lab)) for (const [nm, k, n] of guest ? (Array.isArray(guest.d.rip) ? guest.d.rip.slice(0, 12) : []) : pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)])) {
+			if (!PETS[k]) continue;
+			const [px, pz] = SPOTS[((+n || 1) - 1) % SPOTS.length], ry = Math.atan2(-px, 5 - pz), c = 0x9a958c, to = (a, b, d) => [px + a * Math.cos(ry) + d * Math.sin(ry), b, pz - a * Math.sin(ry) + d * Math.cos(ry)], name = String(nm).slice(0, 24);
+			at(px, 0, pz, ry, 1, () => { box(0, 0, .02, .86, .1, .4, dim(c, .8), BLOCK); cut([[-.34, .1], [.34, .1], [.34, .62], [.26, .8], [.13, .89], [0, .92], [-.13, .89], [-.26, .8], [-.34, .62]], -.07, .14, c, BLOCK); for (const [a, b] of [[-.32, 0xffffff], [.33, 0xf4c0d0], [.24, 0xffe27a]]) { rod([a, .1, .16], [a, .22, .17], .008, 0x4a7a3a); ball(a, .24, .17, .035, b, PLAIN, .025, .035, 5) } });
+			P.signs.push({q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([a, b]) => to(a * .31, .56 + b * .075, .078)), text: name || i18n.tr(PETS[k][0]), sub: PETS[k][0], raw: true});
+			P.solids.push([px, pz, .45]); P.hots.push({x: px, y: .5, z: pz, r: .45, far: 6, pet: 1, name: name || PETS[k][0], raw: !!name, sub: 'It went unfed too long'});
+		}
 		// The frames: the same ones, in the same order, whatever's in the corners, whoever's in: what's on a wall stays where it is
 		const slots = []; // ([wall, along it, how high, how big])
 		if (key === 'hall') for (let i = 0; i < 8; i++) slots.push([P.walls[(4 + i) % 8], 0, 4.97, 3.15]);
@@ -1190,8 +1203,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 .pal-map .sheet{width:min(1100px,100%)}.pal-map .sheet-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 14px;align-items:stretch}.pal-map .sheet-body>.sec,.pal-map .sheet-body>.row{grid-column:1/-1}
 #palace .btns{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:8px}#palace button{border:0;border-radius:999px;background:#0008;color:#fff;padding:9px 15px;font:600 14px/1 var(--font)}
 #palace .dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fffc;box-shadow:0 0 3px #000;pointer-events:none}
-#palace .card_{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);max-width:min(440px,88vw);background:#0b0910cc;border-radius:16px;padding:11px 18px;text-align:center}#palace .card_[hidden]{display:none}#palace .card_ b{font-size:17px;display:block}#palace .card_ small{opacity:.8;display:block}#palace .card_ button{background:var(--accent);margin:8px 2px 0}#palace .card_ button~button{background:#fff3}#palace kbd{font:600 11px/1 system-ui;opacity:.7;border:1px solid #fff6;border-radius:4px;padding:1px 4px;margin-left:3px}#palace [data-b=new]:not([hidden]){display:flex;align-items:center;gap:5px}#palace [data-b=new] i{font-style:normal}#palace [hidden]{display:none}#palace .card_{width:max-content;max-width:min(94vw,440px)}
+#palace .card_{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);max-width:min(440px,88vw);background:#0b0910cc;border-radius:16px;padding:11px 18px;text-align:center}#palace .card_[hidden]{display:none}#palace .card_ b{font-size:17px;display:block}#palace .card_ small{opacity:.8;display:block}#palace .card_ button{background:var(--accent);margin:8px 2px 0}#palace .card_ button~button{background:#fff3}#palace kbd{font:600 11px/1 system-ui;opacity:.7;border:1px solid #fff6;border-radius:4px;padding:1px 4px;margin-left:3px}#palace [data-b=new]:not([hidden]){display:flex;align-items:center;gap:5px}#palace [data-b=new] i{font-style:normal}#palace [hidden]{display:none}#palace .card_.slim{bottom:calc(env(safe-area-inset-bottom) + 8px);padding:6px 12px;display:flex;align-items:center;gap:8px;white-space:nowrap}#palace .card_.slim[hidden]{display:none}#palace .card_.slim small,#palace .card_.slim button{margin:0}#palace .card_.slim small{white-space:normal}
+#palace .card_{width:max-content;max-width:min(94vw,440px)}
 .sw button,.sw input{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);padding:0;margin-top:8px}.sw button.on{box-shadow:0 0 0 2px var(--accent)}
+#palace .say{position:absolute;left:0;top:0;max-width:min(300px,76vw);background:#fff;color:#2a1d10;border-radius:14px;padding:7px 12px;font-size:14px;line-height:1.3;box-shadow:0 2px 8px #0006;pointer-events:none}#palace .say[hidden]{display:none}.ink{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 2px;vertical-align:-1px}.petb .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.petb .bar i{display:block;height:100%;background:var(--accent)}.sl{display:grid;grid-template-columns:minmax(90px,1fr) 2fr 26px;gap:8px;align-items:center;font-size:13px;padding:2px 0}.sl input{width:100%}
 #palace .tape{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 58px);transform:translateX(-50%);background:#000a;border-radius:999px;padding:6px 14px;font-size:13px;white-space:nowrap}#palace .tape[hidden]{display:none}
 #palace .stk{position:absolute;margin:-56px;width:112px;height:112px;border-radius:50%;border:2px solid #fff5;background:#0003;pointer-events:none;display:none}#palace .stk i{position:absolute;left:32px;top:32px;width:44px;height:44px;border-radius:50%;background:#fff8}
 #palace .tip{position:absolute;left:16px;bottom:16px;animation:fade 1s 14s reverse forwards;font-size:12.5px;opacity:.75;text-shadow:0 1px 3px #000;pointer-events:none}@media (pointer:coarse){#palace .tip{display:none}}
@@ -1210,6 +1225,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const arr = (n, set) => { const v = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1); set(); return [v, b] };
 		[vao, vb] = arr(0, () => { gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 16, 12) });
 		[tva, tb] = arr(0, () => { gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0); gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12) });
+		[pva, pb] = arr(0, () => { gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 16, 12) });
 		[cva, cb] = arr(0, () => { gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 16, 12) });
 		tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -1231,7 +1247,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (d) { x = d.x + d.w.nx * 1.5; z = d.z + d.w.nz * 1.5; yaw = Math.atan2(d.w.nx, -d.w.nz) } else { x = 0; z = 5; yaw = 0 }
 			pitch = vx = vz = 0;
 		}
-		q$('.ttl').innerHTML = `<b${P.raw ? ' translate="no"' : ''}>${esc(P.name)}</b>${esc(guest ? `${guest.name}’s palace` : P.sub)}`; q$('[data-b=deco]').hidden = !!guest; lockBtn();
+		q$('.ttl').innerHTML = `<b${P.raw ? ' translate="no"' : ''}>${esc(P.name)}</b>${esc(guest ? `${guest.name}’s palace` : P.sub)}`; gather(P, stay); q$('[data-b=deco]').hidden = !!guest; lockBtn();
 		target = null; hud(); write(P).catch(e => console.warn(e)); if (P.tapes) warm(key); wake();
 	}
 	// Who sees the room you're in: friends who visit, or only you
@@ -1426,12 +1442,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		document.exitPointerLock?.();
 		const mail = room => fresh_(room) ? `${fresh_(room)} new` : '', local = /^(localhost|127\.)/.test(location.hostname);
 		const friends = [...(local ? [{code: 'pretend', name: 'Naomi (pretend)'}] : []), ...(S.auth && social.shared() ? friendsKept()?.friends || [] : [])].filter(f => f.code !== guest?.code);
-		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[isShut(b) && (guest || mineShown()) ? '🔒' : '', mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
+		const s = sheet(guest ? `${esc(guest.name)}’s palace` : 'Your palace', (guest ? '<button class="pal-row" data-k=""><span>↩</span><span>Back to your palace</span></button>' : '') + `<button class="pal-row" data-k="hall"><span>🏛</span><span>The great hall</span><small>${mail('guests')}</small></button>` + (guest ? '' : pets().filter(p => p.born && !died(p)).map(p => `<button class="pal-row" data-pet="${p.id}"><span>🐾</span><span translate="no">${esc(p.name || i18n.tr(PETS[p.k][0]))}</span><small>${mood(how(p))}</small></button>`).join('')) + WINGS.map(([name], w) => `<div class="sec">${name}</div>` + booksOf(w).map(b => { return `<button class="pal-row" data-k="${b}" style="${themeVars(b)};--p:${share(b) * 100}">${avatar(b).replace(/ style="[^"]*"/, '')}<span>${esc(bookName(b))}<br><small>${esc(subOf(b))}</small></span><small>${[isShut(b) && (guest || mineShown()) ? '🔒' : '', mail(b), own(b).filter(x => x.won).length || ''].filter(Boolean).join(' · ')}</small></button>` }).join('')).join('')
 			+ (guest && !myCats().length ? '' : `<div class="sec">${guest ? `${esc(guest.name)}’s own wing` : 'Your own wing'}</div>${myCats().map(c => `<button class="pal-row" data-k="my:${c.id}"><span>🚪</span><span translate="no">${esc(c.name)}</span><small>${isShut('my:' + c.id) ? '🔒 · ' : ''}${onWalls('my:' + c.id)}</small></button>`).join('')}${guest ? '' : '<div class="row" style="margin-top:8px"><button class="btn" id="newRoom">A new room</button></div>'}`)
 			+ (friends.length ? `<div class="sec">Your friends’ palaces</div>${friends.map(f => `<button class="pal-row" data-f="${esc(f.code)}"><span>🏛</span><span>${esc(f.name)}</span></button>`).join('')}` : '')
 			+ (mineShown() && !guest ? `<div class="row" style="margin-top:16px"><button class="btn" id="shut">${L.shut ? 'Let friends visit' : 'Friends can visit: stop that'}</button></div>` : '') + '<div class="row"><button class="btn" id="how">How to get about</button></div>');
 		s.classList.add('pal-map');
 		if (s.querySelector('#newRoom')) s.querySelector('#newRoom').onclick = () => { s.close(); makeRoom() };
+		s.querySelectorAll('[data-pet]').forEach(b => b.onclick = () => { s.close(); openPet(b.dataset.pet) });
 		s.querySelector('#how').onclick = () => { s.close(); explain() };
 		s.querySelectorAll('[data-f]').forEach(r => r.onclick = () => callOn(r.dataset.f, r.lastElementChild.textContent).then(() => s.close(), e => toast(e.message)));
 		if (s.querySelector('#shut')) s.querySelector('#shut').onclick = () => { L.shut = !L.shut; keep(); s.close(); toast(L.shut ? 'Your palace is closed to visitors' : 'Your friends can visit your palace') };
@@ -1448,7 +1465,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function hud() {
 		if (!el) return;
 		const c = q$('.card_'), t = target, mouse = matchMedia('(any-pointer: fine)').matches, k = x => mouse ? ` <kbd>${x}</kbd>` : '';
-		c.hidden = !t && !carry;
+		c.hidden = !t && !carry; c.classList.toggle('slim', !carry && !!t?.pet);
 		const bs = carry ? [['Put it here' + k('E'), () => drop()], ['Turn' + k('R'), turnIt], [(carry.moved ? 'Its usual spot' : 'You choose') + k('X'), () => drop(true)], ['Put away' + k('Q'), () => stow(carry.key)]]
 			: t ? [...(t.act ? [[(t.verb === 'Play' && tape.on ? 'Stop' : t.verb) + k('E'), t.act]] : []), ...(t.alt ? [[t.alt[0] + k('G'), t.alt[1]]] : []), ...(t.key && !guest ? [['Move it' + k('G'), () => pickUp(t.key)], ['Put away' + k('Q'), () => stow(t.key)]] : [])] : [];
 		if (carry || t) { c.innerHTML = `<b${!carry && t.raw ? ' translate="no"' : ''}>${esc((carry || t).name)}</b><small>${carry ? 'Where would you like it? Take it to any room' : esc(t.sub || '')}</small>${bs.map(([l]) => `<button>${l}</button>`).join(' ')}`; c.querySelectorAll('button').forEach((b, i) => b.onclick = bs[i][1]) }
@@ -1485,6 +1502,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (!busy && t - drawn < 80) return;
 		// (frames coming late while you move: a smaller picture)
 		if (busy && t - drawn < 200) { slow = gap > 24 ? slow + 1 : Math.max(0, slow - .5); if (slow > 14 && scale > .45) { scale *= .84; slow = 0 } }
+		if (beings.length) live(t, Math.min(.1, (t - drawn) / 1000));
 		drawn = t; draw(t);
 		const h = carry ? null : look(); if (h !== target) { target = h; hud() }
 		if (place_.tape) tape.near(Math.hypot(x - place_.tape.x, z - place_.tape.z));
@@ -1502,11 +1520,453 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		gl.useProgram(pr.p); gl.uniformMatrix4fv(u.V, false, V); gl.uniform3fv(u.eye, e); gl.uniform4f(u.o, still.matches ? 1 : t / 1000 % 1000, s[5], place_.roof ? .004 : s[6], place_.light);
 		gl.uniform4f(u.mv, 0, 0, 1, 0); gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, place_.n);
 		if (carry) { aim(); gl.uniform4f(u.mv, carry.x, carry.z, Math.cos(carry.ry), Math.sin(carry.ry)); gl.uniform4f(u.o, t / 1000 % 1000, 0, 0, carry.ok ? 1.25 : .3); gl.bindVertexArray(cva); gl.drawArrays(gl.TRIANGLES, 0, carry.n) }
+		if (beings.length) { gl.uniform4f(u.o, still.matches ? 1 : t / 1000 % 1000, 0, place_.roof ? .004 : s[6], place_.dark ? 1 : place_.light); drawPets(t, u) }
+		bubbles(t, V, W, H);
 		if (tn) { gl.useProgram(tp.p); gl.uniformMatrix4fv(tp.u.V, false, V); gl.uniform1f(tp.u.l, place_.dark ? .38 : .95); gl.bindVertexArray(tva); gl.drawArrays(gl.TRIANGLES, 0, tn) }
+	}
+
+	// ---- Pets: an egg once you've read 3% of the Bible, another at every 10%, each once the one before has hatched. What
+	// you've read becomes food for 12 hours; what you feed a pet changes it: its colours (highlighted chapters), its voice
+	// (chapters you listened to), its shape (the animals in them). S.pets: {e1: {k: which animal, w: the verses you'd read in
+	// each wing then, got, hatch, born, name, f: how full it was at fts, petted, pets: how many times (once an hour), on: when chosen to come along, ts}};
+	// S.larder: {"gen 1": {ts: when you finished it}}; S.heard: {"gen 1": {v: "1-31", ts}}; S.meals: {"<the chapter's ts> <pet> gen 1
+	// <colours> <listened: 0, b the audio Bible, p the phone's voice, r someone's recording>": 1}: everything it has become is counted from these, the same on every device ----
+	const HOUR = 36e5, KEEPS = 12 * HOUR, EGG1 = 3, EGGS = 10;
+	// [name, body, how many hours a full meal lasts it, what it says, size]
+	const PETS = {lamb: ['Lamb', 'beast', 24, 'Baa', 1.1, 7], goat: ['Goat', 'beast', 24, 'Meh', 1, 8], donkey: ['Donkey', 'beast', 36, 'Hee-haw', .85, 9], ox: ['Ox', 'beast', 30, 'Moo', .85, 8], deer: ['Deer', 'beast', 24, 'Eep', .9, 7], horse: ['Horse', 'beast', 24, 'Neigh', .8, 7],
+		lion: ['Lion', 'beast', 60, 'Rawr', 1, 10], eagle: ['Eagle', 'bird', 48, 'Kree', 1.1, 8], raven: ['Raven', 'bird', 18, 'Kraa', .95, 6], dove: ['Dove', 'bird', 18, 'Coo', .85, 5], lizard: ['Lizard', 'lizard', 72, 'Tss', 1.1, 14],
+		bear: ['Bear', 'beast', 40, 'Grr', 1.05, 12], leviathan: ['Leviathan', 'sea', 96, 'Hrrrm', 1.15, 14]};
+	const NESTS = ['lamb donkey ox', 'lion horse raven bear', 'deer goat lizard leviathan', 'eagle lion deer leviathan', 'bear dove horse goat', 'donkey lamb dove', 'ox eagle lion', 'lizard horse eagle'].map(x => x.split(' ')); // (by wing)
+	const STAGES = [[0, 'Baby', 2], [10, 'Young', 3], [35, 'Grown', 4], [100, 'Majestic', 5]]; // (from how many chapters, chapters a day)
+	const TINTS = {y: 0xffd84d, o: 0xffa64d, r: 0xff5a52, p: 0xff8fd0, v: 0xa472ff, b: 0x6cc0ff, t: 0x2fd0c4, g: 0x6fe08a, n: 0xb5835a};
+	const GROWS = {O: ['Ox', 'horns'], G: ['Goat', 'curled horns'], D: ['Deer', 'antlers'], S: ['Sheep', 'wool'], B: ['Bird', 'wings'], L: ['Lion', 'a mane'], N: ['Serpent', 'spines'], A: ['Donkey', 'long ears'], H: ['Horse', 'a flowing tail'], C: ['Camel', 'a hump'], F: ['Fish', 'fins'], I: ['Insect', 'feelers'], R: ['Bear', 'claws and shaggy shoulders'], V: ['Leviathan', 'armour and fire']};
+	const HAS = 'AQQAAQABAAAIAAAAAQAAQAAQAQQAAAAAAAKJAAJAAAAATACAAAAAABAAAAAJAAJACKAAAAKJAAAAAJAAKAAAAAIAKKAIKAKLAAJACJAAAACAAIKAAKAAAAAQAEBACAACAACAACJAEJAGJAAAAHlAEJ,AAAAAIAAIADAAAAAAAARAAgAAOJAgJAABAALACIAEAAEAAAQAAAAAAAASACLACBACJAiDAABAASAACAAAAAAAALAAAAAAAABAAAACLAACAACAAQAAAAACAAA,AAbAAAAALAALAAaAAKAAbAADAALAACApQAAYAAAAAYAAQAADAAbAAAAACAAQAAAAALAALAAAAAAAAAAAJ,AAAAAAAAAAAAAACAAaAALAABAAIAAAAQZAAAAgAAAAAALACAAAAAALAABAABABAACJAAjAAhAAAAAAAAIAALAALAAAACLAAJAAAAAAAAJAAA,AgAAAAAAAAwQACBAAAAgJAhJAABAAAAEAAANAAAAIfAANAAJAEJAAJAgAAEAAABACZAAAAAAAABAAAAAAAiZAAAAAAAAAABbAAhAAA,AAAAAAAAAAAAAAAACLACJAABACAAAAAEAAAAAAAAAJACAAAAAEAAAAAAAAAAAAAAABAAAAkA,AGAAAAAACAEAAGIAqLAoCAIAAAAACAAAAACAAACAgjACCAAAAAAAAAACAAAAAAA,AAAAAQAAAAAA,AABAAAAAAAAAAAAAABAAIAGJACAACCAABACBAECAAJAKLACLBA4AAAAACAAAAAAACJAAAAAAACKAAAAKJAABAAAAIJAAA,AEwAAGAAAAAAAAAAADAAIAEAAAAAAAAAAAAJACAAAAAEAACABCpACCACAAACAAQAAUAAgAAJ,AGLACAAAAAUdAAAAAQAEhAgZAEAAOgAAAAkBACgAAQAAAAEQAAQAGBAABAEqAAQAEI,AAABEAAELACAAGJAGQAGAAMAAECAEBAEAAAAAEAAEAAAAAABAAhAFAAEAAAAAAAAAAAEAAAAAAA,AAAAAAAAAAAIAKIAAAAAAAAAAAAAAAAAgAKtAABAAAAADAAAAAIAEAAEAAAAAAJAAAAAAAAAAAAAAAAKJAERAAL,AEAAAAAAAAABAAZAgAAgJAEAAOgAkAAADAEAAADAMIAALAEAAAKAEJAAAAAAAEAAAAAAAAAAAEAAAAAAAACAAALAAJAAJAAJAAAAAAAELAAA,AAAAOAAAAAAAAAAAALAALAELAAAAAK,AAAAAAAAAAAAAAJAAAAOAAAAAABAAJAAAAAAASA,AAAAAAAAAAAAAAAAEAAAAAEAAAAAAA,AKJAAACAAAggAAAACBCgAAgADAQAAgACAAQQAgAAAAAAQAAAAgAAABAAAABAAgJAAAAAAAiJAgACBAAgAAAwAAAAAYAAIAAAAAAAAAAAQAABAAABAwAmXAABCAQAKL,AAAAAAAAAAAAAAAAAAAAgAQZAAAAAgAAQAAAAAAAAAAAAAAAAAwAAUAAAAEAAAAAghAAAAAAAAAAAAAAAAAAAABAAAAAAAGAAEAAAgAAgAAQAAAAAAAgAAAAAAAAAEAAAAAIAAAAAAAAAAAAAAIAATAABAAAAAAAAAAAQAAAAAwABgAAAAAAAAQAAAAAQAAAAAIAADAAAAEZAABAAAAAAAAAAAACBYAAAAEAAAIAgZAAYAAIAACAAAAAAAAQAAAAAAAAAAAACAAAAAAhwAABAAAAAAAAIAAAAAAAACAAAAAIAAAAAQAAQCGyAwQAABAAJAAAAgAAAAAAAAAAAAAAAKAAAAAAAAAAgAAAIAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQABAAAAAAAAAAAAJAAAAAAAEQAARAAAAAA,AAQAAAAAAAAAAAEAgUAAVAAAAAAAAAAAAAAAAAAAABAABAAABAgAAAAAgAAgAEAAAgAhQAAAAAAAGwAAbBAgAAAAhyAAA,AAAAAJAAAAAAAAAAAAAAAAAAAQwAhQAAAAgQ,AEaAAcAAEAA-AAQAEaAAEAAE,ACLAEAAAAAAAAEgAAQAgJAAAAAAAAABBrAAAAAOAhAAAgAAYAAIAASAAAAAAAOAAEJAAAAAAAAAAAACBDAEAAAAAPhAEwACJAgAAAbAAkAEAAEAAAwAAAAgYAgAAAAAEYAAAAAAAARAAAAAAAAAAwAChEAAAAAIAAAAAAAAAAAAAACBhQAIaAAIAAAAEJAAAABpAuJ,AAAAKgAAJAEyAA5AEKAAQAFAAARAAIAAIAE4AAIACEAAQAAQAEAAAAAAQAAAAAAAGAAAIAAAAAoAAAAAAAAAAAAAAAAAJAAAAAIAARAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAlBAEAAAQAI5AE7AkrAAB,AAEAAABAwAAQAAA,AAxAgAAAQAADAAAAAAAAQAAAAAAAAwAAQAAAAAQAAAAAAAAAAEQAAAAAgAAAAACAAgAGAAAIAIIAECAGKAAACQQAAAAAQCAxAACAAKAAAAAIAAAAURAEbAAAAAgAAAAALAAQAALAALAQAAAA,AAAAAQAAAAARACBAAgBAwAACAAAAAAAEAAAA,AEAAAQAAAAQZAgrAAAAAQACTAAQAABAAwAAJBAhAEA,AgpAkCAAA,AAAAACAAyAkBBBhAEJAgIAAAABA,AAQ,AQAAQAAAJAgB,AEQAAIAAAAAIAEoAADABI,AAAAEwAkA,AUQAAAAEN,AQQAAIAAg,AAAAEA,AEAAAAAAAAAAAAQAEAAAAAAAAGKAEIAAoAEAAAIAOA,AAIAAAAAAAAR,AAAAAAApQAAAAAAAgQARIAARAAIABYAAAARIAQQAQAAQIAAAAQAAAIAIAAAAACQAABAJQAAQAAKAAYAAAAAA,AoQAAAAAAAAQAABAQIAAAAQAAgAAIAACQAAAAAQAAYAAAABA,AAAAAYABQAAAAQAAAAAAAAARAQQAhIAxAAgYACRAABAALAAAAAQAIAACAAAAAAAAAYAAAAQA,AAQAAZABAAAAAAAAQAAAAAAAAAAAAIAAAACAAAQAAAAAAAAAAAAAAQAAAAAAAQI,AAAAAAAAAAAAAAAAAAAABAEIAAAAAQAAQAgAAAAAABAAAAAAAAAAAAAAAAAIAAAAAAAEAAAAAAAAAAAAAABA,AAQAAAABAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAAAAAAAAAAA,AAAAAAAAAAAAAAIAAAAAAAAAAAJABAAAAAAAAAAAAAAQQAAA,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAA,AAAAAAAAAAAAAAAAAA,AAAAAAAAAAAAAAAAAA,AAAAAAAAAAAA,AAAAAAAAAAAA,AAAAAAAAAAAAAAA,AAAAAAAAA,AAAAAAAAAAAAAABAAA,AAAAAAAgAAAg,AAAAAAAAA,AAA,AAAAAAAAAAAAAAAAAAAAAAAAAADAADAAgAAAAAI,AAAAAAAEQAAAAgA,AAIAAIAAAAAAAAo,AAAACAAAA,AAAAAAAAAAAAAAA,AAA,AAA,AAA,AAAAAAAAAAAxAAAAECAAAAAQAlwAAgAAAABQBBoAEAAAAABAAAAAEZAEQABAAAAAAA'.split(','); // (which of GROWS each chapter has: utils/chapterbeasts.py)
+	const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+	const beastsIn = (b, c) => { const s = HAS[CANON.indexOf(b)] || '', n = [3, 2, 1].reduce((n, i) => n << 6 | B64.indexOf(s[c * 3 - i]), 0); return n > 0 ? Object.keys(GROWS).filter((_, i) => n >> i & 1) : [] };
+	const mix = (a, b, t) => [16, 8, 0].reduce((o, s) => o | Math.round((a >> s & 255) * (1 - t) + (b >> s & 255) * t) << s, 0);
+	// (the lab, on this computer only: a pretend pet, its clock (skew) and what it's been fed (t) set by hand)
+	let lab = null;
+	const PS = () => lab || S, clock = () => Date.now() + (lab?.skew || 0), savePets = () => { if (!lab) { persist(); keep() } };
+	const pets = () => Object.entries(PS().pets || {}).map(([id, p]) => ({id, ...p})).sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
+	const setPet = (id, o) => { const P = PS().pets ||= {}; P[id] = {...P[id], ...o, ts: Date.now()}; savePets() };
+	const yours = () => pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0))[0]; // (the one that comes along)
+	const wingsRead = () => WINGS.map((_, w) => booksOf(w).reduce((n, b) => n + readCount(b, R()), 0));
+	// An egg, if it's time for one: an animal of the part of the Bible you've read most since the last (one you haven't had, if there is one)
+	function lay() {
+		if (demo || guest || lab) return;
+		const xs = pets(), pc = bibleTotal(R()), due = pc < EGG1 ? 0 : 1 + Math.floor(pc / EGGS + 1e-9);
+		if (xs.length >= due || xs.some(p => !p.born)) return;
+		const now = wingsRead(), was = xs.at(-1)?.w || [], more = now.map((n, i) => n - (was[i] || 0)), w = more.indexOf(Math.max(...more));
+		setPet('e' + (xs.length + 1), {...egg(w, xs.map(p => p.k)), w: now});
+		return true;
+	}
+	function egg(w, had = []) {
+		const of = NESTS[w], fresh = of.filter(k => !had.includes(k)), ks = fresh.length ? fresh : of;
+		return {k: ks[Math.random() * ks.length | 0], got: clock(), hatch: clock() + (2 + Math.random() * 3) * 24 * HOUR};
+	}
+	// What it's been fed, counted: {n: chapters, c: {y: how many chapters' worth}, e: listened to, t: {O: chapters with oxen}}
+	const tallies = new Map();
+	function tally(id) {
+		if (lab) return lab.t;
+		const ks = Object.keys(S.meals || {}), k = tallies.get(id); if (k?.of === ks.length) return k;
+		const o = {of: ks.length, n: 0, c: {}, e: 0, t: {}, fed: []};
+		for (const m of ks) { const [, p, b, c, h, e, , by] = m.split(' '); if (p === id) { if (by) (o.theirs ||= []).push([b, +c, decodeURIComponent(by)]); eat(o, {b, c: +c, h: h === '-' ? '' : h, e: e === '0' ? 0 : e}); o.last = Math.max(o.last || 0, +m.split(' ')[0]) } }
+		tallies.set(id, o); return o;
+	}
+	function eat(o, {b, c, h, e}) {
+		o.n++; for (const x of h) o.c[x] = (o.c[x] || 0) + 1 / h.length;
+		if (e) { o.e++; if (e !== 'r') (o.said ||= []).push([b, c, e]) } o.fed.push([b, c]);
+		for (const x of beastsIn(b, c)) o.t[x] = (o.t[x] || 0) + 1;
+	}
+	const stageOf = n => STAGES.findLast(s => n >= s[0]);
+	// How long it has left: unfed for its kind's number of days, it dies (told from its last meal, so the same on every device)
+	const DAY = 24 * HOUR, left = p => p.born ? PETS[p.k][5] * DAY - (clock() - Math.max(p.born, p.ate || 0, tally(p.id).last || 0)) : Infinity, died = p => left(p) <= 0;
+	// How it is: how full (chapters; below 0: how long it's gone without), how full it can be, what it eats a day
+	function how(p) {
+		const t = tally(p.id), [, stage, day] = stageOf(t.n), cap = Math.round(Math.max(2, day * PETS[p.k][2] / 24) * 1.5), f = Math.min(cap, (p.f ?? 1) - (clock() - (p.fts || p.born)) / DAY * day);
+		return {t, stage, day, cap, f, full: f > cap - .6, hungry: f <= 0, weak: left(p) < PETS[p.k][5] * DAY * .4, shy: clock() - (p.petted || p.born) > 1.5 * DAY};
+	}
+	const mood = h => h.weak ? 'Starving: feed it soon' : h.hungry ? 'Hungry' : h.shy ? 'Shy: it wants petting' : h.full ? 'Full and happy' : 'Happy';
+	// The chapters you've read in the last 12 hours, and not fed to one: the newest first
+	function food() {
+		const now = clock(), ate = new Set(Object.keys(PS().meals || {}).map(m => { const [t, , b, c] = m.split(' '); return `${b} ${c} ${t}` }));
+		return Object.entries(PS().larder || {}).filter(([k, x]) => now - x.ts < KEEPS && x.ts <= now + HOUR && !ate.has(`${k} ${x.ts}`)).sort(([, a], [, b]) => b.ts - a.ts).map(([k, x]) => {
+			const [b, c] = [k.split(' ')[0], +k.split(' ')[1]]; return {b, c, ts: x.ts, left: KEEPS - now + x.ts, h: x.h ?? inks(b, c), e: x.e ?? ears(b, c), has: beastsIn(b, c)};
+		});
+	}
+	// (its highlights' colours, the most used first; whether you listened to most of it)
+	function inks(b, c) {
+		const n = {}, re = new RegExp(`^\\S+ ${b} ${c}:`);
+		for (const k in S.hl) if (re.test(k)) for (const x in S.hl[k]) n[x] = (n[x] || 0) + 1;
+		return Object.keys(n).filter(x => TINTS[x]).sort((x, y) => n[y] - n[x]).slice(0, 4).join('');
+	}
+	const ears = (b, c) => { const vs = versesOf(b, c), h = new Set(expand(S.heard?.[`${b} ${c}`]?.v)); return vs.length > 0 && vs.filter(v => h.has(v)).length >= vs.length * .6 && (S.heard[`${b} ${c}`].k || 'b') };
+	function feed(p, x) {
+		if (died(p)) return toast('It’s too late'); const h = how(p); if (h.full) return toast('It’s full: later');
+		if (!food().some(y => y.b === x.b && y.c === x.c && y.ts === x.ts)) return toast('That’s gone bad');
+		const was = h.stage;
+		(PS().meals ||= {})[`${x.ts} ${p.id} ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}`] = 1; if (lab) eat(lab.t, x);
+		setPet(p.id, {f: Math.max(0, h.f) + 1, fts: clock(), ate: clock()});
+		const now = how({...p, ...PS().pets[p.id]}).stage; joy(2200, p.id); speak(p, true);
+		if (now !== was) toast(`${p.name} has grown: ${i18n.tr(now)}`);
+		return true;
+	}
+
+	// ---- How one looks: {k, n, c: its colours' amounts, e, t}: from its tally, or a friend's as sent ----
+	const lookOf = (p, t = tally(p.id)) => ({k: p.k, n: t.n, c: Object.entries(t.c).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 4), t: t.t});
+	const num = v => Math.max(0, Math.min(9999, +v || 0));
+	const theirPet = d => d && PETS[d.k] ? {k: d.k, n: num(d.n), c: (Array.isArray(d.c) ? d.c : []).filter(x => TINTS[x?.[0]]).slice(0, 4).map(([k, v]) => [k, num(v)]), t: Object.fromEntries(Object.entries(d.t || {}).filter(([k]) => GROWS[k]).map(([k, v]) => [k, num(v)]))} : null;
+	const EGGC = [0xe8c890, 0xc8b8a0, 0xd8d090, 0xc8b0d8, 0xb8d0c0, 0xf0d8c0, 0xd8b0a0, 0xb0c8e0];
+	// (o: {t: seconds, walk: how far through a step, go: how fast 0 to 1, up: off the ground, low: lying down, dull})
+	function creature(L_, o = {}) {
+		const [, body, , , size] = PETS[L_.k], young = Math.exp(-L_.n / 14), s = size * (.6 + .57 * (1 - Math.exp(-L_.n / 42))), sum = L_.c.reduce((n, [, v]) => n + v, 0), much = Math.min(.88, sum / 9);
+		const base = {eagle: 0x6b4a2c, raven: 0x2c2e3c, dove: 0xeef0f4, lizard: 0x7f9a58, leviathan: 0x2f7a86}[L_.k] ?? BEASTS[L_.k][0], fade = c => o.dull ? mix(c, 0x77716a, .55) : c;
+		// (its body in the colour it's had most of, its other parts in the next ones, when there's enough of them)
+		const tint = i => L_.c[i] && L_.c[i][1] > sum * .12 ? mix(base, TINTS[L_.c[i][0]], much) : null, a = tint(0) ?? base, b = tint(1) ?? a, c = tint(2) ?? b, d = tint(3) ?? c, cs = [a, b, c, d].map(fade);
+		const g = k => { const n = (L_.t[k] || 0) * ('RV'.includes(k) ? 4 : 1); return n < 2 ? 0 : Math.min(1, .15 + (n - 2) / 10) }, look_ = {cs, g, k: L_.k, flap: o.go || o.up > .02 ? Math.sin((o.t || 0) * 13) : Math.sin((o.t || 0) * 1.6) * .25 - .55, step: Math.sin(o.walk || 0) * (o.go || 0), young, t: o.t || 0, up: o.up > .01};
+		cyl(0, .012, 0, .3 * s, .3 * s, 0, 0x201a16, PLAIN, 10); // (its shadow)
+		at(0, (o.up || 0) + (body === 'bird' ? o.low ? -.36 * s : (.12 + .05 * Math.sin((o.t || 0) * 2.2)) * s : 0), 0, 0, s, () => {
+			if (body === 'beast') {
+				const p = [...BEASTS[L_.k]]; p[1] *= 1 - .14 * young; p[2] *= 1 - .18 * young; p[4] *= 1 - .3 * young; p[7] *= 1 + .12 * young; p[8] *= 1 + .45 * young; p[11] *= 1 + .2 * young;
+				at(0, o.low ? -(p[1] - p[3] * 2.1) : 0, 0, 0, 1, () => beast(L_.k, {p, cs, step: look_.step * .09, more: A => grown(A, look_)}));
+			} else if (body === 'bird') bird(L_.k === 'dove' ? WHITE : base, {cs, hr: 1 + .4 * young, flap: look_.flap, more: A => grown(A, look_)});
+			else if (body === 'sea') leviathan(look_, o);
+			else lizard(look_);
+		});
+	}
+	// A lizard: low, its legs out to the sides, its tail swinging
+	function lizard(q) {
+		const [a, b, c, d] = q.cs, hr = .075 * (1 + .4 * q.young), w = Math.sin(q.t * 1.7) * .06 + q.step * .08, y = .13;
+		rods([[0, y, -.3], [0, y + .01, -.12], [0, y + .015, .08], [0, y + .02, .24]], [.05, .1, .11, .06], [a, b, a], PLAIN, 0, 6);
+		rods([[0, y, -.27], [w, y - .02, -.5], [-w, y - .05, -.72], [w * 1.4, y - .08, -.95]], [.055, .04, .025, 0], [a, d, c], PLAIN, 0, 5);
+		rods([[0, y + .015, .2], [0, y + .05, .32], [0, y + .045, .43], [0, y + .035, .5]], [.055, hr, hr * .8, hr * .35], c, PLAIN, 0, 6);
+		for (const s of [-1, 1]) {
+			ball(s * hr * .75, y + .05 + hr * .55, .36, .02, 0x1c120a, PLAIN, undefined, undefined, 4);
+			for (const z of [.14, -.17]) { const g = q.step * s * (z > 0 ? .07 : -.07); rods([[s * .07, y, z], [s * .19, y + .02, z + g * .5], [s * .22, 0, z + .03 + g]], [.035, .026, .022], b, PLAIN, 0, 4); box(s * .235, 0, z + .05 + g, .07, .015, .07, b) }
+		}
+		grown({y, l: .28, r: .1, hr, head: [0, y + .05 + hr * .7, .33], face: [0, y + .05, .4], neck: [0, y + .03, .24], rump: [0, y + .03, -.28], mouth: [0, y + .035, .5], feet: [-1, 1].flatMap(s => [.14, -.17].map(z => [s * .235, z + .08 + q.step * s * (z > 0 ? .07 : -.07)]))}, q);
+	}
+	// Leviathan: its coils in arches along the ground, its neck up, plated, its eyes alight
+	function leviathan(q, o) {
+		const [a, b, c, d] = q.cs, hr = .085 * (1 + .35 * q.young), up = o.low ? .12 : .42, t = q.t * 1.5 + (o.walk || 0) * .4, C = i => [Math.sin(t + i * .9) * .07 * Math.min(1, i / 2), Math.max(.035, .1 + .13 * Math.cos(i * 1.55 + .3)) * (i > 6 ? .6 : 1), .1 - i * .15], H = [Math.sin(t * .6) * .03, up, .3];
+		const ps = [[0, 0, .1].map((v, k) => k === 1 ? .06 : v), ...Array.from({length: 8}, (_, i) => C(i + 1))], w = [.1, .11, .11, .1, .088, .072, .055, .035, 0];
+		rods(ps, w, ps.map((_, i) => [a, b, a, c][i % 4]), PLAIN, 0, 6);
+		rods([[0, .08, -.02], [0, .1, .13], [H[0] * .5, up * .6, .22], [H[0], up, .27]], [.09, .1, .075, .065], [a, a, b, b], PLAIN, 0, 6);
+		rods([[H[0], up, .24], [H[0], up + .02, .33], [H[0], up, .47], [H[0], up - .01, .54]], [.05, hr, hr * .7, .02], c, PLAIN, 0, 6); rods([[H[0], up - .05, .32], [H[0], up - .075, .49]], [hr * .6, .012], dim(c, .7), PLAIN, 0, 4);
+		for (const s of [-1, 1]) { ball(H[0] + s * hr * .72, up + hr * .55, .35, .02, 0xffc040, STILL, undefined, undefined, 4); tri([H[0] + s * hr * .7, up + .02, .3], [H[0] + s * (hr + .11), up + .1, .2], [H[0] + s * hr * .6, up - .05, .26], ink(d)) }
+		for (const [i, [px, py, pz]] of ps.entries()) if (i && i < 8) for (const s of [-1, 1]) tri([px + s * .02, py + w[i] * .8, pz + .05], [px + s * .02, py + w[i] * .8, pz - .05], [px, py + w[i] + .075, pz - .03], ink(d));
+		const e = ps[8]; for (const s of [-1, 1]) tri([ps[7][0], ps[7][1], ps[7][2]], [e[0] + s * .13, e[1] + .04, e[2] - .1], [e[0], e[1], e[2]], ink(d));
+		if (o.up > .01) flames([H[0], up - .02, .55], .8, q.t);
+		grown({y: .14, l: .26, r: .1, hr, head: [H[0], up + hr * .75, .31], face: [H[0], up, .4], neck: [H[0] * .5, up * .6, .2], rump: ps[7], mouth: [H[0], up - .02, .55], feet: []}, q);
+	}
+	const flames = ([x, y, z], k, t) => { for (let i = 0; i < 4; i++) { const f = (t * 1.7 + i / 4) % 1, r = (.02 + .05 * f) * k * (1 - f * .5); ball(x + Math.sin(i * 9 + t * 5) * .03 * f, y + .07 * f * f, z + .3 * f * k, r, [0xfff0a0, 0xffb030, 0xff6a1c, 0xd8401c][f * 4 | 0], STILL, undefined, undefined, 4) } };
+	// What its food's animals have given it, each as big as there's been of them. A: where its parts are
+	function grown(A, q) {
+		const {g, cs, k} = q, [, b, c, d] = cs, {hr, l, r, y} = A, [, hy, hz] = A.head, horned = ['O', 'G', 'D'].filter(x => g(x) && !({ox: 'O', goat: 'G', deer: 'D'}[k] === x)).sort((x, z) => g(z) - g(x))[0], bone = 0xd8c8a4, line_ = (ps, w, c, n = 4) => rods(ps, w, c, PLAIN, 0, n);
+		for (const s of [-1, 1]) {
+			const h = horned && g(horned), big = (.35 + .85 * h) * Math.min(1, hr / .11), at_ = ps => ps.map(([x, y, z]) => [s * (hr * .45 + x * big), hy + y * big - hr * .12, hz + z * big]);
+			if (horned === 'O') line_(at_([[0, 0, 0], [.13, .03, 0], [.17, .17, .03]]), [.022 + .02 * h, .018 + .016 * h, 0], bone);
+			if (horned === 'G') line_(at_(Array.from({length: 6}, (_, i) => { const t = 1.9 - i * 1.05, w = .1 - i * .008; return [.01 + i * .014, w * Math.sin(t) - .03, w * Math.cos(t) - .03] })), .02 + .022 * h, 0x8a7350);
+			if (horned === 'D') { const ps = [[[0, 0, 0], [.05, .14, -.05], [.12, .28, -.05], [.09, .4, .02]], [[.04, .1, -.03], [.04, .18, .06]], [[.1, .24, -.06], [.11, .32, .05]], [[.12, .29, -.04], [.18, .37, -.06]]]; ps.slice(0, h > .6 ? 4 : h > .3 ? 3 : 2).forEach((p, i) => line_(at_(p), i ? .01 : .015, 0x7a5636, 3)) }
+			// Long ears, up; feelers, with a bead at the end
+			if (g('A') && k !== 'donkey') { const e = .1 + .2 * g('A'); line_([[s * hr * .5, hy - hr * .2, hz - .02], [s * (hr * .6 + e * .25), hy + e * .55, hz - .03], [s * (hr * .6 + e * .35), hy + e, hz - .02]], [.016, .03, 0], c, 3) }
+			if (g('I')) { const e = .1 + .16 * g('I'), w = Math.sin(q.t * 3 + s) * .015, tip = [s * (hr * .3 + e * .5) + w, hy + e, hz + hr + e * .5]; line_([[s * hr * .3, hy - hr * .2, hz + hr * .4], [s * hr * .5, hy + e * .7, hz + hr * .6 + e * .1], tip], .007, 0x2c241e, 3); ball(...tip, .014 + .01 * g('I'), d, PLAIN, undefined, undefined, 4) }
+			// Wings: feathers from the shoulder out, flapping
+			if (g('B')) {
+				const e = g('B'), span = (.22 + .5 * e) * (l / .3) ** .5, up = .55 + q.flap * .5, x0 = s * r * .6, y0 = y + r * .7, z0 = l * .45, n = 6;
+				for (let i = 0; i < n; i++) { const t = i / (n - 1), w = span * (1 - .45 * t), ex = x0 + s * w * Math.cos(up * (1 - .4 * t)), ey = y0 + w * Math.sin(up * (1 - .4 * t)), ez = z0 - .06 - t * (.3 + .2 * e) * l / .3 * .8, zr = z0 - t * l * .55; quad([x0, y0, zr + .03], [ex, ey, ez + .05], [ex - s * .03, ey - .01, ez - .03], [x0, y0 - .005, zr - .05], ink(i % 2 ? c : b)) }
+			}
+			// Fins at its cheeks
+			if (g('F')) { const e = .06 + .12 * g('F'), [, fy, fz] = A.face; tri([s * hr * .8, fy + .03, fz - .1], [s * (hr * .8 + e), fy + e * .7, fz - .16 - e * .5], [s * hr * .8, fy - .04, fz - .12], ink(d, GOLD)) }
+		}
+		// A bear's: claws, round ears, shaggy shoulders. Leviathan's: plates down its sides, and sparks from its mouth (Job 41)
+		if (g('R') && k !== 'bear') {
+			const e = g('R'); for (const [fx, fz] of A.feet) for (const i of [-1, 0, 1]) tri([fx + i * .025 - .01, .05, fz], [fx + i * .025 + .01, .05, fz], [fx + i * .03, .005, fz + .05 + .06 * e], ink(0xf0e6cc));
+			for (const s of [-1, 1]) { if (k !== 'lion') ball(s * hr * .75, hy - hr * .05, hz - .02, hr * (.3 + .25 * e), b, SOFT, undefined, hr * .2, 5); for (let i = 0; i < 4; i++) tri([s * r * .3, y + r * (1 + .1 * e), l * (.75 - i * .2)], [s * r * .5, y + r * .7, l * (.5 - i * .2)], [s * r * (1.15 + .5 * e), y + r * (.5 - .5 * e) , l * (.45 - i * .22)], ink(dim(i % 2 ? cs[0] : b, .75), SOFT)) }
+		}
+		if (g('V') && k !== 'leviathan') {
+			const e = g('V'); for (const s of [-1, 1]) for (let i = 0; i < 5; i++) { const z = l * (.65 - i * .33), w = r * (1.08 + .1 * e); quad([s * w * .45, y + r * .95, z + .05], [s * w, y + r * .25, z + .06], [s * w * 1.04, y - r * .15, z - .02 - .05 * e], [s * w * .5, y + r * .98, z - .07], ink(i % 2 ? d : dim(d, .75), GOLD)) }
+			if (Math.sin(q.t * .9) > .75 - e || q.up) flames(A.mouth, .5 + .5 * e, q.t);
+		}
+		if (g('S') && !['lamb', 'ram'].includes(k)) { const e = g('S'), w = mix(0xf4ede0, b, .3); for (const u of [-.65, -.05, .55]) ball(0, y + r * .3, u * l, r * (.75 + .5 * e), w, SOFT, r * (.7 + .5 * e), l * .4, 6); ball(0, A.neck[1], A.neck[2], r * (.5 + .35 * e), w, SOFT, undefined, undefined, 5) }
+		if (g('C')) { const e = g('C'); ball(0, y + r * (.75 + .3 * e), -l * .1, r * (.45 + .4 * e), b, SOFT, r * (.35 + .75 * e), l * (.25 + .15 * e), 6) }
+		if (g('L') && k !== 'lion') { const e = g('L'), [, fy, fz] = A.face, p = i => { const t = i * Math.PI / 8, w = hr * (i % 2 ? 1.25 + .4 * e : 1.5 + .9 * e); return [w * Math.sin(t), fy + w * Math.cos(t), fz - hr * 1.6 - (i % 2 ? 0 : .04)] }; for (let i = 0; i < 16; i++) tri([0, fy, fz - hr * .7], p(i), p(i + 1), ink(i & 2 ? dim(d, .6) : mix(d, 0x7f4a1e, .5), SOFT)) }
+		// Spines down its back, and a barb at the tail; a fin like a sail
+		const back = t => [0, y + r * .95, l * (.6 - 1.45 * t)];
+		if (g('N')) { const e = .05 + .13 * g('N'); for (let i = 0; i < 6; i++) { const [, by, bz] = back(i / 5), h = e * (1 - Math.abs(i - 2) * .14); for (const s of [-1, 1]) tri([s * .022, by - .02, bz + .045], [0, by + h, bz - .03], [s * .022, by - .02, bz - .045], ink(d)); tri([-.022, by - .02, bz + .045], [.022, by - .02, bz + .045], [0, by + h, bz - .03], ink(d)) } }
+		if (g('F')) { const e = .08 + .2 * g('F'), n = 5; for (let i = 0; i < n; i++) { const h = j => e * Math.sin((j + .6) / (n + .8) * Math.PI), [, y1, z1] = back(i / n), [, y2, z2] = back((i + 1) / n); quad([0, y1 - .03, z1], [0, y1 + h(i), z1 - .05], [0, y2 + h(i + 1), z2 - .05], [0, y2 - .03, z2], ink(i % 2 ? d : c, GOLD)) } }
+		if (g('H') && k !== 'horse') { const e = .15 + .3 * g('H'), [, ty, tz] = A.rump, w = Math.sin(q.t * 1.6) * .04; line_([[0, ty, tz], [w * .5, ty + .02, tz - .08], [w, ty - e * .4, tz - .13 - e * .1], [w * 1.6, ty - e, tz - .1 - e * .2]], [.025, .045 + .02 * g('H'), .05 + .02 * g('H'), 0], d) }
+	}
+	function eggShape(p, t, shake) {
+		const w = WINGS.length && NESTS.findIndex(n => n.includes(p.k)), c = EGGC[w] ?? EGGC[0];
+		cyl(0, 0, 0, .3, .36, .1, 0x8a6a3c, PLANK, 9, true); ball(0, .07, 0, .3, 0x9a7a48, SOFT, .05, .3, 9); ring_(.07, .37, 0x7a5c30, PLANK, .05);
+		at(0, .1, 0, t * .1, 1, () => { const R = [[0, .07], [.05, .125], [.13, .155], [.22, .145], [.31, .105], [.375, .055], [.4, 0]]; R.slice(1).forEach(([y, r], i) => cyl(0, R[i][0], 0, R[i][1], r, y - R[i][0], i === 2 || i === 4 ? dim(c, .72) : c, PLAIN, 11, true)) }, 0, Math.sin(t * 17) * shake);
+	}
+
+	// ---- With you: the one that comes along (in the hall: the others too, and an egg). beings: [{p, look, x, z, ry, egg, rest, hot}] ----
+	let beings = [], pva, pb;
+	const SPOTS = [-67.5, -112.5, -22.5, -157.5, 22.5, 157.5, 67.5, 112.5, -45, -135, 180, 0].map((a, i) => [Math.cos(a * Math.PI / 180) * (i < 8 ? 3.75 : 2.7), Math.sin(a * Math.PI / 180) * (i < 8 ? 3.75 : 2.7)]); // (each its own, by its number)
+	const forward = (a, d) => [x + Math.sin(yaw + a) * d, z - Math.cos(yaw + a) * d];
+	function gather(P, stay) {
+		const was = stay && beings.find(b => !b.rest && !b.egg); beings = [];
+		const add = (o, hot) => { o.hot = {x: o.x, y: .5, z: o.z, r: .5, far: 6, pet: 1, raw: !!o.p.name, ...hot}; P.hots.push(o.hot); beings.push(o); return o };
+		if (guest) { // (all of theirs in the hall, the one that goes about with them in front)
+			if (P.key === 'hall') (Array.isArray(guest.d.pets) ? guest.d.pets.slice(0, 12) : []).forEach((d, i) => {
+				const look = theirPet(d), name = String(d?.nm || '').slice(0, 24), id = /^e\d{1,2}$/.test(d?.id) ? d.id : ''; if (!look || !id) return;
+				const [px, pz] = i ? SPOTS[(id.slice(1) - 1) % SPOTS.length] : [1.6, 2.2], o = add({p: {name, id, k: look.k}, look, rest: !!i, x: px, z: pz, ry: Math.atan2(-px, 5 - pz)}, {name: name || PETS[look.k][0], sub: PETS[look.k][0], verb: 'Pet it', act: () => { o.joy = performance.now() + 2200; bubble(o, i18n.tr(PETS[look.k][3]) + '!') }, alt: ['Feed it', () => feedTheirs(o, d)]});
+			});
+			return;
+		}
+		if (demo && !lab) return;
+		const mine = yours(), rest = P.key === 'hall' ? pets().filter(p => p.id !== mine?.id && !died(p)) : [];
+		rest.forEach(p => {
+			const [px, pz] = SPOTS[(p.id.slice(1) - 1) % SPOTS.length], ry = Math.atan2(-px, 5 - pz);
+			if (!p.born) { const ready = clock() >= p.hatch, o = add({p, egg: true, ready, x: px, z: pz, ry}, {name: 'An egg', sub: ready ? 'It’s cracking!' : p.hatch - clock() < 24 * HOUR ? 'Something’s moving in it' : 'Warm, and quiet', verb: ready ? 'See what it is' : 'Keep it warm', act: () => ready || clock() >= p.hatch ? hatch(p) : (o.joy = performance.now() + 1500, wake())}); return }
+			refresh(add({p, look: lookOf(p), rest: true, x: px, z: pz, ry}, {name: p.name || PETS[p.k][0], verb: p.name ? 'Pet it' : 'Name it', act: () => p.name ? petIt(p.id) : nameIt(p), alt: ['Feed it', () => openPet(p.id)]}));
+		});
+		if (!mine) return;
+		const [ax, az] = forward(.5, 2.3), o = add({p: mine, look: lookOf(mine), x: was?.x ?? ax, z: was?.z ?? az, ry: was?.ry ?? yaw, gx: was?.x ?? ax, gz: was?.z ?? az, next: 0, walk: 0, joy: was?.joy, say: was?.say},
+			{name: mine.name || PETS[mine.k][0], verb: mine.name ? 'Pet it' : 'Name it', act: () => mine.name ? petIt(mine.id) : nameIt(mine), alt: ['Feed it', () => openPet(mine.id)]});
+		nudge(o); refresh(o);
+	}
+	const with_ = id => beings.find(b => !b.egg && (id ? b.p.id === id : !b.rest));
+	const refresh = o => { if (guest) return; o.p = pets().find(p => p.id === o.p.id) || o.p; o.look = lookOf(o.p); o.how = how(o.p); o.hot.sub = mood(o.how); if (target === o.hot) target = null; wake() };
+	const joy = (ms, id) => { const o = with_(id); if (o) { refresh(o); o.joy = performance.now() + ms } };
+	function petIt(id) { const {p} = with_(id), more = clock() - (p.last || 0) > HOUR; setPet(p.id, {petted: clock(), ...(more && {pets: (p.pets || 0) + 1, last: clock()})}); joy(2200, id); speak(p); navigator.vibrate?.(15) }
+	function bring(p) { setPet(p.id, {on: clock()}); enter(place_.key, null, true); toast(`${p.name || i18n.tr(PETS[p.k][0])} comes with you`) }
+	// Those that have died since you were last told; those that soon will
+	function mourn(only) { // (only: those starving)
+		if (guest || demo || lab) return;
+		const gone = pets().filter(p => died(p) && !L.mourned?.includes(p.id)), nm = p => p.name || i18n.tr(PETS[p.k][0]);
+		if (gone.length && !only) { L.mourned = [...(L.mourned || []), ...gone.map(p => p.id)]; save('swipe-palace', L); return `${gone.map(nm).join(', ')} went unfed too long, and died. There’s a stone in the great hall` }
+		const w = pets().find(p => p.born && !died(p) && how(p).weak); if (w) return `${nm(w)} is starving: feed it soon`;
+	}
+	// A friend's: a chapter of yours to it, gone from your own. Their app gives it to it (fedBy), and it changes as theirs would
+	function feedTheirs(o, d) {
+		document.exitPointerLock?.();
+		const s = sheet(raw(o.hot.name), '<div class="petb"></div>', {peek: true}), body = s.querySelector('.petb'), g = guest; let busy_ = false;
+		const [f, fts, cap, day] = (Array.isArray(d.fl) ? d.fl : [0, 0, 3, 2]).map(num_), full = () => Math.min(cap, f - (Date.now() - fts) / DAY * day) + (d.got || 0) > cap - .6;
+		const draw = () => {
+			const fs = food(); body.innerHTML = chapterList(fs);
+			body.querySelectorAll('[data-f]').forEach(b => b.onclick = async () => {
+				const x = fs.find(x => `${x.b} ${x.c} ${x.ts}` === b.dataset.f); if (busy_) return; if (full()) return toast('It’s full: later'); busy_ = true;
+				try {
+					const spoke = (await social.chapter(x.b, x.c).catch(() => null))?.recordings?.some(r => r.mine); // (you've recorded some of it: it'll say that, in your voice)
+					if (g.code !== 'pretend') await social.send('note', {code: g.code, room: 'pet', text: `${x.ts} ${o.p.id} ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}${spoke ? 'v' : ''}`});
+					(PS().meals ||= {})[`${x.ts} @ ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}`] = 1; savePets(); d.got = (d.got || 0) + 1;
+					const t = {n: num(d.n), c: Object.fromEntries(o.look.c), e: 0, t: {...o.look.t}, fed: []}; eat(t, x); Object.assign(d, lookOf(o.p, t)); o.look = theirPet(d);
+					o.joy = performance.now() + 2200; bubble(o, i18n.tr(PETS[o.look.k][3]) + '!'); if (s.isConnected) draw();
+				} catch (e) { toast(e.offline ? 'It needs a connection' : e.message) } finally { busy_ = false }
+			});
+		};
+		draw();
+	}
+	// What friends have fed yours (ns: from the server): each once, counted as fed then; not after it had died
+	function fedBy(ns) {
+		const who = {}, M = S.meals ||= {}, had = new Set(Object.keys(M).map(k => k.split(' ')[6]).filter(Boolean));
+		for (const x of ns.filter(x => x.room === 'pet' && !x.mine && !had.has(x.id)).sort((a, b) => a.ts - b.ts)) {
+			const [, id, b, c, h, e] = x.text.split(' '), p = pets().find(p => p.id === id); if (!p?.born || !ROOMS[b] || !/^[a-z-]+$/.test(h)) continue;
+			if (x.ts - Math.max(p.born, p.ate || 0, tally(id).last || 0) > PETS[p.k][5] * DAY) continue;
+			const {f, cap} = how(p); M[`${x.ts} ${id} ${b} ${+c} ${[...h].filter(k => TINTS[k]).join('') || '-'} ${/^[bpr]/.test(e) ? e[0] : 0} ${x.id}${e.endsWith('v') ? ' ' + encodeURIComponent(x.name) : ''}`] = 1;
+			setPet(id, {f: Math.min(cap, Math.max(0, f) + 1), fts: clock(), ate: Math.max(p.ate || 0, x.ts)}); (who[id] ||= new Set()).add(x.name);
+		}
+		const [id, by] = Object.entries(who)[0] || []; if (id) { const p = pets().find(p => p.id === id); return `${[...by].join(', ')} fed ${p.name || i18n.tr(PETS[p.k][0])}` }
+	}
+	const num_ = v => +v || 0, chapterList = fs => fs.map(x => `<button class="saved-item" data-f="${x.b} ${x.c} ${x.ts}"><b translate="no">${esc(bookName(x.b))} ${x.c}</b></button>`).join('') || '<p class="legend">You haven’t finished a chapter in the last 12 hours.</p>';
+	function hatch(p) {
+		setPet(p.id, {born: clock(), fts: clock(), f: .8, petted: clock(), on: clock()});
+		if (lab) lab.t = blankTally(); enter(place_.key, null, true); joy(4000); nameIt({...p, born: 1});
+		if (lay()) toast('There’s another egg');
+	}
+	function nameIt(p) {
+		document.exitPointerLock?.();
+		const s = sheet(p.name ? 'Its name' : `It’s a${/^[aeiou]/i.test(PETS[p.k][0]) ? 'n' : ''} ${i18n.tr(PETS[p.k][0]).toLowerCase()}!`, `<p class="legend">${p.name ? '' : 'What will you call it?'}</p><div class="row"><input type="text" id="pn" maxlength="24" value="${esc(p.name || '')}" placeholder="Its name"><button class="btn">Name it</button></div>`, {peek: true});
+		const i = s.querySelector('#pn'), ok = () => { const n = i.value.replace(/\s+/g, ' ').trim(); if (!n) return i.focus(); setPet(p.id, {name: n}); s.close(); enter(place_.key, null, true); joy(2000) };
+		s.querySelector('.btn').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') ok(); e.stopPropagation() }; i.focus();
+	}
+	// Kept in the room: out of its walls, and what stands in it
+	function nudge(o, r = .35) {
+		for (const [a, b, q] of place_.solids) { const dx = o.x - a, dz = o.z - b, d = Math.hypot(dx, dz) || .001; if (d < q + r) { o.x = a + dx / d * (q + r); o.z = b + dz / d * (q + r) } }
+		for (const w of place_.walls) { const d = (o.x - w.cx) * w.nx + (o.z - w.cz) * w.nz; if (d < .7) { o.x += w.nx * (.7 - d); o.z += w.nz * (.7 - d) } }
+	}
+	let checked = 0;
+	function live(t, dt) {
+		if (!guest && t > checked) { checked = t + 5000; if (beings.some(o => !o.egg && died(o.p))) { if (!lab) toast(mourn()); return enter(place_.key, null, true) } for (const o of beings) if (!o.egg && o.hot.sub !== mood(how(o.p))) refresh(o) }
+		for (const o of beings) {
+			o.up = o.joy > t ? Math.abs(Math.sin(t / 95)) * .16 : 0; o.go = 0; if (o.joy > t || o.say?.till > t) wake();
+			if (o.egg && !guest && !o.ready && clock() >= o.p.hatch) { o.ready = true; Object.assign(o.hot, {sub: 'It’s cracking!', verb: 'See what it is'}); if (target === o.hot) target = null; wake() }
+			if (o.rest || o.egg) continue;
+			const h = o.how, d = Math.hypot(o.x - x, o.z - z), fast = Math.hypot(vx, vz), far = h?.shy ? 5.5 : 3.4;
+			if (h?.weak) continue;
+			if (d > 13 || !isFinite(d)) { [o.x, o.z] = forward(2.6, 1.8); nudge(o) }
+			if (d > far || fast > 1 && d > far - 1) { [o.gx, o.gz] = forward(.6, h?.shy ? 4.2 : 2.3); o.next = t + 3000 }
+			else if (t > o.next && !still.matches && !o.say) { const a = Math.random() * 6.3; o.gx = o.x + Math.cos(a) * 1.4; o.gz = o.z + Math.sin(a) * 1.4; if (Math.hypot(o.gx - x, o.gz - z) < 1.3) { o.gx = o.x; o.gz = o.z } o.next = t + 5000 + Math.random() * 11000 }
+			const dx = o.gx - o.x, dz = o.gz - o.z, g = Math.hypot(dx, dz), to = g > .12 ? Math.atan2(dx, dz) : Math.atan2(x - o.x, z - o.z), a = Math.atan2(Math.sin(to - o.ry), Math.cos(to - o.ry));
+			o.ry += a * Math.min(1, dt * (g > .12 ? 9 : 3));
+			if (g > .12) {
+				const v = Math.min(d > far ? 7 : 1.1, g * 2.5 + .3), px = o.x, pz = o.z; o.x += dx / g * v * dt; o.z += dz / g * v * dt; nudge(o);
+				if (Math.hypot(o.x - px, o.z - pz) < v * dt * .3) { o.gx = o.x; o.gz = o.z } // (something's in the way)
+				o.go = Math.min(1, v / 1.5); o.walk += v * dt * 7; wake();
+			} else if (Math.abs(a) > .05) wake();
+			o.hot.x = o.x; o.hot.z = o.z;
+			if (!guest && o.p.name && d < 7 && !document.querySelector('.sheet-bg') && t > (o.chat ||= t + 20000)) { o.chat = t + (90 - 70 * talk(o.p)) * (600 + Math.random() * 800); if (!o.say) speak(o.p) }
+		}
+	}
+	function drawPets(t, u) {
+		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; const s = still.matches ? 1 : t / 1000;
+		for (const o of beings) at(o.x, place_.key === 'hall' ? .05 : 0, o.z, o.ry, 1, () => {
+			if (o.egg) return eggShape(o.p, s, o.joy > t ? .16 : o.ready ? .09 : Math.sin(s * .7) > .96 ? .07 : 0);
+			creature(o.look, {t: s, walk: o.walk, go: o.go, up: o.up, low: o.rest && !(o.joy > t) || o.how?.weak, dull: o.how?.weak});
+			if (o.joy > t) for (const [i, a] of [[0, -.2], [1, .15], [2, 0]]) { const f = (t / 900 + i / 3) % 1; at(a, .75 + f * .55, 0, 0, .16 * Math.sin(f * Math.PI), () => heart(0xff4d6e)) }
+		});
+		gl.uniform4f(u.mv, 0, 0, 1, 0); gl.bindVertexArray(pva); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.DYNAMIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, N / 4);
+	}
+	// What it says, over its head
+	function bubble(o, text) { o.say = {text, till: performance.now() + 2200 + text.length * 55}; wake() }
+	function bubbles(t, V, W, H) {
+		const b = q$('.say'), o = beings.find(o => o.say); if (!b) return;
+		if (o && o.say.till <= t) o.say = null;
+		const p = o?.say && [o.x, .95 * (o.egg ? .6 : .7 + .45 * (1 - Math.exp(-o.look.n / 42))) + .15, o.z, 1], c = p && [0, 1, 3].map(i => p.reduce((n, v, j) => n + V[j * 4 + i] * v, 0));
+		b.hidden = !c || c[2] < .2; if (b.hidden) return;
+		if (b.textContent !== o.say.text) b.textContent = o.say.text;
+		const cv = gl.canvas, w = b.offsetWidth / 2 + 8; b.style.transform = `translate(-50%,-100%) translate(${Math.max(w, Math.min(cv.clientWidth - w, (c[0] / c[2] + 1) / 2 * cv.clientWidth))}px,${Math.max(110 + b.offsetHeight, (1 - c[1] / c[2]) / 2 * cv.clientHeight)}px)`;
+	}
+	// Its speech: only its animal's noise at first; then words of the chapters it's been fed among the noises, more of them
+	// and longer the more it's been fed and petted (60 in all: whole verses). It pipes up by itself, more and more often too
+	const talk = p => Math.min(1, (tally(p.id).n + (p.pets || 0)) / 60);
+	async function speak(p, ate) {
+		const o = with_(p.id), t = tally(p.id), noise = i18n.tr(PETS[p.k][3]), q = talk(p), mine_ = [...taped.values()].flat(); if (!o || va.on) return;
+		if (mine_.length && !tape.on && Math.random() < Math.min(.75, .25 + mine_.length / 20)) return repeat(o, mine_[Math.random() * mine_.length | 0]);
+		if (t.theirs?.length && !tape.on && Math.random() < .5) return parrot(o, t.theirs[Math.random() * t.theirs.length | 0]);
+		if (t.said?.length && !tape.on && Math.random() < .25 + .6 * Math.min(1, t.e / 12)) return aloud(o, t.said[Math.random() * t.said.length | 0], q);
+		sound(p, t);
+		if (!t.fed?.length || Math.random() > .35 + q) return bubble(o, `${noise}${ate ? '!' : '?'}`);
+		try {
+			const [b, c] = t.fed[Math.random() * t.fed.length | 0], tx = activeTexts().find(t => t.books.has(b)), ch = await tx.chapter(b, c), vs = [...ch.keys()], v = vs[Math.random() * vs.length | 0];
+			const ws = wordsOf(spoken(ch.get(v).text), langOf(tx.path)), most = q >= 1 ? 45 : 2 + Math.round(q * 24); let n = 0, out = '';
+			for (const w of ws) { if (w.w != null && ++n > most) { out += '…'; break } out += w.w != null && Math.random() > .2 + .8 * q ? noise.toLowerCase() : w.s }
+			if (with_(p.id) === o) bubble(o, q >= .6 ? `${out.trim()} (${bookName(b)} ${c}:${v})` : out.trim());
+		} catch (e) { bubble(o, noise + '!') }
+	}
+	// Verses you've recorded, said back out loud in your own voice, the more the more you've recorded
+	const va = new Audio();
+	async function repeat(o, [b, c, v1, v2, path, audio], blessed) {
+		const me = va.on = {}; if (!blessed) bless(va); // (in a tap: phones play sound only from one)
+		try {
+			const r = audio ? {audio} : (await recordingsOf({b, c, v1, v2}, path)).find(r => r.mine), src = r && await audioSrc(r.audio); if (va.on !== me) return;
+			if (!src) throw new Error('not here');
+			const tx = activeTexts().find(t => t.path === path && t.books.has(b)) || activeTexts().find(t => t.books.has(b)), ch = tx && await tx.chapter(b, c); let s = '';
+			for (let v = v1; ch && v <= v2; v++) if (ch.has(v)) s += spoken(ch.get(v).text) + ' ';
+			if (va.on !== me) return;
+			const over = new Promise(res => { va.onended = va.onerror = res }); va.src = src; await va.play();
+			bubble(o, `${s.length > 180 ? s.slice(0, s.lastIndexOf(' ', 180)) + '…' : s.trim()} (${bookName(b)} ${refText(b, c, v1, v2)})`); o.say.till = Infinity;
+			await over; if (o.say) o.say.till = performance.now() + 900; wake();
+		} catch (e) { if (va.on === me) { console.warn('What you recorded:', e); bubble(o, i18n.tr(PETS[o.p.k][3]) + '!') } }
+		if (va.on === me) va.on = null;
+	}
+	// What a friend recorded of a chapter they fed it, in their voice (as anyone reading it can hear it)
+	async function parrot(o, [b, c, name]) {
+		const me = va.on = {}; bless(va);
+		const rs = ((await social.chapter(b, c).catch(() => null))?.recordings || []).filter(r => !r.mine && r.friend && r.name === name), r = rs[Math.random() * rs.length | 0]; if (va.on !== me) return;
+		if (!r) { va.on = null; return bubble(o, i18n.tr(PETS[o.p.k][3]) + '!') }
+		repeat(o, [b, c, r.v1, r.v2, activeTexts().find(t => noteKey(t.path) === r.tr)?.path, r.audio], true);
+	}
+	// A verse of a chapter you listened to and fed it, out loud in the voice you heard it in: the audio Bible's (b), or the
+	// phone's (p); short ones first, any as it learns to talk
+	async function aloud(o, [b, c, kind], q) {
+		const me = va.on = {}; bibleAudio.unlock();
+		try {
+			const tx = activeText(b), ch = await tx.chapter(b, c), vs = [...ch.keys()].filter(v => ch.get(v).text).sort((x, y) => ch.get(x).text.length - ch.get(y).text.length), v = vs[Math.random() * Math.ceil(vs.length * (.2 + .8 * q)) | 0], s = spoken(ch.get(v).text).trim();
+			if (va.on !== me) return;
+			await speech.aloud(tx, {b, c, v1: v, v2: v}, kind, s, () => { if (va.on !== me) return; bubble(o, `${s.length > 180 ? s.slice(0, s.lastIndexOf(' ', 180)) + '…' : s} (${bookName(b)} ${c}:${v})`); o.say.till = Infinity });
+			if (va.on === me && o.say) o.say.till = performance.now() + 900; wake();
+		} catch (e) { if (va.on === me) { console.warn('Its voice:', e); bubble(o, i18n.tr(PETS[o.p.k][3]) + '!') } }
+		if (va.on === me) va.on = null;
+	}
+	const hush = () => { if (va.on) speech.quiet(); va.on = null; va.pause(); for (const o of beings) o.say = null };
+	// Its voice, out loud, once it's been fed chapters you listened to: faint and short at first, then louder, fuller, and more
+	// of it (12 of them: all it has). Made here, not recorded: [wave, its pitch at the start, middle and end, how long, a
+	// quaver (how fast, how much), breath, the throat's pitch, how many at most]; higher when it's small
+	const VOICES = {lamb: ['sawtooth', 330, 380, 300, .55, 9, .09, .05, 1100, 2], goat: ['sawtooth', 300, 420, 330, .6, 13, .14, .08, 1400, 2], donkey: ['sawtooth', 620, 380, 190, .42, 5, .04, .35, 900, 5], ox: ['sawtooth', 105, 135, 90, 1.1, 4, .02, .04, 420, 1], deer: ['triangle', 700, 900, 640, .22, 7, .03, .1, 1500, 2], horse: ['sawtooth', 900, 700, 320, 1, 16, .12, .2, 1300, 1],
+		lion: ['sawtooth', 85, 120, 60, 1.2, 24, .16, .5, 380, 2], bear: ['sawtooth', 75, 95, 60, .8, 30, .2, .45, 320, 3], eagle: ['triangle', 2300, 2700, 1700, .38, 26, .06, .12, 2400, 4], raven: ['square', 480, 430, 330, .3, 40, .2, .5, 1200, 4], dove: ['sine', 430, 560, 420, .5, 20, .03, .06, 600, 4], lizard: ['sine', 90, 80, 60, .6, 3, 0, 1, 4200, 2], leviathan: ['sawtooth', 48, 82, 38, 1.9, 6, .05, .35, 260, 2]};
+	let ac = null;
+	function sound(p, t = tally(p.id)) {
+		const e = Math.min(1, t.e / 12), V = VOICES[p.k]; if (!t.e || !V || tape.on) return;
+		try {
+			ac ||= new AudioContext(); ac.resume();
+			const [wave, f0, f1, f2, len, vf, vd, air, throat, most] = V, high = 1 + .7 * Math.exp(-t.n / 14), n = 1 + Math.round(Math.random() * (most - 1) * e), d = len * (.5 + .5 * e) / Math.sqrt(high), out = ac.createGain();
+			out.gain.value = .07 + .28 * e; out.connect(ac.destination);
+			for (let i = 0; i < n; i++) {
+				const at = ac.currentTime + .03 + i * d * 1.25, k = high * (.96 + Math.random() * .08) * (p.k === 'donkey' && i % 2 ? .55 : 1), g = ac.createGain(), f = ac.createBiquadFilter(), o = ac.createOscillator(), q = ac.createOscillator(), w = ac.createGain();
+				g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + d * .15); g.gain.setValueAtTime(1, at + d * .6); g.gain.linearRampToValueAtTime(0, at + d); g.connect(out);
+				f.type = 'bandpass'; f.Q.value = 1.2; f.frequency.setValueAtTime(throat * .7, at); f.frequency.linearRampToValueAtTime(throat * 1.3, at + d * .4); f.frequency.linearRampToValueAtTime(throat * .8, at + d); f.connect(g);
+				o.type = wave; o.frequency.setValueAtTime(f0 * k, at); o.frequency.linearRampToValueAtTime(f1 * k, at + d * .35); o.frequency.linearRampToValueAtTime(f2 * k, at + d);
+				q.frequency.value = vf; w.gain.value = f1 * k * vd; q.connect(w).connect(o.frequency); const og = ac.createGain(); og.gain.value = 1 - air * .8; o.connect(og).connect(f);
+				const b = ac.createBuffer(1, Math.ceil(ac.sampleRate * d), ac.sampleRate), D = b.getChannelData(0); for (let j = 0; j < D.length; j++) D[j] = Math.random() * 2 - 1;
+				const s = ac.createBufferSource(), sg = ac.createGain(); s.buffer = b; sg.gain.value = air; s.connect(sg).connect(f);
+				for (const x of [o, q, s]) { x.start(at); x.stop(at + d + .02) }
+			}
+			sound.n = (sound.n || 0) + 1;
+		} catch (e) { console.warn('Its voice:', e) }
+	}
+	// It, what it's become, and what there is to feed it
+	function openPet(id) {
+		document.exitPointerLock?.();
+		const get = () => pets().find(p => p.id === id), o = with_(id), wide_ = {peek: true, onclose: () => { el?.classList.remove('side'); clearInterval(tick); wake() }}, s = sheet(raw(get().name || i18n.tr(PETS[get().k][0])), '<div class="petb"></div>', wide_), body = s.querySelector('.petb');
+		s.style.background = 'none'; s.classList.add('side'); el.classList.add('side');
+		if (o?.p.id === id) { yaw = Math.atan2(o.x - x, z - o.z); pitch = -.42; wake() }
+		// (only what you've read: what it makes of it is for you to find out)
+		const draw = () => {
+			if (!el || !get()) return;
+			const p = get(), fs = food();
+			body.innerHTML = chapterList(fs) + '<div class="row"><button class="btn" id="nm">Rename</button>' + (yours()?.id === id ? '' : '<button class="btn" id="br">Bring it along</button>') + '</div>';
+			if (body.querySelector('#br')) body.querySelector('#br').onclick = () => { s.close(); bring(p) };
+			body.querySelector('#nm').onclick = () => { s.close(); nameIt(p) };
+			body.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const x = fs.find(x => `${x.b} ${x.c} ${x.ts}` === b.dataset.f); if (feed(p, x)) navigator.vibrate?.(20); const m = body.parentElement.scrollTop; draw(); body.parentElement.scrollTop = m });
+		};
+		s.redraw = draw; const tick = setInterval(() => wake(), 400); draw();
+	}
+	// ---- The lab (on this computer only): every part of it by hand ----
+	const LOCAL = /^(localhost|127\.)/.test(location.hostname), blankTally = () => ({n: 0, c: {}, e: 0, t: {}, fed: []});
+	function openLab() {
+		document.exitPointerLock?.();
+		const start = (k = 'lamb', o = {}) => { lab = {skew: 0, t: blankTally(), pets: {e1: {k, got: Date.now(), hatch: Date.now(), born: Date.now(), name: 'Test', f: 1, fts: Date.now(), petted: Date.now(), ...o}}, larder: {}, meals: {}, heard: {}} };
+		if (!lab) start();
+		const again = () => { enter(place_.key, null, true); draw() }, s = sheet('Pet lab', '<div class="lab"></div>', {peek: true, onclose: () => { el?.classList.remove('side'); wake() }}), body = s.querySelector('.lab');
+		s.style.background = 'none'; s.classList.add('side'); el.classList.add('side');
+		const see = () => { const o = with_(); if (o) { o.gx = o.x; o.gz = o.z; yaw = Math.atan2(o.x - x, z - o.z); pitch = -.42; refresh(o) } };
+		const give = f => { const all = CANON.filter(has).flatMap(b => chaptersOf(b).map(c => [b, c])).filter(([b, c]) => f !== 'a' || beastsIn(b, c).length), [b, c] = all[Math.random() * all.length | 0], ks = Object.keys(TINTS).sort(() => Math.random() - .5); lab.larder[`${b} ${c}`] = {ts: Math.round(clock() - Math.random() * 6 * HOUR), h: f === 'h' ? ks.slice(0, 1 + Math.random() * 3 | 0).join('') : '', e: f === 'e' ? 'bp'[Math.random() * 2 | 0] : 0} };
+		const slide = (l, id, v, max, css = '') => `<label class="sl"><span>${css}${l}</span><input type="range" min="0" max="${max}" step="1" value="${v}" data-s="${id}"><output>${v}</output></label>`;
+		const draw = () => {
+			const p = pets()[0], t = lab.t, h = p?.born && how(p);
+			body.innerHTML = `<p class="legend">Pretend: nothing here touches your own reading or pets.</p><p id="ls"><b>${p.born ? `${PETS[p.k][0]}, ${h.stage}${died(p) ? "" : `: ${mood(h)}`}` : `An egg: hatches in ${Math.max(0, (p.hatch - clock()) / 24 / HOUR).toFixed(1)} days`}</b><br><small>${p.born ? (died(p) ? 'It has died: its stone’s in the great hall' : `Full ${h.f.toFixed(1)} of ${h.cap}, eats ${h.day} a day, dies in ${(left(p) / DAY).toFixed(1)} days unfed`) : 'In the great hall'} · clock +${(lab.skew / 24 / HOUR).toFixed(1)} days</small></p>
+				<div class="sec">Animal</div><div class="chips">${Object.keys(PETS).map(k => `<button class="chip${p.k === k ? ' on' : ''}" data-k="${k}">${PETS[k][0]}</button>`).join('')}</div>
+				<div class="sec">Egg</div><div class="chips"><button class="chip" data-a="egg">New random egg</button><button class="chip" data-a="hatch">Make it ready to hatch</button></div>
+				<div class="sec">Time</div><div class="chips">${[[6, '+6 hours'], [12, '+12 hours'], [24, '+1 day'], [72, '+3 days'], [168, '+1 week']].map(([n, l]) => `<button class="chip" data-t="${n}">${l}</button>`).join('')}${p.born ? (died(p) ? '<button class="chip" data-a="stone">See its stone</button>' : '') + '<button class="chip" data-a="live">Bring it back</button>' : ''}</div>
+				<div class="sec">Food in the larder: ${food().length}</div><div class="chips"><button class="chip" data-g="p">+ Plain chapter</button><button class="chip" data-g="h">+ Highlighted</button><button class="chip" data-g="e">+ Listened to</button><button class="chip" data-g="a">+ With animals</button>${p.born ? '<button class="chip on" data-a="feed">Open the feeding screen</button>' : ''}</div>
+				<div class="sec">Growth and speech</div>${slide('Chapters eaten', 'n', t.n, 150)}${slide('Times petted', 'p', p.pets || 0, 60)}${slide('Heard: audio Bible', 'e', lab.eb || 0, 15)}${slide('Heard: phone’s voice', 'h', lab.ep || 0, 15)}<div class="chips"><button class="chip" data-a="vb">Say a verse: audio Bible</button><button class="chip" data-a="vp">Say a verse: phone’s voice</button><button class="chip on" data-a="say">Make it speak</button><button class="chip" data-a="rec">Repeat a recording of yours</button></div>
+				<div class="sec">Highlight colours</div>${Object.keys(TINTS).map(k => slide('', 'c' + k, Math.round(t.c[k] || 0), 20, `<i class="ink" style="background:#${TINTS[k].toString(16).padStart(6, '0')}"></i>`)).join('')}
+				<div class="sec">Animals in the chapters</div>${Object.entries(GROWS).map(([k, [a, w]]) => slide(`${a}: ${w}`, 't' + k, t.t[k] || 0, 14)).join('')}
+				<div class="row"><button class="btn" data-a="rand">Surprise me</button><button class="btn" data-a="zero">Clear</button><button class="btn" data-a="off">Leave the lab</button></div>`;
+			body.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { setPet('e1', {k: b.dataset.k, born: p.born || clock(), name: p.name || 'Test', fts: clock(), f: 1, ate: clock(), petted: clock()}); again(); see() });
+			body.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { lab.skew += b.dataset.t * HOUR; again(); see() });
+			body.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { give(b.dataset.g); draw() });
+			body.querySelectorAll('[data-s]').forEach(i => i.oninput = () => {
+				const [a, k] = [i.dataset.s[0], i.dataset.s[1]], v = +i.value; i.nextElementSibling.textContent = v;
+				if (a === 'n') { t.n = v; t.fed = v ? [['gen', 1], ['psa', 23], ['joh', 3]] : [] } else if (a === 'p') setPet('e1', {pets: v}); else if (a === 'e' || a === 'h') { lab[a === 'e' ? 'eb' : 'ep'] = v; const n = (k, m) => Array.from({length: m || 0}, (_, i) => [...[['gen', 1], ['psa', 23], ['joh', 3]][i % 3], k]); t.said = [...n('b', lab.eb), ...n('p', lab.ep)]; t.e = t.said.length } else t[a][k] = v;
+				see();
+			});
+			const A = {egg: () => { const w = Math.random() * 8 | 0; start(); lab.pets.e1 = egg(w); go('hall'); s.close() }, hatch: () => { if (p.born) return toast('It has hatched: ask for a new egg'); lab.pets.e1.hatch = clock(); s.close(); place_.key === 'hall' ? enter('hall', null, true) : go('hall') },
+				feed: () => { s.close(); openPet('e1') }, say: () => { const o = with_(); if (o) { hush(); speak(o.p) } }, vb: () => { const o = with_(); if (o) { hush(); aloud(o, ['joh', 3, 'b'], 1) } }, vp: () => { const o = with_(); if (o) { hush(); aloud(o, ['joh', 3, 'p'], 1) } }, live: () => { setPet('e1', {ate: clock(), f: 1, fts: clock(), petted: clock()}); again(); see() }, stone: () => { s.close(); go('hall') }, rec: () => { const xs = [...taped.values()].flat(), o = with_(); if (!xs.length) return toast('You haven’t recorded any verses in this browser'); if (o) { hush(); repeat(o, xs[Math.random() * xs.length | 0]) } }, zero: () => { lab.t = blankTally(); again(); see() }, off: () => { lab = null; s.close(); enter(place_.key, null, true) },
+				rand: () => { const pick = (o, n, m) => Object.fromEntries(Object.keys(o).sort(() => Math.random() - .5).slice(0, n).map(k => [k, 2 + Math.random() * m | 0])); lab.t = {n: Math.random() * 130 | 0, e: Math.random() * 24 | 0, fed: [['gen', 1], ['psa', 23], ['joh', 3]], c: pick(TINTS, Math.random() * 4 | 0, 10), t: pick(GROWS, 1 + Math.random() * 3 | 0, 12)}; const ks = Object.keys(PETS); setPet('e1', {k: ks[Math.random() * ks.length | 0], born: p.born || clock(), name: p.name || 'Test'}); again(); see() }};
+			body.querySelectorAll('[data-a]').forEach(b => b.onclick = A[b.dataset.a]);
+		};
+		again(); see();
 	}
 
 	function close() {
 		if (!el) return;
+		hush(); beings = []; lab = null;
 		tape.stop(); document.exitPointerLock?.(); cancelAnimationFrame(raf); raf = 0; keys.clear(); stick.id = null; stick.x = stick.y = edge = 0;
 		gl.getExtension('WEBGL_lose_context')?.loseContext(); el.remove(); el = place_ = target = carry = guest = null; notes = []; taped.clear(); going = false;
 		$('#palaceBtn').classList.toggle('lit', L.queue.length > 0);
@@ -1524,7 +1984,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		key ||= fresh ? home(fresh) : exists(room_) ? room_ : 'hall';
 		if (!$('#palCss')) document.head.insertAdjacentHTML('beforeend', `<style id="palCss">${CSS_}</style>`);
 		el = document.createElement('div'); el.id = 'palace';
-		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="lock" title="Who sees this room" hidden></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="tilt" hidden></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
+		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="say" translate="no" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button><button data-b="lab" title="Pet lab">🧪 Lab</button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="lock" title="Who sees this room" hidden></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="tilt" hidden></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
 		document.body.append(el);
 		const cv = q$('canvas');
 		gl = cv.getContext('webgl2', {antialias: devicePixelRatio < 1.5, alpha: false, powerPreference: 'low-power'});
@@ -1534,6 +1994,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (fresh) liftNew();
 		enter(key); q$('.veil').style.opacity = 0;
 		arrive(); publish();
+		if (!mineShown()) petNews(); // (else once it's known what friends have fed them)
+		if (lay() || pets().some(p => !p.born && clock() >= p.hatch)) { if (!guest && !demo) { toast(pets().some(p => !p.born && clock() >= p.hatch) ? 'Your egg’s hatching, in the great hall' : 'There’s an egg for you in the great hall'); if (place_.key === 'hall') enter('hall', null, true) } }
 		// (the first time: how to get about; before turning the phone was told of: that, once)
 		const first = !L.told, turns = !L.toldTilt && canTilt() && !L.still; if (first) L.told = 1; if (canTilt()) L.toldTilt = 1; save('swipe-palace', L);
 		if (first) explain(); else if (turns) aboutTilt();
@@ -1542,6 +2004,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const locked = () => document.pointerLockElement === cv, use = h => { if (document.querySelector('.sheet-bg')) return; if (carry) drop(); else if (h?.act) h.act() };
 		const mode = q$('[data-b=demo]'), label = () => { if (mode) mode.textContent = {all: 'Demo: everything', half: 'Demo: half'}[demo] || 'Yours' };
 		label(); if (mode) mode.onclick = () => { demo = demo === 'all' ? 'half' : demo === 'half' ? null : 'all'; label(); if (guest) return leave(null); carry = null; notes = []; arrive(); enter(place_.key, null, true); cv.focus() };
+		if (q$('[data-b=lab]')) q$('[data-b=lab]').onclick = openLab;
 		q$('[data-b=map]').onclick = openMap; q$('[data-b=friends]').onclick = () => { document.exitPointerLock?.(); openFriends() }; q$('[data-b=deco]').onclick = openDecor; q$('[data-b=new]').onclick = openBag; q$('[data-b=x]').onclick = close;
 		// As in tnesh. A mouse turns you as it moves, captured or not (not: held at the screen's edge it goes on turning);
 		// a click captures it, then uses what's in the middle. Touch: the left side is a stick, wherever you put your thumb;
@@ -1632,5 +2095,5 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	document.addEventListener('visibilitychange', () => { keys.clear(); wake() });
 	// (once a sheet over it closes: drawn again)
 	new MutationObserver(() => el && wake()).observe(document.body, {childList: true});
-	return {publish, texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2])], open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
+	return {publish, texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2]), ...Object.values(PETS).flatMap(p => [p[0], p[3]]), ...STAGES.map(s => s[1])], pet: () => ({beings, lab, food: food(), how: yours() && how(yours()), voiced: sound.n || 0}), openLab, openPet, labSet: f => { f(lab, tapes); enter(place_.key, null, true) }, open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
 })();
