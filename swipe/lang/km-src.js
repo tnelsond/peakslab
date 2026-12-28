@@ -335,5 +335,6 @@ i18n.add({
 	'Still listening?': 'នៅស្តាប់ឬទេ?', 'It pauses after 30 minutes.': 'វាផ្អាកក្រោយ ៣០ នាទី។', 'Resume': 'បន្ត',
 	'Shown together, in this order: the first is the one you read, listen, record and correct in.': 'បង្ហាញជាមួយគ្នា តាមលំដាប់នេះ៖ ទីមួយគឺសម្រាប់អាន ស្តាប់ ថត និងកែ។',
 	'Translation notes': 'កំណត់ចំណាំសម្រាប់អ្នកបកប្រែ', 'Some notes couldn’t be downloaded: try again with a connection.': 'កំណត់ចំណាំខ្លះមិនអាចទាញយកបានទេ៖ សូមព្យាយាមម្តងទៀតពេលមានអ៊ីនធឺណិត។', 'No notes on this verse': 'គ្មានកំណត់ចំណាំលើខនេះទេ', 'Translation notes · {x}': 'កំណត់ចំណាំសម្រាប់អ្នកបកប្រែ · {x}',
-	'It hasn’t this passage': 'វាគ្មានខគម្ពីរនេះទេ'
+	'It hasn’t this passage': 'វាគ្មានខគម្ពីរនេះទេ',
+	'Every verse of {x} has a recording. To help where there are none, put another Bible first (Settings → Bibles).': 'គ្រប់ខនៃ {x} មានសំឡេងថតហើយ។ ដើម្បីជួយកន្លែងដែលមិនទាន់មាន សូមដាក់ព្រះគម្ពីរមួយទៀតជាទីមួយ (ការកំណត់ → ព្រះគម្ពីរ)។', 'Every verse, myself': 'គ្រប់ខ ដោយខ្លួនខ្ញុំ'
 });

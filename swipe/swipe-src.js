@@ -737,7 +737,7 @@ function reviewCard(i) {
 		reason: due ? `Due · saved ${since(x.at)}` : `Saved ${since(x.at)} · due in ${days} day${days === 1 ? '' : 's'}`};
 }
 // ---- Record: the active translation's verses in the Bible's order, by your goal: every verse yourself
-// (S.recGoal 'all'), or the ones nobody has recorded ('gaps'). Its progress (the bars, the chapters, the books)
+// (S.recGoal 'all'), or the ones nobody has recorded, an audio Bible's reader neither ('gaps'). Its progress (the bars, the chapters, the books)
 // is the verses you've recorded; nothing here counts as read. One tap records, another saves and goes on. ----
 let rec = {tr: null, any: new Set(), mine: new Set(), list: []};
 async function loadRecorded() {
@@ -749,6 +749,7 @@ async function loadRecorded() {
 		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
 		for (const [b, c, v1, v2, me, n] of await r.json()) add(b, c, v1, v2, me, n);
 	} else for (const x of local.get().recordings || []) if (x.tr === k) add(x.b, x.c, x.v1, x.v2, true);
+	for (const b of CANON.filter(b => t?.books.has(b))) for (const c of chaptersOf(b)) if (await bibleAudio.of(t, b, c)) for (const v of versesOf(b, c)) { any.add(`${b} ${c}:${v}`); others.add(`${b} ${c}:${v}`) }
 	const list = [], all = S.recGoal === 'all', ch = new Map();
 	for (const x of mine) { const c = x.split(':')[0]; ch.set(c, (ch.get(c) || 0) + 1) }
 	for (const b of CANON.filter(b => t?.books.has(b))) for (const c of chaptersOf(b)) for (const v of versesOf(b, c)) {
@@ -1671,10 +1672,10 @@ function done(el, card) {
 	fillCounts(el, card);
 }
 async function fillCounts(el, card) {
-	const [s, ns] = await Promise.all([social.of(card), notesFor(card)]);
+	const [s, ns, bibles] = await Promise.all([social.of(card), notesFor(card), Promise.all(activeTexts().filter(t => t.books.has(card.b)).map(t => bibleAudio.of(t, card.b, card.c).catch(() => null)))]);
 	if (!el.isConnected) return;
 	const mine = !!S.liked[likeKey(card)] || s.liked;
-	const nr = s.recordings.length, ne = s.edits.length, nc = s.comments.length;
+	const nr = s.recordings.length + bibles.filter(Boolean).length, ne = s.edits.length, nc = s.comments.length;
 	el.querySelector('.lk').classList.toggle('on', mine);
 	el.querySelector('.lk span').textContent = s.likes ? s.likes.toLocaleString() : 'Like';
 	el.querySelector('.cmt .n').textContent = s.comments.length;
@@ -1693,11 +1694,10 @@ async function fillCounts(el, card) {
 	if (card.rec) { // Yours, how many others have recorded, and this verse's voices to hear (yours first)
 		const n = rec.others.size, k = `${card.b} ${card.c}:${card.v1}`;
 		let rs = await recordingsOf(card, card.tr).catch(() => []);
-		if (rec.others.has(k) && !rs.some(r => !r.mine)) { await social.chapter(card.b, card.c, true); rs = await recordingsOf(card, card.tr).catch(() => []) } // (newer than what's kept)
+		const bible = await bibleAudio.of(texts.get(card.tr), card.b, card.c).catch(() => null);
+		if (!bible && rec.others.has(k) && !rs.some(r => !r.mine)) { await social.chapter(card.b, card.c, true); rs = await recordingsOf(card, card.tr).catch(() => []) } // (newer than what's kept)
 		if (!el.isConnected) return;
 		el.querySelector('.meta').textContent = `You’ve recorded ${rec.mine.size.toLocaleString()} verse${rec.mine.size === 1 ? '' : 's'} · others, ${n.toLocaleString()}`;
-		const bible = await bibleAudio.of(texts.get(card.tr), card.b).catch(() => null);
-		if (!el.isConnected) return;
 		el.querySelector('.voices').innerHTML = (bible ? `<span class="voice">${audBtn(bibleKey(card.tr, card))}<small>${esc(bible.name)}</small></span>` : '') + rs.map(r => `<span class="voice">${audBtn(r.audio, r.dur)}<small>${r.mine ? 'You' : esc(r.name || 'Anonymous')}</small></span>`).join('');
 		bindAud(el.querySelector('.voices'));
 		return;
@@ -2031,14 +2031,15 @@ function showEmpty() {
 	const any = Object.keys(S.liked).length;
 	if (S.view === 'record' || S.view === 'edits') {
 		const R = S.view === 'record', trs = activeTexts().map(t => label(t.path)).join(', ');
-		const [h, p] = R ? [rec.list.length ? 'That’s all of them' : 'All recorded', rec.list.length ? `You went through all ${rec.list.length.toLocaleString()} verses still to record.` : `Every verse of ${label(rec.tr || S.trs[0])} has your voice. Thank you!`]
+		const [h, p] = R ? [rec.list.length ? 'That’s all of them' : 'All recorded', rec.list.length ? `You went through all ${rec.list.length.toLocaleString()} verses still to record.` : S.recGoal === 'all' ? `Every verse of ${label(rec.tr || S.trs[0])} has your voice. Thank you!` : `Every verse of ${label(rec.tr || S.trs[0])} has a recording. To help where there are none, put another Bible first (Settings → Bibles).`]
 			: !server() ? ['Edits need the comments server', 'People’s corrections are shared there (Settings → Comments server).']
 			: !S.auth ? ['Review people’s corrections', 'Sign in to see the corrections people suggest for your translations, before and after, and approve them or not.']
 			: [edList.length ? 'That’s all of them' : 'Nothing to review', `No more corrections, flagged verses or taggings to look at in ${esc(trs)}. (Your friends’ taggings come here, and changes people make to yours.) Thank you!`];
 		el.innerHTML = `<div class="card-body"><h2>${h}</h2><div class="hint">${p}</div><div class="row" style="justify-content:center">
-			${!R && server() && !S.auth ? '<button class="pill in">Sign in</button>' : `<button class="pill again">${R ? 'Start again' : 'Look again'}</button>`}<button class="pill read">Read</button></div></div>`;
+			${!R && server() && !S.auth ? '<button class="pill in">Sign in</button>' : `<button class="pill again">${R ? 'Start again' : 'Look again'}</button>`}${R && S.recGoal !== 'all' ? '<button class="pill all">Every verse, myself</button>' : ''}<button class="pill read">Read</button></div></div>`;
 		el.querySelector('.in')?.addEventListener('click', async () => { if (await signIn()) openList(S.view) });
 		el.querySelector('.again')?.addEventListener('click', () => openList(S.view));
+		el.querySelector('.all')?.addEventListener('click', () => { S.recGoal = 'all'; openList('record') });
 	} else el.innerHTML = `<div class="card-body"><h2>${any ? 'All caught up' : 'Nothing saved yet'}</h2>
 		<div class="hint">${any ? `That’s all ${reviewList.length} of your saved verses. They come back here as they’re due again: sooner if you’d forgotten them, later each time you swipe right.` : 'Swipe right on a verse (or double tap it) while reading to save it. It comes back here, spaced out like flash cards.'}</div>
 		<div class="row" style="justify-content:center"><button class="pill read">Read</button>${any ? '<button class="pill again">Go through them again</button>' : ''}</div></div>`;
@@ -2232,12 +2233,15 @@ const bibleAudio = (() => {
 		return e;
 	})().catch(err => { x = null; throw err });
 	const toWasm = (e, b) => { const p = e.malloc(b.length); if (!p) throw new Error('out of memory'); new Uint8Array(e.memory.buffer, p, b.length).set(b); return p };
-	// The slab with book b, read in text t (its language's, named for the text: en-bsb-souer-gen-deu for en-bsb)
-	async function slabOf(t, b) {
+	// The slab with book b's chapter c, read in text t (one that hasn't all of its book says so in its description: "Audio Bible, Genesis 1–11: ..."; its language's, named for the text: en-bsb-souer-gen-deu for en-bsb)
+	async function slabOf(t, b, c) {
 		const lang = t.path.split('/')[0], name = noteKey(t.path), i = CANON.indexOf(b);
-		for (const [p] of (await engine.files).dicts) {
+		for (const [p, , about] of (await engine.files).dicts) {
 			const m = /^([^/]+)\/bible\/audio\/(.+)-([0-9a-z]{3})-([0-9a-z]{3})\.slab$/.exec(p);
-			if (m && m[1] === lang && m[2].startsWith(name + '-') && CANON.indexOf(m[3]) <= i && i <= CANON.indexOf(m[4])) return p;
+			if (m && m[1] === lang && m[2].startsWith(name + '-') && CANON.indexOf(m[3]) <= i && i <= CANON.indexOf(m[4])) {
+				const cs = m[3] === m[4] && /^Audio Bible, [^:]*? (\d+)[–-](\d+):/.exec(about);
+				if (!cs || c >= +cs[1] && c <= +cs[2]) return p;
+			}
 		}
 		return null;
 	}
@@ -2335,7 +2339,7 @@ const bibleAudio = (() => {
 		const k = `${t.path} ${b} ${c}`;
 		if (!chs.has(k)) {
 			chs.set(k, (async () => {
-				const path = await slabOf(t, b);
+				const path = await slabOf(t, b, c);
 				const did = path && await engine.open(path);
 				if (did == null) return null;
 				const [rec, tm] = await engine.media(did, [`${b} ${c}`, `${b} ${c} ${noteKey(t.path)}`]);
@@ -2462,9 +2466,9 @@ const bibleAudio = (() => {
 		for (const a of parts) for (const v of a) { out.setInt16(o, Math.max(-32768, Math.min(32767, Math.round(v * 32767))), true); o += 2 }
 		return new Blob([out], {type: 'audio/wav'});
 	}
-	// Text t's audio Bible for book b: {path, name} (who reads it, from its description: "... read by Bob Souer (...")
-	async function of(t, b) {
-		const path = await slabOf(t, b);
+	// Text t's audio Bible for book b's chapter c: {path, name} (who reads it, from its description: "... read by Bob Souer (...")
+	async function of(t, b, c) {
+		const path = await slabOf(t, b, c);
 		if (!path) return null;
 		const d = (await engine.files).dicts.find(d => d[0] === path), m = /read by ([^(<,.;:]+)/i.exec(stripTags(d?.[2] || ''));
 		return {path, name: m ? m[1].trim() : 'Audio Bible'};
@@ -2482,7 +2486,7 @@ const LISTEN_BY = {
 const listenBy = () => LISTEN_BY[S.listenBy] ? S.listenBy : 'friends';
 // A passage's voices, in the order they're tried: [{key, kind (rec, bible, phone), label, rec}]
 async function voicesOf(c, t) {
-	const [rs, bible] = await Promise.all([recordingsOf(c, t.path).catch(() => []), bibleAudio.of(t, c.b).catch(() => null)]);
+	const [rs, bible] = await Promise.all([recordingsOf(c, t.path).catch(() => []), bibleAudio.of(t, c.b, c.c).catch(() => null)]);
 	const R = r => ({key: 'r:' + r.id, kind: 'rec', rec: r, who: r.mine ? '' : r.name || 'Anonymous', label: r.mine ? 'You' : (r.name || 'Anonymous') + (r.friend ? ' · friend' : '')});
 	const mine = rs.filter(r => r.mine).map(R), fr = rs.filter(r => !r.mine && r.friend).map(R), oth = rs.filter(r => !r.mine && !r.friend).map(R);
 	const B = bible ? [{key: 'bible', kind: 'bible', label: bible.name, who: 'bible'}] : [], P = [{key: 'phone', kind: 'phone', label: 'The phone’s voice', who: 'phone'}];
@@ -2832,7 +2836,7 @@ async function openRecord(card, want) {
 	const body = s.querySelector('.sheet-body'), st = s.querySelector('.rec-t'), tk = s.querySelector('.take'), save = s.querySelector('.post');
 	const draw = async fresh => {
 		if (fresh) await social.chapter(b, c, true);
-		const t = texts.get(tr), ch = await t.chapter(b, c), rs = await recordingsOf(card, tr).catch(() => []), bible = await bibleAudio.of(t, b).catch(() => null);
+		const t = texts.get(tr), ch = await t.chapter(b, c), rs = await recordingsOf(card, tr).catch(() => []), bible = await bibleAudio.of(t, b, c).catch(() => null);
 		body.innerHTML = `${ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${x.path}">${esc(label(x.path))}</button>`).join('')}</div>` : ''}
 			<div class="read-me">${versesOf(b, c).filter(v => v >= card.v1 && v <= card.v2).map(v => verseIn(t, ch, b, c, v)?.html || '').join(' ')}</div>
 			<p class="legend">Filed under ${esc(label(tr))}. Listen plays it in place of the phone’s voice. ${social.shared() ? 'Everyone hears it.' : 'Only on this device until the app has a comments server.'}</p>
