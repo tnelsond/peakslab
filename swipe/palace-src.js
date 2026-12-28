@@ -857,7 +857,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		for (const x of all_().flatMap(own)) { const p = K().put[x.key], here = p && exists(p.at) ? p.at : home(x.key); if (x.won && !isShut(here)) { d.seen[x.key] = x.level || 1; if (p) d.put[x.key] = p } }
 		// (what's from the shop: apart, for apps from before it: its things, and the rooms made of what it sells)
 		d.shop = {things: boughtThings().map(x => [x.key, K().put[x.key]]).filter(([, p]) => p && exists(p.at) && !isShut(p.at)), rooms: d.rooms}; if (allRead()) d.all = 1;
-		d.rooms = Object.fromEntries(Object.entries(d.rooms).map(([k, o]) => [k, Object.fromEntries(Object.entries(o).filter(([p, v]) => p !== 'tune' && !GOODS[`${p}.${String(v).split('#')[0]}`]))]));
+		d.rooms = Object.fromEntries(Object.entries(d.rooms).map(([k, o]) => [k, Object.fromEntries(Object.entries(o).filter(([p, v]) => !MUSICAL.includes(p) && !GOODS[`${p}.${String(v).split('#')[0]}`]))]));
 		d.bag = d.bag.filter(k => d.seen[k]); if (!lab) d.pets = pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0)).map(p => { const {cap, day} = how(p); return {id: p.id, nm: p.name || '', ...lookOf(p), fl: [+(p.f ?? 1).toFixed(2), p.fts || p.born, cap, day, Math.max(p.born, p.ate || 0, tally(p.id).last || 0)], born: p.born, sd: seedOf(p), lk: likes(p).map(xs => xs.filter(([k]) => !isShut(k)))} }); d.tz = new Date().getTimezoneOffset(); if (!lab) d.rip = pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)]);
 		const pins = new Set(Object.entries(K().walls).flatMap(([b, w]) => Object.values(w.pin).map(k => k.includes(' ') ? k : `${b} ${k}`)));
 		const mineOpen = cats().filter(c => !isShut('my:' + c.id)); d.cats = mineOpen.map(c => [c.id, c.name]); d.texts = {};
@@ -1170,13 +1170,16 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		// nothing there, and nothing said of it. In your hands, or still to be put down: not here)
 		const put = K().put, placed = k => put[k] && exists(put[k].at), away = new Set([carry?.key, ...K().queue, ...K().bag]), mineHere = own(key), n = mineHere.filter(x => !x.crown && !x.spot && !x.mid).length, here_ = [];
 		const add = (o, px, pz, r, h = .55) => {
-			const flat = o.thing === 'carpet';
+			const flat = o.thing === 'carpet', from = N;
 			if (flat) at(px, key === 'hall' ? .06 : 0, pz, r, 1, () => carpet(key)); // (over the hall's design)
-			else if (o.toy) P.toys.push({o, kind: o.toy, x: px, z: pz, ry: r, vx: 0, vz: 0, roll: 0}); // (moved about: drawn with the pets)
+			else if (o.toy) { GOODS[o.good][3](); P.toys.push({o, kind: o.toy, x: px, z: pz, ry: r, vx: 0, vz: 0, roll: 0}) }
 			else { stand(px, pz, o, h, r); here_.push([px, pz, wide(o)]) }
-			if (o.inst) P.insts.push([o.inst, px, pz]);
-			say(px, flat ? 0 : o.mid ? .9 : h + .5, pz, flat ? .9 : o.mid ? wide(o) * .7 : .6, o.name, o.inst ? tuneOf(key) ? `Playing: ${i18n.tr(TUNES[tuneOf(key)][0])}` : 'Quiet' : o.sub, o.c ? () => read(o.b, o.c, o.v) : o.inst && !guest ? openTunes : null, o.inst ? 'Choose a tune' : 'Read it again', {key: o.key});
-			if (o.toy) { const y = P.toys.at(-1), hot = y.hot = P.hots.at(-1); Object.assign(hot, {y: .25, r: .45}); if (o.toy === 'r') Object.assign(hot, {verb: 'Roll it', act: () => kick(y, Math.sin(yaw), -Math.cos(yaw), 5)}) }
+			let hi = 0; for (let i = from + 1; i < N; i += 4) hi = Math.max(hi, F[i]);
+			if (o.toy || o.inst) N = from; // (measured here; drawn with the pets, as it moves)
+			if (o.inst && fm !== WATER) shade(px, pz, wide(o) * 1.15);
+			if (o.inst) P.insts.push([o.inst, px, pz, hi, r]);
+			say(px, flat ? 0 : o.mid ? .9 : h + .5, pz, flat ? .9 : o.mid ? wide(o) * .7 : .6, o.name, o.inst ? tuneOf(key) ? `Playing: ${i18n.tr(TUNES[tuneOf(key)][0])}` : 'Quiet' : o.sub, o.c ? () => read(o.b, o.c, o.v) : o.inst && !guest ? openTunes : null, o.inst ? 'Choose a tune' : 'Read it again', {key: o.key, ...(!flat && {hi: Math.min(hi, 2.2)})});
+			if (o.toy) { const y = P.toys.at(-1), hot = y.hot = P.hots.at(-1); hot.r = Math.max(.35, wide(o) * .8); if (o.toy === 'r') Object.assign(hot, {verb: 'Roll it', act: () => kick(y, Math.sin(yaw), -Math.cos(yaw), 5)}) }
 		};
 		for (const [k, at] of Object.entries(put)) if (at.at === key && !away.has(k)) { const o = byKey(k); if (o?.won) add(o, at.x, at.z, at.r) }
 		mineHere.forEach((o, i) => {
@@ -1396,7 +1399,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		}
 		q$('.ttl').innerHTML = `<b${P.raw ? ' translate="no"' : ''}>${esc(P.name)}</b>${esc(guest ? `${guest.name}’s palace` : P.sub)}`; gather(P, stay); q$('[data-b=deco]').hidden = !!guest; lockBtn();
 		target = null; hud(); write(P).catch(e => console.warn(e)); if (P.tapes) warm(key); wake();
-		const tune = P.insts.length ? tuneOf(key) : ''; music.in(tune ? {tune, band: P.insts.map(x => x[0]), at: P.insts.map(x => x.slice(1))} : null); muteBtn(); q$('[data-b=shop]').hidden = !!guest; q$('[data-b=gift]').hidden = !guest;
+		const tune = P.insts.length ? tuneOf(key) : ''; music.in(tune ? {tune, ...playedAs(key), band: P.insts.map(x => x[0]), at: P.insts.map(x => x.slice(1))} : null); muteBtn(); q$('[data-b=shop]').hidden = !!guest; q$('[data-b=gift]').hidden = !guest;
 	}
 	// Who sees the room you're in: friends who visit, or only you
 	// Looking round by turning the phone, on or off (a line through it)
@@ -1538,6 +1541,11 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 
 	// ---- Music: the instruments in a room play its tune, sharing its four parts between them. Made here, nothing to download:
 	// each instrument's sound worked out once for every third pitch (the ones between by speed), then only played ----
+	// How a tune's played: [name, what's under it, each beat: [when in the beat, which part, how long], how much of an eighth comes late]
+	const STYLES = {
+		'': ['As written'], roll: ['Gentle', [[0, 3, .9], [.25, 2, .7], [.5, 1, .7], [.75, 2, .5]]], dance: ['Dance', [[0, 3, .4], [.5, 2, .3], [.5, 1, .3]]],
+		swing: ['Swing', [[0, 3, .8], [.5, 2, .25], [.5, 1, .25]], .17], grand: ['Grand'], solo: ['Just the tune'],
+	}, PACES = {.6: 'Slowest', .8: 'Slow', 1: 'Usual', 1.25: 'Quick', 1.5: 'Quickest'};
 	const music = (() => {
 		const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', SR = 32000, hz = p => 440 * 2 ** ((p - 69) / 12);
 		const part = s => { const out = []; let t = 0; for (let i = 0; i < s.length; i += 2) { const d = A.indexOf(s[i + 1]) / 4, p = A.indexOf(s[i]); if (p) out.push([t, d, p + 36]); t += d } return out }; // ([start, length, pitch], in beats)
@@ -1581,22 +1589,27 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			return [bufs.get(id), 2 ** ((p - base) / 12)];
 		}
 		// A verse as sounds, in seconds. pass 0: the tune over its bass; 1: all four parts; 2: fuller: the chords broken upward, the tune an octave up over itself
-		function score(tune, band, pass) {
-			const [, , , bpm, notes] = TUNES[tune], ps = notes.split('.').map(part), beats = Math.max(...ps.flat().map(([t, d]) => t + d)), q = 60 / bpm, out = [];
-			const ks = [...new Set(band)].sort((a, b) => HOW[b][5] - HOW[a][5]), time = b => { const r = Math.max(0, b - beats + 6); return (b + r * r * .035) * q }; // (slowing into the end)
+		function score(tune, band, pass, style = '', pace = 1) {
+			const [, , , bpm, notes] = TUNES[tune], [, under, late = 0] = STYLES[style], ps = notes.split('.').map(part), beats = Math.max(...ps.flat().map(([t, d]) => t + d)), q = 60 / bpm / pace, out = [];
+			if (under) { // (the parts under the tune: whatever each is holding just then, struck in the style's pattern)
+				const was = ps.slice(); for (const i of [1, 2, 3]) ps[i] = [];
+				for (let b = 0; b < beats; b++) for (const [w, i, len] of under) { const n = was[i].find(([t, d]) => t <= b + w && b + w < t + d); if (n) ps[i].push([b + w, len, n[2]]) }
+			}
+			if (style === 'grand') { pass = 2; ps[3].push(...ps[3].filter(n => n[2] >= 43).map(([t, d, p]) => [t, d, p - 12])) }
+			const ks = [...new Set(band)].sort((a, b) => HOW[b][5] - HOW[a][5]), time = b => { const r = Math.max(0, b - beats + 6), f = b % 1; b += late * (f < .5 ? f : 1 - f) * 2; return (b + r * r * .035) * q }; // (slowing into the end)
 			ps.forEach((ns, i) => {
-				if (pass === 0 && (i === 1 || i === 2)) return;
+				if (style === 'solo' ? i : pass === 0 && !under && (i === 1 || i === 2)) return;
 				const k = ks[Math.floor(i * ks.length / 4)], [, , hold, vol, up] = HOW[k];
 				if (hold && i) ns = ns.reduce((a, n) => { const l = a.at(-1); if (l && l[2] === n[2] && l[0] + l[1] === n[0] && l[1] + n[1] <= 4) l[1] += n[1]; else a.push([...n]); return a }, []); // (the same note again under the tune: it goes on)
 				ns.forEach(([t, d, p], j) => {
-					const at = time(t) + (hold ? 0 : (pass === 2 || t + d >= beats ? [.21, .14, .07, 0] : [.018, .012, .006, 0])[i]) + (Math.sin(j * 78.2 + i * 3.7) + 1) * .005;
+					const at = time(t) + (hold ? 0 : (pass === 2 && !under || t + d >= beats ? [.21, .14, .07, 0] : [.018, .012, .006, 0])[i]) + (Math.sin(j * 78.2 + i * 3.7) + 1) * .005;
 					const o = {k, at, len: time(t + d) - time(t), p: p + up, g: [1, .5, .5, .66][i] * vol * (1 + .12 * Math.sin(Math.PI * t / beats)), pan: [0, -.35, .35, -.1][i]};
 					out.push(o); if (pass === 2 && !i && p + up < 86) out.push({...o, at: at + .03, p: o.p + 12, g: o.g * .3, pan: .25});
 				});
 			});
-			return {notes: out.sort((x, y) => x.at - y.at), secs: time(beats)};
+			return {notes: out.sort((x, y) => x.at - y.at), secs: time(beats), beats, q};
 		}
-		let ac = null, out, inn, job = 0, now = '', room = null, trying = null, level = -1, live = [];
+		let ac = null, out, inn, job = 0, now = '', room = null, trying = null, level = -1, live = [], flown = [], verse_ = null; // (verse_: the one that's playing: {t0: when it began, q: seconds a beat, …})
 		function start() {
 			ac = new AudioContext({latencyHint: 'playback'}); out = new GainNode(ac, {gain: 0}); out.connect(ac.destination);
 			// (the room it's in: echoes going round and round between three walls, duller each time)
@@ -1607,23 +1620,23 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		function strike(o, t0) {
 			const [on, off, hold] = HOW[o.k], [buffer, playbackRate] = sound(o.k, o.p), s = new AudioBufferSourceNode(ac, {buffer, playbackRate, loop: hold}), g = new GainNode(ac, {gain: 0}), at = Math.max(ac.currentTime, t0 + o.at), end = Math.max(at + on, hold ? at + o.len - .03 : at + Math.max(o.len, 1.1));
 			g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(o.g, at + on); g.gain.setValueAtTime(o.g, end); g.gain.setTargetAtTime(0, end, off / 3);
-			s.connect(g).connect(new StereoPannerNode(ac, {pan: o.pan})).connect(inn); s.start(at); s.stop(end + off * 2); live.push(s); s.onended = () => { live = live.filter(x => x !== s) };
+			s.connect(g).connect(new StereoPannerNode(ac, {pan: o.pan})).connect(inn); s.start(at); s.stop(end + off * 2); live.push(s); flown.push({k: o.k, at, p: o.p}); s.onended = () => { live = live.filter(x => x !== s) };
 		}
 		const loud = v => { if (v === level) return; level = v; out.gain.cancelScheduledValues(ac.currentTime); out.gain.setTargetAtTime(v, ac.currentTime, v ? .35 : .12) };
 		// How loud: by how near you are; quiet under the cassette player and a pet talking
 		const how = () => trying ? .85 : tape.on || va.on ? .1 : room ? .32 + .5 / (1 + (Math.min(...room.at.map(([a, b]) => Math.hypot(a - x, b - z))) / 3.5) ** 2) : 0;
 		function turn_() {
-			const m = trying || (L.mute || document.hidden || !el ? null : room), k = m ? m.tune + ' ' + [...new Set(m.band)].sort() : '';
+			const m = trying || (L.mute || document.hidden || !el ? null : room), k = m ? [m.tune, m.style, m.pace, [...new Set(m.band)].sort()].join(' ') : '';
 			if (k === now) return;
-			now = k; const me = ++job, was = live; live = [];
+			now = k; const me = ++job, was = live; live = []; flown = []; verse_ = null;
 			if (ac && was.length) { loud(0); setTimeout(() => was.forEach(s => { try { s.stop() } catch (e) { /* it had */ } }), 450) }
 			if (!m) return void (ac && setTimeout(() => { if (me === job) ac.suspend() }, 700)); // (nothing playing: nothing running)
 			if (!ac) start(); ac.resume();
 			const verse = (pass, t0) => {
-				const s = score(m.tune, m.band, pass); let i = 0;
+				const s = score(m.tune, m.band, pass, m.style, m.pace); let i = 0; verse_ = {...s, t0};
 				const tick = () => {
 					if (me !== job) return;
-					if (ac.state !== 'running') { t0 += .25; ac.resume(); return setTimeout(tick, 250) } // (phones play only after a tap)
+					if (ac.state !== 'running') { t0 += .25; verse_.t0 = t0; ac.resume(); return setTimeout(tick, 250) } // (phones play only after a tap)
 					loud(how());
 					while (i < s.notes.length && t0 + s.notes[i].at < ac.currentTime + 1.2) strike(s.notes[i++], t0);
 					if (i < s.notes.length || ac.currentTime < t0 + s.secs) return setTimeout(tick, 250);
@@ -1635,6 +1648,16 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		}
 		document.addEventListener('visibilitychange', () => { if (document.hidden) trying = null; turn_() });
 		return {
+			// What's sounded in the last few seconds: [{k: which instrument, p: how high, age: seconds}], not all of them if they're close together
+			flying() {
+				if (!now || trying || !ac) return []; const t = ac.currentTime, was = {}; flown = flown.filter(n => t - n.at < 2.6);
+				return flown.filter(n => n.at <= t).sort((a, b) => a.at - b.at).filter(n => { const ok = !(n.at - was[n.k] < .28); if (ok) was[n.k] = n.at; return ok }).map(n => ({k: n.k, p: n.p, age: t - n.at}));
+			},
+			// How far into a beat it is, 0 to 1 (null: nothing's playing)
+			beat() {
+				if (!now || trying || !ac || !verse_ || ac.currentTime < verse_.t0 || ac.currentTime > verse_.t0 + verse_.secs) return null;
+				const s = (ac.currentTime - verse_.t0) / verse_.q, e = verse_.beats - 6; return (s < e ? s : e + (Math.sqrt(1 + .14 * (s - e)) - 1) / .07) % 1;
+			},
 			in(m) { room = m; turn_() }, // (the room you're in: {tune, band: [instruments], at: [[x, z]]})
 			hear(m) { trying = m; turn_() }, get trying() { return trying }, turn: turn_, get on() { return now }, get ac() { return ac },
 			wake() { if (now && ac?.state === 'suspended') ac.resume() }, score, sound, SOUNDS, HOW,
@@ -1733,13 +1756,17 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		s.classList.add('shop'); draw();
 	}
 	// What a room plays
+	const MUSICAL = ['tune', 'style', 'pace']; // (of what's kept of a room)
 	const tuneOf = key => { const t = K().rooms[key]?.tune; return t === '' ? '' : TUNES[t] ? t : 'grace' };
+	const playedAs = key => { const {style, pace} = K().rooms[key] || {}; return {style: Object.hasOwn(STYLES, style) ? style : '', pace: Object.hasOwn(PACES, pace) ? +pace : 1} };
 	function openTunes() {
 		document.exitPointerLock?.();
 		const key = place_.key, s = sheet('Music in this room', '<div></div>'), body = s.querySelector('.sheet-body');
 		const draw = () => {
-			const t = tuneOf(key); body.innerHTML = Object.entries(TUNES).filter(([k]) => owns('t.' + k)).map(([k, [n, by]]) => `<button class="saved-item${k === t ? ' on' : ''}" data-t="${k}"><b>${k === t ? '♪ ' : ''}${i18n.tr(n)}</b><small>${by}</small></button>`).join('') + `<button class="saved-item${t ? '' : ' on'}" data-t=""><b>${i18n.tr('Nothing')}</b><small>Quiet in this room</small></button><div class="row"><button class="btn" id="more">More tunes</button></div>`;
+			const t = tuneOf(key), {style, pace} = playedAs(key), chips = (k, xs, now) => `<div class="chips">${xs.map(([v, n]) => `<button class="chip${String(now) === v ? ' on' : ''}" data-how="${k}" data-v="${v}">${n}</button>`).join('')}</div>`;
+			body.innerHTML = (t ? `<div class="sec">Speed</div>${chips('pace', Object.entries(PACES).sort((a, b) => a[0] - b[0]), pace)}<div class="sec">Style</div>${chips('style', Object.entries(STYLES).map(([k, x]) => [k, x[0]]), style)}<div class="sec">Tune</div>` : '') + Object.entries(TUNES).filter(([k]) => owns('t.' + k)).map(([k, [n, by]]) => `<button class="saved-item${k === t ? ' on' : ''}" data-t="${k}"><b>${k === t ? '♪ ' : ''}${i18n.tr(n)}</b><small>${by}</small></button>`).join('') + `<button class="saved-item${t ? '' : ' on'}" data-t=""><b>${i18n.tr('Nothing')}</b><small>Quiet in this room</small></button><div class="row"><button class="btn" id="more">More tunes</button></div>`;
 			body.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { (K().rooms[key] ||= {}).tune = b.dataset.t; if (b.dataset.t && L.mute) { L.mute = false; save('swipe-palace', L) } keep(); redraw(); draw() });
+			body.querySelectorAll('[data-how]').forEach(b => b.onclick = () => { (K().rooms[key] ||= {})[b.dataset.how] = b.dataset.v; keep(); redraw(); draw() });
 			body.querySelector('#more').onclick = () => { s.close(); openShop('t') };
 		};
 		draw();
@@ -1773,7 +1800,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			body.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { const k = b.dataset.k, c = D[k]?.split('#')[1], [wn, wc] = (was[k] || 'none').split('#'); set(k, b.dataset.v === wn && (!c || c === wc) ? was[k] || 'none' : b.dataset.v + (c ? '#' + c : '')) });
 			body.querySelectorAll('[data-c]').forEach(b => b.onclick = () => set(b.dataset.k, now(b.dataset.k).split('#')[0] + '#' + b.dataset.c));
 			body.querySelectorAll('input').forEach(i => i.onchange = () => set(i.dataset.k, now(i.dataset.k).split('#')[0] + i.value));
-			body.querySelector('#asWas').onclick = () => { for (const k in D) if (k !== 'tune') delete D[k]; done() };
+			body.querySelector('#asWas').onclick = () => { for (const k in D) if (!MUSICAL.includes(k)) delete D[k]; done() };
 			body.querySelector('#shop').onclick = () => { s.close(); openShop('m') };
 		};
 		draw();
@@ -1824,7 +1851,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const f = innerHeight / 2 / Math.tan(fov() / 2), cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw), rx = dx / f, ry = -dy / f;
 		let d = [sy * cp + cy * rx - sy * sp * ry, sp + cp * ry, -cy * cp + sy * rx + cy * sp * ry]; const l = Math.hypot(...d); d = d.map(v => v / l);
 		let best = null, bd = 1e9;
-		for (const h of place_.hots) { const v = [h.x - x, h.y - 1.65, h.z - z], t = v[0] * d[0] + v[1] * d[1] + v[2] * d[2]; if (t < .2 || t > h.far || t > bd) continue; if (Math.hypot(v[0] - d[0] * t, v[1] - d[1] * t, v[2] - d[2] * t) < h.r) { best = h; bd = t } }
+		for (const h of place_.hots) { // (what stands on the floor: anywhere up it, to its top (hi))
+			const y = h.hi == null ? h.y : Math.max(0, Math.min(h.hi - h.r / 2, 1.65 + d[1] * ((h.x - x) * d[0] + (h.z - z) * d[2]) / (d[0] ** 2 + d[2] ** 2))), v = [h.x - x, y - 1.65, h.z - z], t = v[0] * d[0] + v[1] * d[1] + v[2] * d[2]; if (t < .2 || t > h.far || t > bd) continue; if (Math.hypot(v[0] - d[0] * t, v[1] - d[1] * t, v[2] - d[2] * t) < h.r) { best = h; bd = t } }
 		return best;
 	}
 	function hud() {
@@ -1893,7 +1921,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		gl.useProgram(pr.p); gl.uniformMatrix4fv(u.V, false, V); gl.uniform3fv(u.eye, e); gl.uniform4f(u.o, still.matches ? 1 : t / 1000 % 1000, s[5], place_.roof ? .004 : s[6], place_.light);
 		gl.uniform4f(u.mv, 0, 0, 1, 0); gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, place_.n);
 		if (carry) { aim(); gl.uniform4f(u.mv, carry.x, carry.z, Math.cos(carry.ry), Math.sin(carry.ry)); gl.uniform4f(u.o, t / 1000 % 1000, 0, 0, carry.ok ? 1.25 : .3); gl.bindVertexArray(cva); gl.drawArrays(gl.TRIANGLES, 0, carry.n) }
-		if (beings.length || place_.toys.length) { gl.uniform4f(u.o, still.matches ? 1 : t / 1000 % 1000, 0, place_.roof ? .004 : s[6], place_.dark ? 1 : place_.light); drawPets(t, u) }
+		const notes_ = place_.insts.length && !still.matches ? music.flying() : []; if (place_.insts.length && !still.matches && music.beat() != null) stir = t + 300;
+		if (beings.length || place_.toys.length || place_.insts.length) { gl.uniform4f(u.o, still.matches ? 1 : t / 1000 % 1000, 0, place_.roof ? .004 : s[6], place_.dark ? 1 : place_.light); drawPets(t, u, notes_) }
 		bubbles(t, V, W, H);
 		if (tn) { gl.useProgram(tp.p); gl.uniformMatrix4fv(tp.u.V, false, V); gl.uniform1f(tp.u.l, place_.dark ? .38 : .95); gl.bindVertexArray(tva); gl.drawArrays(gl.TRIANGLES, 0, tn) }
 	}
@@ -2282,7 +2311,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (!guest && o.p.name && d < 7 && !document.querySelector('.sheet-bg') && t > (o.chat ||= t + 20000)) { o.chat = t + (90 - 70 * talk(o.p)) * (600 + Math.random() * 800) / temper(o.p)[5]; if (!o.say) speak(o.p) }
 		}
 	}
-	function drawPets(t, u) {
+	// The notes that rise from what's playing: a quaver, coloured by how high it is
+	const NOTES = [0xff5a6e, 0xff9a3c, 0xffd84a, 0x7ad85a, 0x4ac8e8, 0x6a8aff, 0xc87aff];
+	function quaver(c) { ball(0, 0, 0, .3, c, GLOW, .22, .07, 7); box(.26, .05, 0, .06, .95, .06, c, GLOW); cut([[.23, 1], [.62, .62], [.56, .42], [.23, .72]], -.03, .06, c, GLOW) }
+	function drawPets(t, u, notes_ = []) {
 		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; const s = still.matches ? 1 : t / 1000, y = place_.key === 'hall' ? .05 : 0, parts = beings.map(o => {
 			const from = N / 4; let coat = null;
 			at(0, y, 0, 0, 1, () => {
@@ -2293,6 +2325,15 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			return [o, from, N / 4 - from, coat];
 		});
 		for (const o of place_.toys) { const from = N / 4, r = o.kind === 'r' ? GOODS[o.o.good][2] * .5 : 0; at(0, y + r, 0, 0, 1, () => at(0, -r * Math.cos(o.roll), -r * Math.sin(o.roll), 0, 1, GOODS[o.o.good][3], o.roll)); parts.push([o, from, N / 4 - from, null]) }
+		if (place_.insts.length) { // (instruments: swelling on each beat as they play)
+			const b = still.matches ? null : music.beat(), k = b == null ? 1 : 1 + .07 * Math.exp(-b * 4.5) * Math.min(1, b * 16), from = N / 4;
+			for (const [i, px, pz, , r] of place_.insts) at(px, 0, pz, r, k, GOODS['i.' + i][3]);
+			parts.push([{x: 0, z: 0, ry: 0}, from, N / 4 - from, null]);
+		}
+		if (notes_.length) {
+			const from = N / 4; for (const [k, px, pz, hi] of place_.insts) for (const n of notes_) if (n.k === k) { const a = n.age / 2.6, side = ((n.p * 5) % 7 - 3) * .07; at(px + Math.cos(yaw) * (side + Math.sin(n.age * 2.4 + n.p) * .07), y + hi + .05 + a * 1.1, pz + Math.sin(yaw) * (side + Math.sin(n.age * 2.4 + n.p) * .07), -yaw, .15 * Math.min(1, n.age * 5) * Math.min(1, (1 - a) * 3), () => quaver(NOTES[n.p % 7]), 0, Math.sin(n.age * 3 + n.p) * .2) }
+			parts.push([{x: 0, z: 0, ry: 0}, from, N / 4 - from, null]);
+		}
 		gl.bindVertexArray(pva); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.DYNAMIC_DRAW);
 		for (const [o, from, n, coat] of parts) {
 			gl.uniform4f(u.mv, o.x, o.z, Math.cos(o.ry), Math.sin(o.ry));

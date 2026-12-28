@@ -368,5 +368,6 @@ i18n.add({
 	'A verse read, or read again another day': 'ខមួយដែលបានអាន ឬអានម្ដងទៀតនៅថ្ងៃផ្សេង', 'A verse only listened to, the phone untouched for 3 minutes': 'ខមួយដែលគ្រាន់តែស្ដាប់ ដោយមិនប៉ះទូរស័ព្ទ ៣ នាទី',
 	'A verse saved or highlighted': 'ខមួយដែលបានរក្សាទុក ឬគូសពណ៌', 'Someone’s correction or tagging reviewed': 'ពិនិត្យការកែ ឬការដាក់ស្លាករបស់អ្នកដទៃ', 'A comment': 'មតិមួយ', 'A verse recorded': 'ខមួយដែលបានថតសំឡេង',
 	'A verse flagged as needing correction': 'ខមួយដែលបានដាក់សញ្ញាថាត្រូវការកែ', 'A verse tagged': 'ខមួយដែលបានដាក់ស្លាក', 'A verse corrected': 'ខមួយដែលបានកែ', 'A verse made in a new translation': 'ខមួយដែលបានបង្កើតក្នុងការបកប្រែថ្មី',
-	'Each counts once for a verse; reading counts again each day you read it. You can sell what you’ve put away, too. It’s only for your palace: it isn’t real money.': 'មួយៗរាប់ម្ដងសម្រាប់ខមួយ។ ការអានរាប់ម្ដងទៀតរាល់ថ្ងៃដែលអ្នកអាន។ អ្នកក៏អាចលក់របស់ដែលបានទុកដែរ។ វាសម្រាប់តែវិមានរបស់អ្នក៖ មិនមែនប្រាក់ពិតទេ។'
+	'Each counts once for a verse; reading counts again each day you read it. You can sell what you’ve put away, too. It’s only for your palace: it isn’t real money.': 'មួយៗរាប់ម្ដងសម្រាប់ខមួយ។ ការអានរាប់ម្ដងទៀតរាល់ថ្ងៃដែលអ្នកអាន។ អ្នកក៏អាចលក់របស់ដែលបានទុកដែរ។ វាសម្រាប់តែវិមានរបស់អ្នក៖ មិនមែនប្រាក់ពិតទេ។',
+	'Style': 'របៀបលេង', 'Tune': 'បទ', 'As written': 'តាមដើម', 'Gentle': 'ទន់ភ្លន់', 'Dance': 'រាំ', 'Swing': 'ស្វ៊ីង', 'Grand': 'អធិកអធម', 'Just the tune': 'តែបទប៉ុណ្ណោះ', 'Slowest': 'យឺតបំផុត', 'Slow': 'យឺត', 'Usual': 'ធម្មតា', 'Quick': 'លឿន', 'Quickest': 'លឿនបំផុត'
 });
