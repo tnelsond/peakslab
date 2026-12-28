@@ -21,7 +21,7 @@
 //   POST /v1/check   {b, c, v, tr, off, d}: a verse proofread, and good as it is (off: not after all); flagging it takes that back, and it the flag.
 //                                     How many have said so: GET /v1/chapter's checks: [{tr, v, n}]
 //   GET  /v1/needs?tr=km-ulb,en-ult&d= -> [{tr, b, c, v, why, name, ts, mine}]: the verses flagged and not corrected since, the oldest first
-//   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again
+//   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again (a passage: on: true or false, that, whatever it was)
 //   POST /v1/delete  {comment, recording or note: id, d}: yours, gone (its recording too); a note, by whose palace it's in too
 //   POST /v1/flag    {comment, recording or note: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
 //   POST /v1/views   {views: [[b, c], ...], fill, day, d}: chapters looked at, counted once a day a person (day: the app's,
@@ -729,8 +729,8 @@ export default {
 					await db.prepare('INSERT INTO comment_likes (comment, device, ts) VALUES (?, ?, ?)').bind(id, d, now).run();
 				} else {
 					if (!passage(p)) return bad(req, 'Which passage?');
-					const del = await db.prepare('DELETE FROM passage_likes WHERE b = ? AND c = ? AND v1 = ? AND v2 = ? AND device = ?').bind(p.b, p.c, p.v1, p.v2, d).run();
-					if ((on = !del.meta?.changes)) await db.prepare('INSERT INTO passage_likes (b, c, v1, v2, device, ts) VALUES (?, ?, ?, ?, ?, ?)').bind(p.b, p.c, p.v1, p.v2, d, now).run();
+					const del = p.on === true ? null : await db.prepare('DELETE FROM passage_likes WHERE b = ? AND c = ? AND v1 = ? AND v2 = ? AND device = ?').bind(p.b, p.c, p.v1, p.v2, d).run();
+					if ((on = typeof p.on === 'boolean' ? p.on : !del.meta?.changes)) await db.prepare('INSERT OR IGNORE INTO passage_likes (b, c, v1, v2, device, ts) VALUES (?, ?, ?, ?, ?, ?)').bind(p.b, p.c, p.v1, p.v2, d, now).run();
 				}
 				return json(req, {ok: true, on});
 			}

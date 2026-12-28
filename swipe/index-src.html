@@ -102,6 +102,10 @@ button { font: inherit; color: inherit; cursor: pointer }
 .pb.b u { background: var(--theme) }
 .pb.a u { background: #fff }
 .pb small { opacity: .8 }
+.seg { display: flex; width: max-content; margin: 2px 0 10px; padding: 3px; border-radius: 999px; background: #0005; backdrop-filter: blur(6px) } /* (Review: changes, or new verses) */
+.seg button { border: 0; border-radius: 999px; padding: 6px 13px; background: none; color: #fffc; font: 700 12.5px/1 system-ui, sans-serif } .seg button.on { background: #fff; color: #111 } .seg b { color: var(--accent) }
+.journey .seg { margin: 0 auto 16px } .revcard .was { opacity: .8 } .revcard .edit { text-shadow: none } .revcard .rail .yes svg { stroke: #5fe39a } .revcard .rail .no svg { stroke: #ff8a9a }
+.lks { display: inline-flex; align-items: center; gap: 5px } .vw + .lks { margin-left: 12px } .lks svg { width: 14px; height: 14px; fill: var(--accent); stroke: none }
 .chapters { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px; margin: 6px 0 10px }
 .chapters button { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; color: var(--text); font: 600 15px/1 system-ui, sans-serif; background: linear-gradient(to top, color-mix(in srgb, var(--g1) 55%, transparent) var(--f), var(--soft) var(--f)) }
 .chapters button.done { background: var(--g1); color: #fff; border-color: var(--g1) }
@@ -114,7 +118,6 @@ button { font: inherit; color: inherit; cursor: pointer }
 .caption .meta { font-size: 13px; opacity: .85 }
 .caption .metarow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px }
 .caption .meta:empty { display: none }
-body:has(.editcard) #friendsBtn { display: none } /* (its own buttons are there) */
 #friendsBtn.inrow { position: static; transform: none; min-height: 30px; padding: 4px 12px; font-size: 12.5px; text-shadow: none }
 .caption .why.ad { background: #fffd; color: #222; text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; font-weight: 800 } /* a psalm break, like an ad */
 .comment [data-xref] { color: #3897f0; cursor: pointer }
@@ -288,9 +291,6 @@ body:has(.editcard) #friendsBtn { display: none } /* (its own buttons are there)
 .recbar.onCard .mic-btn { width: 64px; height: 64px; box-shadow: 0 4px 18px #0008 }
 .recbar.onCard .rec-t { color: #fffc }
 .recbar.onCard .post { border: 0; border-radius: 999px; padding: 10px 20px; background: var(--accent); color: #fff; font: 700 15px system-ui, sans-serif }
-.editcard .card-body { top: calc(env(safe-area-inset-top) + 150px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 96px); right: 20px; font-size: 21px; gap: 4px }
-.editcard .prog small { margin-left: 8px; opacity: .8 }
-.editcard .sec { color: inherit; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; opacity: .75; margin-top: 12px; text-shadow: none }
 .ed-who { font-size: 14px; opacity: .9 }
 .diff { line-height: 1.55 }
 .diff del { background: #ff4d6d66; text-decoration: line-through; text-decoration-color: #ffb3c1; border-radius: 3px }
@@ -335,13 +335,13 @@ body:has(.editcard) #friendsBtn { display: none } /* (its own buttons are there)
 .edit .flagit { background: #e8873a18; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; margin: 6px 0 8px; padding: 9px; border: 1.5px solid #e8873a; border-radius: 10px; color: inherit; font-size: 15px } .edit .flagit svg { margin: 0 } .need > span { flex: 1 } .need small { opacity: .7 }
 .need svg, .flagit svg, .rail .fl svg, .flagged svg { width: 18px; height: 18px; flex: none; margin-top: 2px; fill: none; stroke: #e8873a; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round }
 .rail .fl { display: flex; align-items: center; gap: 2px; opacity: 1 } .rail .fl:empty { display: none } .rail .fl svg { width: 12px; height: 12px; margin: 0 }
-.editcard .need { margin-top: 14px; font-size: 16px } .editcard .unflag { border: 0; background: none; color: #9fd0ff; font: 600 14px system-ui, sans-serif }
+.revcard .need { margin-top: 14px; font-size: 16px } .revcard .unflag { border: 0; background: none; color: #9fd0ff; font: 600 14px system-ui, sans-serif }
 .flagged { border: 0; background: none; padding: 4px 6px 4px 0; margin: -4px 0; vertical-align: -1px } .flagged svg { width: 20px; height: 20px; margin: 0; fill: #e8873a }
 .needs form { display: flex; gap: 6px; margin: 6px 0 8px } .needs form[hidden], .flagit[hidden] { display: none } .needs input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 16px; background: var(--soft); color: var(--text) }
 .votes { flex: none; display: flex; flex-direction: column; gap: 4px } .votes button { min-width: 46px; border: 1px solid var(--line); border-radius: 9px; background: none; color: var(--muted); font: 700 13px/1 system-ui, sans-serif; padding: 8px 6px } .votes b { margin-left: 5px } .votes b:empty { display: none }
 .votes .up.on { background: #2fb36d; border-color: #2fb36d; color: #fff } .votes .down.on { background: #d6455d; border-color: #d6455d; color: #fff }
 .refs { font-size: .82em; line-height: 1.5; border-top: 1px solid #fff3; margin-top: 16px } .refs .sec { margin-top: 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; opacity: .75 }
-.tn { display: block; border: 1px solid currentColor; border-radius: 999px; background: none; color: inherit; font: 600 13.5px/1 system-ui, sans-serif; padding: 9px 14px; margin: 10px 0 4px } .editcard .tn { align-self: flex-start; flex: none; margin-top: 16px } .tg-tools .tn { margin: 0 }
+.tn { display: block; border: 1px solid currentColor; border-radius: 999px; background: none; color: inherit; font: 600 13.5px/1 system-ui, sans-serif; padding: 9px 14px; margin: 10px 0 4px } .tg-tools .tn { margin: 0 }
 .tagcard .refs { flex: 0 1 auto; min-height: 3em; max-height: 26%; overflow-y: auto; margin-top: 0; font-size: 15px }
 .edit .orig { font-size: 13.5px; color: var(--muted); margin: 4px 0 6px }
 .edit .use, .edit .undo { border: 0; background: none; color: #3897f0; font-weight: 600; font-size: 13px; padding: 2px 0 }
@@ -450,7 +450,7 @@ details.lang .chips { padding: 6px 0 4px }
 	.card .refbtn .avatar { flex: none; width: 32px; height: 32px; padding: 2px } .card .refbtn .avatar b { font-size: 9px } .card .refbtn span > b { font-size: 21px }
 	.card .seen .fresh { padding: 4px 10px }
 	/* (tagging: the verse on the left, the original's words on the right) */
-	.tagcard .card-body, .tagcard.rev .card-body, .editcard .card-body { top: calc(env(safe-area-inset-top) + 66px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 52px); left: 20px; right: 16px }
+	.tagcard .card-body, .tagcard.rev .card-body { top: calc(env(safe-area-inset-top) + 66px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 52px); left: 20px; right: 16px }
 	.tagcard .card-body { display: grid; grid-template: auto auto minmax(0, 1fr) auto / 1fr 1.25fr; gap: 6px 16px; align-content: start }
 	.tagcard .card-body > * { grid-column: 1 } .tagcard .ed-who { grid-row: 1; font-size: 12px } .tagcard .tg-tools { grid-row: 2 } .tagcard .refs { grid-row: 4; max-height: 4.4em; min-height: 0 } .tagcard .refs .sec { margin-top: 4px } .tg-tools .tn span { display: none } .tagcard .tg-verse { grid-row: 3; max-height: none; min-height: 0 } .tagcard .tg-orig { grid-column: 2; grid-row: 1 / -1 }
 	.tagcard .caption, .tagcard.rev .caption { left: 16px; bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 8px); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px } .tagcard .caption > * { margin: 0 }

@@ -692,7 +692,7 @@ async function nextCard(card, how) {
 		return reviewCard((card.ri ?? -1) + 1);
 	}
 	if (S.view === 'edits') {
-		if (card.kind === 'proof') proofread(card, how);
+		if (card.kind === 'proof') proofread(card, how); else if (how !== 'up' && card.kind !== 'need') edList[card.ri].done = true;
 		if (/^(edit|tagrev)$/.test(card.kind) && how !== 'up') deed('review', card.tr || '', card.b, card.c, card.v1);
 		if (card.kind === 'edit' && how !== 'up') social.post('review', {edit: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
 		if (card.kind === 'tagrev' && how !== 'up' && !card.dirty) social.post('tagreview', {tag: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
@@ -785,8 +785,12 @@ async function loadRecorded() {
 }
 const recorded = (b, c, v) => { const x = `${b} ${c}:${v}`; if (rec.mine.has(x)) return; rec.any.add(x); rec.mine.add(x); rec.ch.set(`${b} ${c}`, (rec.ch.get(`${b} ${c}`) || 0) + 1) };
 // What progress counts: in Record, the verses you've recorded (of its translation's books); else what you've read
-const tally = () => S.view === 'record' && rec.tr ? {word: 'recorded', books: CANON.filter(b => texts.get(rec.tr)?.books.has(b)), count: b => chaptersOf(b).reduce((n, c) => n + (rec.ch.get(`${b} ${c}`) || 0), 0), chap: (b, c) => (rec.ch.get(`${b} ${c}`) || 0) / (versesOf(b, c).length || 1)}
-	: {word: S.track === 'tag' ? 'tagged' : 'read', books: order().filter(has), count: b => readCount(b), chap: chapRead};
+const tally = () => S.view === 'record' && rec.tr ? {word: 'recorded', tr: rec.tr, has: (b, c, v) => rec.mine.has(`${b} ${c}:${v}`), books: CANON.filter(b => texts.get(rec.tr)?.books.has(b)), count: b => chaptersOf(b).reduce((n, c) => n + (rec.ch.get(`${b} ${c}`) || 0), 0), chap: (b, c) => (rec.ch.get(`${b} ${c}`) || 0) / (versesOf(b, c).length || 1)}
+	: S.view === 'edits' && proofText() ? proofTally(proofText().path) : {word: S.track === 'tag' ? 'tagged' : 'read', has: (b, c, v) => expand(S.read[b]?.[c]).includes(v), books: order().filter(has), count: b => readCount(b), chap: chapRead};
+function proofTally(tr) {
+	const k = noteKey(tr), n = (b, c) => { const d = provedIn(k, b, c); return d.size && versesOf(b, c).filter(v => d.has(v)).length };
+	return {word: 'proofread', tr, has: (b, c, v) => provedIn(k, b, c).has(v), books: CANON.filter(has), count: b => chaptersOf(b).reduce((x, c) => x + n(b, c), 0), chap: (b, c) => n(b, c) / (versesOf(b, c).length || 1)};
+}
 function recordCard(i) {
 	const x = rec.list[i];
 	if (!x) return {kind: 'empty', ri: i};
@@ -810,20 +814,23 @@ async function loadEdits() {
 	const tj = tr.ok ? await tr.json() : [];
 	edList = [...tj.map(x => ({...x, tag: true})), ...j].filter(of).concat(flagged([...local.needs(), ...needs]));
 }
-function editCard(i) {
+const editCard = i => revNew() ? proofCard(i) : changeCard(i);
+function changeCard(i) {
 	const e = edList[i];
-	if (!e) return proofCard(i);
+	if (!e) return {kind: 'empty', ri: i};
 	if (e.tag) return {...e, kind: 'tagrev', ri: i, v1: e.v, v2: e.v, links: structuredClone(e.links), path: activeTexts().find(t => noteKey(t.path) === e.tr).path};
 	if (e.needs) return {...e, kind: 'need', review: true, ri: i, v1: e.v, v2: e.v, path: activeTexts().find(t => noteKey(t.path) === e.tr).path};
 	return {...e, kind: 'edit', review: true, ri: i, id: e.id, v1: e.v, v2: e.v, path: activeTexts().find(t => noteKey(t.path) === e.tr).path};
 }
-// ---- Proofreading: after what there is to review, every verse of your first translation, on from where you were, but for
-// those you've been through already (S.deeds has them: reviewed, flagged or corrected); right: it's good as it is; left: it
-// needs changes. One it hasn't yet (that another of your translations has): to write. S.proof: {"km-ulb": [b, c, v]} ----
+// ---- Review's other side, proofreading: every verse of your first translation, on from where you were, but for those you've
+// read here already (S.deeds has them: "proof km-ulb gen 1": "1-5"; or reviewed, flagged or corrected). Up: read, on to the
+// next; right: it's good as it is; left: it needs changes. One it hasn't yet (that another of your translations has): to
+// write. S.proof: {"km-ulb": [b, c, v]}: where you are; S.revNew: this side, not the changes (till you say: if there are none) ----
+const revNew = () => S.revNew ?? !edList.length;
 let proofs = [];
 const drafts = new Map(); // (what's written in a card and not sent: kept till it is)
 const proofText = () => activeTexts().find(t => t.path !== ORIGINAL) || activeTexts()[0];
-const provedIn = (k, b, c) => new Set(['review', 'need', 'edit', 'made'].flatMap(w => expand(S.deeds?.[`${w} ${k} ${b} ${c}`])));
+const provedIn = (k, b, c) => new Set(['proof', 'review', 'need', 'edit', 'made'].flatMap(w => expand(S.deeds?.[`${w} ${k} ${b} ${c}`])));
 function nextProof(from, on) { // (from this verse; on: after it)
 	const t = proofText(), k = noteKey(t.path), ts = activeTexts(), books = CANON.filter(b => ts.some(t => t.books.has(b))), waits = new Set(edList.filter(e => !e.tag && e.tr === k).map(e => `${e.b} ${e.c}:${e.v}`));
 	const at = Math.max(0, books.indexOf(from?.[0]));
@@ -838,25 +845,32 @@ function nextProof(from, on) { // (from this verse; on: after it)
 	return null;
 }
 function proofCard(i) {
-	const n = i - edList.length, t = proofText(); if (n < 0 || !t || (server() && !S.auth && !isMine(t.path))) return {kind: 'empty', ri: i};
+	const t = proofText(); if (!t) return {kind: 'empty', ri: i};
 	const k = noteKey(t.path), r = S.readAt;
-	while (proofs.length <= n) { const l = proofs.at(-1), x = l ? nextProof(l, true) : nextProof(S.proof?.[k] || (r && [r.b, r.c, r.v1])); if (!x || proofs.some(y => y + '' === x + '')) return {kind: 'empty', ri: i}; proofs.push(x) }
-	const [b, c, v] = proofs[n]; (S.proof ||= {})[k] = proofs[n];
-	return {kind: 'proof', review: true, ri: i, b, c, v, v1: v, v2: v, path: t.path, tr: k};
+	while (proofs.length <= i) { const l = proofs.at(-1), x = l ? nextProof(l, true) : nextProof(S.proof?.[k] || (r && [r.b, r.c, r.v1])); if (!x || proofs.some(y => y + '' === x + '')) return {kind: 'empty', ri: i}; proofs.push(x) }
+	const [b, c, v] = proofs[i]; (S.proof ||= {})[k] = proofs[i];
+	return {kind: 'proof', review: true, ri: i, b, c, v, v1: v, v2: v, path: t.path, tr: k, seen: provedIn(k, b, c).has(v)};
 }
-// (a verse gone past: good, flagged, or written)
-function proofread(card, how) {
-	const {b, c, v, tr, path} = card, k = editKey(path, b, c, v), text = drafts.get(k)?.replace(/\s+/g, ' ').trim(), failed = e => toast('Couldn’t send it: ' + e.message);
-	if (how === 'up') return;
-	if (card.missing) {
-		if (how !== 'save' || !text) return;
-		drafts.delete(k); S.edits[k] = text; persist();
-		if (isMine(path)) return void toast('Saved on this device');
-		return void social.post('edit', {b, c, v, tr, text, name: myName()}).then(() => toast(social.shared() ? 'Saved, and sent for the translators' : 'Saved on this device'), failed);
-	}
-	if (how === 'away') { need({tr, b, c, v, why: card.why || ''}).then(() => toast(isMine(path) || !social.shared() ? 'Flagged, on this device' : 'Flagged, for others to correct'), failed) }
-	else { deed('review', tr, b, c, v); if (!isMine(path) && social.shared()) social.post('check', {tr, b, c, v}).catch(failed) }
-	social.cache.delete(`${b} ${c}`); persist();
+// (a verse gone past: read; and good, flagged, or written)
+async function proofread(card, how) {
+	const {b, c, v, tr, path} = card, k = editKey(path, b, c, v), text = drafts.get(k)?.replace(/\s+/g, ' ').trim(), M = card.missing;
+	if (!M) deed('proof', tr, b, c, v);
+	if (how === 'up' || (M && (how !== 'save' || !text))) return;
+	try {
+		if (!isMine(path) && !await ready()) return;
+		if (M) {
+			drafts.delete(k); S.edits[k] = text; persist();
+			if (!isMine(path)) await social.post('edit', {b, c, v, tr, text, name: myName()});
+			toast(isMine(path) || !social.shared() ? 'Saved on this device' : 'Saved, and sent for the translators');
+		} else if (how === 'away') {
+			await need({tr, b, c, v, why: card.why || ''});
+			toast(isMine(path) || !social.shared() ? 'Flagged, on this device' : 'Flagged, for others to correct');
+		} else {
+			deed('review', tr, b, c, v); persist();
+			if (!isMine(path) && social.shared()) await social.post('check', {tr, b, c, v});
+		}
+		social.cache.delete(`${b} ${c}`);
+	} catch (e) { toast('Couldn’t send it: ' + e.message) }
 }
 const LISTS = {review: i => reviewCard(i), record: recordCard, edits: editCard};
 const inList = () => !!LISTS[S.view];
@@ -948,12 +962,12 @@ const local = {
 		return {comments: d.comments.filter(x => x.b === b && x.c === c).map(x => ({...x, likes: d.clikes.includes(x.id) ? 1 : 0, liked: d.clikes.includes(x.id), mine: true})), likes: Object.values(likes), notes,
 			recordings: (d.recordings || []).filter(x => x.b === b && x.c === c).map(x => ({...x, mine: true})), edits: [], needs: []};
 	},
-	like({b, c, v1, v2, comment, note}) {
+	like({b, c, v1, v2, comment, note, on}) {
 		const d = this.get();
 		d.nlikes ||= [];
 		if (note) { const i = d.nlikes.indexOf(note); i < 0 ? d.nlikes.push(note) : d.nlikes.splice(i, 1) }
 		else if (comment) { const i = d.clikes.indexOf(comment); i < 0 ? d.clikes.push(comment) : d.clikes.splice(i, 1) }
-		else { const i = d.likes.findIndex(l => l.b === b && l.c === c && l.v1 === v1 && l.v2 === v2); i < 0 ? d.likes.push({b, c, v1, v2}) : d.likes.splice(i, 1) }
+		else { const i = d.likes.findIndex(l => l.b === b && l.c === c && l.v1 === v1 && l.v2 === v2); if (on == null || on === i < 0) i < 0 ? d.likes.push({b, c, v1, v2}) : d.likes.splice(i, 1) }
 		this.put(d);
 	},
 	// (a recording: into IndexedDB, its key "idb:…")
@@ -1367,6 +1381,9 @@ const ICON = {
 	pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
 	mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
 	marker: '<svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L11 18H6v-5zM6 18l-2 2h6M12 7l5 5"/></svg>',
+	check: '<svg viewBox="0 0 24 24"><path d="M4.5 12.5l5 5L20 7"/></svg>',
+	cross: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+	book: '<svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.500 3.500 5v13.500c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500V20"/></svg>',
 	flag: '<svg viewBox="0 0 24 24"><path d="M6 21V4M6 4.500c4-2.500 7 2.500 12 0v9c-5 2.500-8-2.500-12 0"/></svg>',
 	pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>',
 	tri: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg>',
@@ -1526,7 +1543,7 @@ async function tagEl(card) {
 	const el = document.createElement('div');
 	el.className = 'card tagcard' + (R ? ' rev' : '');
 	const heb = origOf(b) === ORIG.ot, name = bookName(b);
-	el.innerHTML = `<div class="head">${R ? `<div class="prog"><span class="pb"><em>To review</em><small>${card.ri + 1} of ${edList.length}</small></span></div>` : '<div class="prog"></div>'}
+	el.innerHTML = `<div class="head">${R ? segHtml() : '<div class="prog"></div>'}
 			<button class="refbtn">${avatar(b)}<span><b>${esc(name)} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(path))}</small></span></button></div>
 		<div class="card-body">
 			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
@@ -1539,7 +1556,7 @@ async function tagEl(card) {
 		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="metarow"><div class="meta"></div></div></div>
 		${R ? '<div class="judge"><button class="no">✗ Reject</button><button class="skip">Change</button><button class="yes">✓ Approve</button></div>' : ''}
 		<div class="stamp yes">${R ? 'Approve' : 'Liked ♥'}</div><div class="stamp no">${R ? 'Reject' : 'Other book'}</div>`;
-	el.querySelector('.tn')?.addEventListener('click', () => openTnotes(card));
+	bindSeg(el); el.querySelector('.tn')?.addEventListener('click', () => openTnotes(card));
 	const vEl = el.querySelector('.tg-verse'), chips = [...el.querySelectorAll('.og')];
 	let words = [];
 	const paint = () => {
@@ -1643,70 +1660,58 @@ async function openTnotes(card) {
 	body.querySelectorAll('[data-xref]').forEach(x => x.replaceWith(x.textContent));
 }
 // The verse in your other translations, under one you're reviewing, to go by, and the translation notes
+const othersOf = async (b, c, v, path) => (await Promise.all(activeTexts().filter(t => t.path !== path && t.books.has(b)).map(async t => [t, verseIn(t, await t.chapter(b, c), b, c, v)?.text]))).filter(([, s]) => s);
 async function refsHtml(b, c, v, path) {
-	const xs = await Promise.all(activeTexts().filter(t => t.path !== path && t.books.has(b)).map(async t => [t, verseIn(t, await t.chapter(b, c), b, c, v)?.text]));
-	const shown = xs.filter(([, s]) => s);
+	const shown = await othersOf(b, c, v, path);
 	return shown.length ? `<div class="refs">${shown.map(([t, s]) => `<div class="sec">${esc(label(t.path))}</div><div class="plain" translate="no"${/[\u0590-\u05ff]/.test(s) ? ' dir="rtl"' : ''}>${esc(spoken(s))}</div>`).join('')}</div>` : '';
-}
-// Edits mode's card: a correction, before and after (what changed marked), who, and what others thought
-async function editEl(card) {
-	const {b, c, v} = card, t = texts.get(card.path), was = (await t.chapter(b, c)).get(v)?.text || '';
-	const {before, after} = diffWords(was, card.text, langOf(card.path)), name = bookName(b);
-	const el = document.createElement('div');
-	el.className = 'card editcard';
-	el.innerHTML = `<div class="head"><div class="prog"><span class="pb"><em>To review</em><small>${card.ri + 1} of ${edList.length}</small></span></div>
-			<button class="refbtn">${avatar(b)}<span><b>${esc(name)} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(card.path))}</small></span></button></div>
-		<div class="card-body scroll">
-			<div class="ed-who">✎ <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)}${card.up || card.down ? ` · ✓ ${card.up} · ✗ ${card.down}` : ''}</div>
-			<div class="sec">Before</div><div class="diff">${before}</div>
-			<div class="sec">After</div><div class="diff">${after}</div>${TNOTES}${await refsHtml(b, c, v, card.path)}
-		</div>
-		<div class="judge"><button class="no">✗ Reject</button><button class="skip">Skip</button><button class="yes">✓ Approve</button></div>
-		<div class="stamp yes">Approve</div><div class="stamp no">Reject</div>`;
-	el.querySelector('.refbtn').onclick = () => openChapters(b, c); el.querySelector('.tn').onclick = () => openTnotes(card);
-	el.querySelector('.judge .no').onclick = () => go('away');
-	el.querySelector('.judge .skip').onclick = () => go('up');
-	el.querySelector('.judge .yes').onclick = () => go('save');
-	return el;
 }
 // A verse flagged as needing correction: who by, and why; correcting it answers it
 const needsHtml = xs => xs.map(x => `<div class="need">${ICON.flag}<span><b>${x.mine ? 'You' : esc(x.name || 'Anonymous')}</b> <small>${ago(x.ts)}</small>${x.why ? `<br><span class="plain" translate="no">${esc(x.why)}</span>` : ''}</span>${x.mine ? '<button class="undo unflag">Take it back</button>' : ''}</div>`).join('');
-async function needEl(card) {
-	const {b, c, v} = card, t = texts.get(card.path), x = verseIn(t, await t.chapter(b, c), b, c, v), el = document.createElement('div');
-	el.className = 'card editcard';
-	el.innerHTML = `<div class="head"><div class="prog"><span class="pb"><em>To review</em><small>${card.ri + 1} of ${edList.length}</small></span></div>
-			<button class="refbtn">${avatar(b)}<span><b>${esc(bookName(b))} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(card.path))}</small></span></button></div>
-		<div class="card-body scroll"><div class="sec">Needs correction</div><div class="diff">${esc(spoken(x?.text || ''))}</div>${needsHtml(card.needs)}${TNOTES}${await refsHtml(b, c, v, card.path)}</div>
-		<div class="judge"><button class="skip">Skip</button><button class="yes">Correct it</button></div>
-		<div class="stamp yes">Skip</div><div class="stamp no">Skip</div>`;
-	el.querySelector('.refbtn').onclick = () => openChapters(b, c); el.querySelector('.tn').onclick = () => openTnotes(card);
-	el.querySelector('.skip').onclick = () => go('up');
-	el.querySelector('.judge .yes').onclick = () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: card.path}, card.path, () => current === card && go('up'));
-	el.querySelector('.unflag')?.addEventListener('click', async () => { try { await need({tr: card.tr, b, c, v, off: true}); social.cache.delete(`${b} ${c}`); go('up') } catch (e) { toast(e.message) } });
-	return el;
-}
-// A verse to proofread: is it good as it is? Or, if the translation hasn't it yet: written here
-async function proofEl(card) {
-	const {b, c, v, path} = card, t = texts.get(path), x = verseIn(t, t.books.has(b) ? await t.chapter(b, c) : new Map(), b, c, v), k = editKey(path, b, c, v), el = document.createElement('div');
-	const M = card.missing = !x?.text, d = await social.chapter(b, c).catch(() => ({})), good = (d.checks || []).find(y => y.tr === card.tr && y.v === v)?.n || 0;
-	const done = Object.entries(S.deeds || {}).reduce((n, [d, vs]) => d.startsWith(`review ${card.tr} `) ? n + expand(vs).length : n, 0), base = x?.from != null && !activeTexts().some(y => y.path === S.collabs[path].base) ? `<div class="sec">${esc(label(S.collabs[path].base))}</div><div class="plain" translate="no">${esc(spoken(x.from))}</div>` : '';
-	el.className = 'card editcard';
-	el.innerHTML = `<div class="head"><div class="prog"><span class="pb"><em>Proofreading</em>${done ? `<small>${done.toLocaleString()} checked</small>` : ''}</span></div>
-			<button class="refbtn">${avatar(b)}<span><b>${esc(bookName(b))} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(path))}</small></span></button></div>
-		<div class="card-body scroll">${M ? '<div class="sec">Not translated yet</div><div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>'
-			: `<div class="sec">Is it good as it is?</div><div class="diff">${esc(spoken(x.text))}</div>${good ? `<div class="ed-who">✓ ${good === 1 ? '1 person says it’s good' : `${good} people say it’s good`}</div>` : ''}<button class="tn fix">✎ <span>Correct it</span></button>`}${TNOTES}${base}${await refsHtml(b, c, v, path)}</div>
-		<div class="judge">${M ? '<button class="skip">Skip</button><button class="yes">Save</button>' : '<button class="no">Needs changes</button><button class="skip">Skip</button><button class="yes">✓ Good</button>'}</div>
-		<div class="stamp yes">${M ? 'Save' : 'Good'}</div><div class="stamp no">${M ? 'Skip' : 'Needs changes'}</div>`;
-	const $e = q => el.querySelector(q), ta = $e('textarea');
-	$e('.refbtn').onclick = () => openChapters(b, c); $e('.tn:not(.fix)').onclick = () => openTnotes(card);
-	$e('.skip').onclick = () => go('up');
-	$e('.judge .yes').onclick = () => M && !ta.value.trim() ? ta.focus() : go('save');
-	if (ta) { ta.value = drafts.get(k) || ''; ta.oninput = () => drafts.set(k, ta.value); return el }
-	$e('.fix').onclick = () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: path}, path, () => current === card && go('up'));
-	$e('.judge .no').onclick = () => {
+// Review's two sides: what others have changed or flagged, and the verses to proofread
+const segHtml = () => `<div class="seg">${[[0, 'Changes', edList.filter(e => !e.done).length], [1, 'New verses', 0]].map(([n, l, c]) => `<button data-n="${n}" class="${!!n === revNew() ? 'on' : ''}"><span>${l}</span>${c ? ` <b>${c}</b>` : ''}</button>`).join('')}</div>`;
+const bindSeg = el => el.querySelectorAll('.seg button').forEach(x => x.onclick = () => { if (!!+x.dataset.n === revNew()) return; S.revNew = !!+x.dataset.n; proofs = []; persist(); show(editCard(0), 'in-book') });
+// Review's card, laid out as Read's: a correction (what's changed marked, what it was below), a flagged verse (and why), or one
+// to proofread (or, if the translation hasn't it yet, to write); your other translations under it
+async function reviewEl(card) {
+	const {b, c, v, path, kind} = card, t = texts.get(path), P = kind === 'proof', x = verseIn(t, t.books.has(b) ? await t.chapter(b, c) : new Map(), b, c, v), k = editKey(path, b, c, v), el = document.createElement('div');
+	const M = card.missing = P && !x?.text, line = (l, html, i = 1, s = '') => `<span class="tr t${i}"${/[\u0590-\u05ff]/.test(s) ? ' dir="rtl"' : ''}>${i ? '' : `<span class="vn">${v}</span>`}${i || activeTexts().length > 1 ? `<span class="tl">${esc(l)}</span>` : ''}${html}</span>`;
+	let lines, meta = '', under = '', btns;
+	const N = ['nts', ICON.book, 'Notes', 'Translation notes'], E = ['fix', ICON.pencil, 'Edit', 'Correct it'];
+	if (kind === 'edit') {
+		const was = (await t.chapter(b, c)).get(v)?.text || '', d = diffWords(was, card.text, langOf(path));
+		lines = line(label(path), `<span class="diff">${d.after}</span>`, 0) + (was ? `<span class="tr t1 was"><span class="tl">Before</span><span class="diff">${d.before}</span></span>` : '');
+		meta = `<span>✎ <b translate="no">${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)}${card.up || card.down ? ` · ✓ ${card.up} · ✗ ${card.down}` : ''}</span>`;
+		btns = [['yes', ICON.check, 'Approve'], ['no', ICON.cross, 'Reject'], N];
+	} else {
+		lines = M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>' : line(label(path), verseHtml(x?.text || '', langOf(path)), 0, x?.text);
+		const good = P && (await social.chapter(b, c).catch(() => ({}))).checks?.find(y => y.tr === card.tr && y.v === v)?.n;
+		meta = M ? '<span>Not translated yet</span>' : good ? `<span>✓ ${good === 1 ? '1 person says it’s good' : `${good} people say it’s good`}</span>` : '';
+		if (!P) under = needsHtml(card.needs);
+		btns = M ? [['yes', ICON.check, 'Save'], N] : P ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], E, N] : [E, N];
+	}
+	if (x?.from != null && !activeTexts().some(y => y.path === S.collabs[path].base)) lines += line(label(S.collabs[path].base), esc(spoken(x.from)), 1, x.from);
+	lines += (await othersOf(b, c, v, path)).map(([t, s], i) => line(label(t.path), esc(spoken(s)), i + 1, s)).join('');
+	el.className = 'card revcard' + (card.seen ? ' was-read' : '');
+	el.innerHTML = `<div class="head">${segHtml()}${P ? '<div class="prog"></div>' : ''}
+			<button class="refbtn" title="Chapters of ${esc(BOOK[b].en)}">${avatar(b)}<span><b>${esc(bookName(b))} <span class="ref">${refText(b, c, v, v)}</span></b></span></button>
+			${card.seen ? '<div class="seen"><span>✓ Proofread</span> <button class="fresh">Read something new ›</button></div>' : ''}</div>
+		<div class="card-body"><div class="verse" data-v="${v}">${lines}</div>${under}</div>
+		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
+		<div class="caption"><div class="metarow"><div class="meta">${meta}</div></div></div>
+		<div class="rail">${btns.map(([k, i, l, tip]) => `<button class="${k}" title="${tip || l}">${i}<span>${l}</span></button>`).join('')}</div>
+		<div class="stamp yes">${kind === 'edit' ? 'Approve' : M ? 'Save' : P ? 'Good' : 'Skip'}</div><div class="stamp no">${kind === 'edit' ? 'Reject' : P && !M ? 'Needs changes' : 'Skip'}</div>`;
+	const on = (q, f) => el.querySelector(q)?.addEventListener('click', f), ta = el.querySelector('textarea');
+	bindSeg(el); if (P) drawProgress(el, card);
+	on('.refbtn', () => openChapters(b, c)); on('.fresh', () => go('up')); on('.nts', () => openTnotes(card));
+	on('.rail .yes', () => M && !ta.value.trim() ? ta.focus() : go('save'));
+	on('.fix', () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: path}, path, () => { if (!P) edList[card.ri].done = true; if (current === card) go('up') }));
+	on('.rail .no', () => {
+		if (!P) return go('away');
 		const s = sheet('Needs changes', '<form class="row"><input type="text" id="why" maxlength="300" placeholder="What’s wrong with it? (if you like)" style="flex:1"><button class="btn">Flag it</button></form>'), i = s.querySelector('#why');
 		s.querySelector('form').onsubmit = e => { e.preventDefault(); card.why = i.value.trim(); s.close(); go('away') }; i.focus();
-	};
+	});
+	on('.unflag', async () => { try { await need({tr: card.tr, b, c, v, off: true}); social.cache.delete(`${b} ${c}`); go('up') } catch (e) { toast(e.message) } });
+	if (ta) { ta.value = drafts.get(k) || ''; ta.oninput = () => drafts.set(k, ta.value) }
 	return el;
 }
 // Two texts, word by word (the longest run in common kept): before with what went <del>, after with what came <ins>
@@ -1749,7 +1754,7 @@ function fit(el, card) {
 	// The chapter bar: from below the head to above the buttons on the right, filled to this verse
 	const bar = el.querySelector('.chbar'), rail = el.querySelector('.rail')?.getBoundingClientRect().top;
 	if (bar && head && rail) {
-		const vs = versesOf(card.b, card.c), i = vs.indexOf(card.v2), f = vs.length ? (i + 1) / vs.length : 0;
+		const vs = versesOf(card.b, card.c), f = vs.length ? vs.filter(v => v <= card.v2).length / vs.length : 0;
 		Object.assign(bar.style, {top: head + 14 + 'px', bottom: el.getBoundingClientRect().bottom - rail + 16 + 'px'});
 		bar.style.setProperty('--f', f * 100 + '%');
 		bar.querySelector('small').textContent = `${card.v2}/${vs.at(-1) ?? ''}`;
@@ -1763,6 +1768,7 @@ function done(el, card) {
 	fillCounts(el, card);
 }
 async function fillCounts(el, card) {
+	if (!el?.querySelector('.lk')) return; // (Review's: none)
 	const [s, ns, bibles] = await Promise.all([social.of(card), notesFor(card), Promise.all(activeTexts().filter(t => t.books.has(card.b)).map(t => bibleAudio.of(t, card.b, card.c).catch(() => null)))]);
 	if (!el.isConnected) return;
 	const mine = !!S.liked[likeKey(card)] || s.liked;
@@ -1794,7 +1800,8 @@ async function fillCounts(el, card) {
 		return;
 	}
 	const m = el.querySelector('.meta'); // (just the views; tapped: how many times you've read it, which friends have seen it)
-	m.innerHTML = social.shared() && s.views != null ? `<button class="vw">${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}</button>` : '';
+	m.innerHTML = (social.shared() && s.views != null ? `<button class="vw">${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}</button>` : '')
+		+ (s.likes ? `<span class="lks">${ICON.heart}<span>${s.likes === 1 ? '1 person likes this verse' : `${s.likes.toLocaleString()} people like this verse`}</span></span>` : '');
 	m.querySelector('.vw')?.addEventListener('click', () => openViews(card, s.views));
 }
 // A passage's: its chapter's views, how many times you've read it, and which of your friends have been in the chapter (and when)
@@ -2146,14 +2153,14 @@ async function show(card, enter = 'in-up') {
 	if (card.kind === 'empty') { speech.stop(); return showEmpty() }
 	backdrop.set(themeOf(card.b, card.c));
 	const tagging = card.kind === 'tagrev' || (card.kind === 'passage' && S.view === 'tag');
-	const el = card.kind === 'edit' ? await editEl(card) : card.kind === 'need' ? await needEl(card) : card.kind === 'proof' ? await proofEl(card) : tagging ? await tagEl(card) : await passageEl(card);
+	const el = /^(edit|need|proof)$/.test(card.kind) ? await reviewEl(card) : tagging ? await tagEl(card) : await passageEl(card);
 	if (current !== card) return;
 	deck.querySelectorAll('.card').forEach(c => c.remove());
 	el.style.visibility = 'hidden';
 	deck.append(el);
 	const row = el.querySelector('.metarow'); // (the friends button: beside the views, else at the bottom)
 	(row || document.body).append(FRIENDS); FRIENDS.classList.toggle('inrow', !!row);
-	if (card.kind === 'passage' && !tagging) { await document.fonts.ready; fit(el, card) } // (measured in its font)
+	if (el.querySelector('.rail')) { await document.fonts.ready; fit(el, card) } // (measured in its font)
 	if (tagging) el.querySelector('.card-body').style.bottom = el.getBoundingClientRect().bottom - Math.min(...[...el.querySelectorAll('.caption, .judge')].map(x => x.getBoundingClientRect().top)) + 4 + 'px'; // (down to the caption, however tall)
 	el.style.visibility = '';
 	el.classList.add(enter);
@@ -2171,11 +2178,13 @@ function showEmpty() {
 	if (S.view === 'record' || S.view === 'edits') {
 		const R = S.view === 'record', trs = activeTexts().map(t => label(t.path)).join(', ');
 		const [h, p] = R ? [rec.list.length ? 'That’s all of them' : 'All recorded', rec.list.length ? `You went through all ${rec.list.length.toLocaleString()} verses still to record.` : S.recGoal === 'all' ? `Every verse of ${label(rec.tr || S.trs[0])} has your voice. Thank you!` : `Every verse of ${label(rec.tr || S.trs[0])} has a recording. To help where there are none, put another Bible first (Settings → Bibles).`]
+			: revNew() ? ['All proofread', `You’ve been through every verse of ${esc(label(proofText()?.path || S.trs[0]))}. Thank you!`]
 			: !server() ? ['Edits need the comments server', 'People’s corrections are shared there (Settings → Comments server).']
 			: !S.auth ? ['Review and proofread', 'Sign in to see the corrections people suggest for your translations, and to proofread verses: good as they are, or needing changes.']
 			: [edList.length ? 'That’s all of them' : 'Nothing to review', `No more corrections, flagged verses or taggings to look at in ${esc(trs)}. (Your friends’ taggings come here, and changes people make to yours.) Thank you!`];
-		el.innerHTML = `<div class="card-body"><h2>${h}</h2><div class="hint">${p}</div><div class="row" style="justify-content:center">
-			${!R && server() && !S.auth ? '<button class="pill in">Sign in</button>' : `<button class="pill again">${R ? 'Start again' : 'Look again'}</button>`}${R && S.recGoal !== 'all' ? '<button class="pill all">Every verse, myself</button>' : ''}<button class="pill read">Read</button></div></div>`;
+		el.innerHTML = `<div class="card-body">${R ? '' : segHtml()}<h2>${h}</h2><div class="hint">${p}</div><div class="row" style="justify-content:center">
+			${!R && !revNew() && server() && !S.auth ? '<button class="pill in">Sign in</button>' : `<button class="pill again">${R ? 'Start again' : 'Look again'}</button>`}${R && S.recGoal !== 'all' ? '<button class="pill all">Every verse, myself</button>' : ''}<button class="pill read">Read</button></div></div>`;
+		bindSeg(el);
 		el.querySelector('.in')?.addEventListener('click', async () => { if (await signIn()) openList(S.view) });
 		el.querySelector('.again')?.addEventListener('click', () => openList(S.view));
 		el.querySelector('.all')?.addEventListener('click', () => { S.recGoal = 'all'; openList('record') });
@@ -2216,7 +2225,9 @@ function showEmpty() {
 		tr.querySelectorAll('[data-w][data-hl]').forEach(w => (by[w.dataset.hl] ||= []).push(+w.dataset.w));
 		for (const c in by) by[c] = ranges(by[c]);
 		Object.keys(by).length ? S.hl[k] = by : delete S.hl[k];
-		if (S.hl[k]) deed('hl', '', card.b, card.c, +tr.closest('.verse').dataset.v);
+		const v = +tr.closest('.verse').dataset.v, x = {b: card.b, c: card.c, v1: v, v2: v};
+		if (S.hl[k]) deed('hl', '', card.b, card.c, v);
+		if (S.track !== 'tag') setLike(x, !!S.liked[likeKey(x)]).then(() => { if (current === card) fillCounts(deck.querySelector('.card:last-child'), card) }); // (highlighted: liked)
 		persist(); palaceSoon();
 		const body = deck.querySelector('.card:last-child .card-body'); // (drawn again: the spaces between highlighted words too)
 		if (body && current === card) body.innerHTML = (await verseBlocks(card.b, card.c, card.v1, card.v2, card.tr)).html;
@@ -2318,7 +2329,9 @@ async function go(how) {
 // Down: the card before (or the passage before this one)
 async function goBack() {
 	if (busy || !current) return;
-	const prev = inList() ? (current.ri > 0 ? LISTS[S.view](current.ri - 1) : null) : previousCard(current);
+	const p = current.kind === 'proof' && !current.ri && before(current.b, current.c, current.v1); // (proofreading: the verse before, read or not)
+	if (p) proofs.unshift([current.b, ...p]);
+	const prev = p ? proofCard(0) : inList() ? (current.ri > 0 ? LISTS[S.view](current.ri - 1) : null) : previousCard(current);
 	if (!prev) { toast(inList() ? 'The first one' : current.ad ? 'The start of this break' : `The start of ${bookName(current.b)}`); const el = deck.querySelector('.card:last-child'); if (el) { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = '' } return }
 	busy = true;
 	learn(current, 'down');
@@ -2342,14 +2355,25 @@ function unsave(card) {
 	forget(likeKey(card)); persist();
 	setLike(card, false).then(() => fillCounts(deck.querySelector('.card:last-child'), card));
 }
-// The shared like: on or off
-async function setLike(card, on) {
+// The shared like: on or off (one at a time: highlighting sends them quickly). A verse you've highlighted is liked, saved or not
+const marked = (b, c, v) => Object.keys(S.hl).some(k => k.endsWith(` ${b} ${c}:${v}`));
+let liking = Promise.resolve();
+const setLike = (card, on) => liking = liking.then(() => likeNow(card, on || (card.v1 === card.v2 && marked(card.b, card.c, card.v1))));
+async function likeNow(card, on) {
 	try {
 		const s = await social.of(card);
 		if (s.liked === on) return;
-		await social.post('like', {b: card.b, c: card.c, v1: card.v1, v2: card.v2});
+		await social.post('like', {b: card.b, c: card.c, v1: card.v1, v2: card.v2, on});
 		await social.chapter(card.b, card.c, true);
 	} catch (e) { /* offline: it's still saved here */ }
+}
+// (what you'd highlighted before highlights counted: liked, once)
+async function likeMarked() {
+	if (S.hlLiked || !server()) return;
+	try {
+		for (const k of new Set(Object.keys(S.hl).map(k => k.slice(k.indexOf(' ') + 1)))) { const m = /^(\S+) (\d+):(\d+)$/.exec(k); if (m) await social.send('like', {b: m[1], c: +m[2], v1: +m[3], v2: +m[3], on: true}) }
+		S.hlLiked = 1; persist(); social.cache.clear();
+	} catch (e) { /* no connection: next time */ }
 }
 function burst() {
 	const h = document.createElement('div');
@@ -3238,7 +3262,7 @@ function finder(q, out, tap) {
 const bookMatch = (q, bs) => { q = norm(q); return q ? bs.filter(b => [bookName(b), BOOK[b].en, b].some(n => norm(n).startsWith(q))) : bs };
 function openChapters(b, here) { openGoto(b, null, here) }
 function openGoto(b0 = null, c0 = null, here = null) {
-	const T = tally(), R = T.word === 'recorded', jb = R ? null : journeyBook(), [r, t] = T.books.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]);
+	const T = tally(), R = !!T.tr, jb = R ? null : journeyBook(), [r, t] = T.books.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]);
 	const s = sheet('', `<input class="goto-q" type="search" placeholder="John 3:16, or words to find" autocomplete="off" enterkeyhint="search"><div class="hits"></div><div class="goto"></div>`);
 	const h = s.querySelector('h3'), box = s.querySelector('.goto'), q = s.querySelector('.goto-q');
 	let b = b0, c = c0;
@@ -3248,7 +3272,7 @@ function openGoto(b0 = null, c0 = null, here = null) {
 		if (!b) { // The books
 			const bs = refOf(q.value, T.books)?.c ? [] : bookMatch(q.value, T.books);
 			if (q.value.trim() && !bs.length) return box.innerHTML = ''; // (words, not a book)
-			box.innerHTML = `<p class="legend"><a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a> · ${R ? `Recording ${esc(label(rec.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve ${T.word}.</p>
+			box.innerHTML = `<p class="legend"><a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a> · ${R ? `${T.word === 'recorded' ? 'Recording' : 'Proofreading'} ${esc(label(T.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve ${T.word}.</p>
 				<div class="shelf">${bs.map(x => `<button data-b="${x}" class="${x === jb ? 'here' : ''} ${T.count(x) >= totalVerses(x) ? 'done' : ''}">${avatar(x)}${esc(bookName(x))}${x === jb ? '<small class="now">Your journey</small>' : ''}</button>`).join('')}</div>`;
 			box.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { b = bt.dataset.b; q.value = ''; find(); draw() });
 			box.querySelector('.to-prog').onclick = e => { e.preventDefault(); s.close(); openProgress() };
@@ -3260,7 +3284,7 @@ function openGoto(b0 = null, c0 = null, here = null) {
 			box.querySelectorAll('.chapters button').forEach(bt => bt.onclick = () => { c = +bt.dataset.c; draw() });
 			box.querySelector('.go').onclick = e => { e.preventDefault(); s.close(); pick(b) };
 		} else { // Its verses
-			const read = new Set(R ? versesOf(b, c).filter(v => rec.mine.has(`${b} ${c}:${v}`)) : expand(S.read[b]?.[c]));
+			const read = new Set(versesOf(b, c).filter(v => T.has(b, c, v)));
 			box.innerHTML = `<p class="legend"><a href="#" class="go">Read from the start of chapter ${c}</a></p>
 				<div class="chapters" style="${themeVars(b)}">${versesOf(b, c).map(v => `<button data-v="${v}" class="${read.has(v) ? 'done' : ''}" style="--f:0%">${v}</button>`).join('')}</div>
 				<p class="legend">Filled: the verses you’ve ${T.word}.</p>`;
@@ -3284,7 +3308,7 @@ function openGoto(b0 = null, c0 = null, here = null) {
 }
 // Progress: the whole Bible, each Testament, every book (tap one to read it)
 function openProgress() {
-	const T = tally(), R = T.word !== 'read', seq = T.books, jb = R ? null : journeyBook();
+	const T = tally(), R = !!T.tr, seq = T.books, jb = R ? null : journeyBook();
 	const sum = bs => bs.reduce(([r, t], b) => [r + T.count(b), t + totalVerses(b)], [0, 0]);
 	const [r, t] = sum(seq), all = t ? r * 100 / t : 0;
 	const nt = new Set(CANON.slice(CANON.indexOf('mat'))), part = bs => { const [a, z] = sum(bs); return z ? (a * 100 / z).toFixed(1) : '0.0' };
@@ -3292,11 +3316,11 @@ function openProgress() {
 	const row = b => { const [c, v] = posOf(b), n = T.count(b), p = Math.floor(n * 100 / (totalVerses(b) || 1));
 		return `<button class="prow ${b === jb ? 'here' : ''}" data-b="${b}" style="${themeVars(b)}">${avatar(b)}<span>${esc(bookName(b))}${bookName(b) !== BOOK[b].en ? ` <small>${esc(BOOK[b].en)}</small>` : ''}</span>
 			<small>${fin(b) ? `✓ ${T.word}` : n ? (R ? `${p}%` : `${p}% · at ${c}:${v}`) : b === jb ? 'up next' : ''}</small><span class="strip">${chaptersOf(b).map(c => `<i style="--f:${T.chap(b, c)}" title="${c}"></i>`).join('')}</span></button>` };
-	const s = sheet(R ? `Your recording · ${esc(label(rec.tr))}` : 'Your progress', `
+	const s = sheet(R ? `${T.word === 'recorded' ? 'Your recording' : 'Your proofreading'} · ${esc(label(T.tr))}` : 'Your progress', `
 		<div class="prog-top"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" fill="none" stroke="var(--line)" stroke-width="9"/><circle cx="42" cy="42" r="36" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${all * 2.262} 226.2" transform="rotate(-90 42 42)"/></svg>
 			<div><div class="big">${all.toFixed(1)}%</div><div class="sm">of the Bible ${T.word}: ${r.toLocaleString()} of ${t.toLocaleString()} verses<br>${done} of ${seq.length} books finished${R ? '' : ` · ${saved} passage${saved === 1 ? '' : 's'} saved`}</div></div></div>
 		<div class="split"><div><b>${part(seq.filter(b => !nt.has(b)))}%</b><small>Old Testament</small></div><div><b>${part(seq.filter(b => nt.has(b)))}%</b><small>New Testament</small></div></div>
-		<p class="legend">${R ? 'Bible order' : S.order === 'canon' ? 'Bible order' : 'Your journey, in chronological order'}. Each book’s strip is its chapters, brighter as you ${R ? 'record' : 'read'} them. Tap a book for its chapters.</p>
+		<p class="legend">${R ? 'Bible order' : S.order === 'canon' ? 'Bible order' : 'Your journey, in chronological order'}. Each book’s strip is its chapters, brighter as you ${T.word === 'recorded' ? 'record' : 'read'} them. Tap a book for its chapters.</p>
 		${seq.map(row).join('')}`);
 	s.querySelectorAll('.prow').forEach(bt => bt.onclick = () => { document.querySelectorAll('.sheet-bg').forEach(x => x.close?.()); openChapters(bt.dataset.b) });
 }
@@ -3307,8 +3331,8 @@ async function pick(b, c, v) {
 		return i < 0 ? toast(`Nothing left to record there${S.recGoal === 'all' ? '' : ' (by your goal)'}`) : show(recordCard(i), 'in-book');
 	}
 	if (S.view === 'edits') { // (proofreading: on from there)
-		const x = nextProof([b, c || 1, v || 1]); if (!x) return toast('You’ve been through all of it');
-		S.proof = {...S.proof, [noteKey(proofText().path)]: x}; proofs = [x]; return show(editCard(edList.length), 'in-book');
+		const x = v ? [b, c, v] : nextProof([b, c || 1, 1]); if (!x) return toast('You’ve been through all of it');
+		S.revNew = true; proofs = [x]; return show(editCard(0), 'in-book');
 	}
 	if (isDone(b) && !c) restart(b); // (again, from the start)
 	S.mode = b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? b : null; S.streak = S.bored = 0; S.patience = 10;
@@ -3739,7 +3763,7 @@ const i18n = (() => {
 	const part = t => { const x = match(t); if (x == null) missing.add(t); return x ?? t };
 	const tr = s => {
 		if (!dict || !s) return s;
-		const [, a, t, z] = /^(\s*)([\s\S]*?)(\s*)$/.exec(s);
+		const [, a, t, z] = /^(\s*(?:· )?)([\s\S]*?)(\s*)$/.exec(s);
 		if (!t) return s;
 		return a + (match(t) ?? (t.includes(' · ') ? t.split(' · ').map(x => part(x.trim())).join(' · ') : part(t))) + z;
 	};
@@ -3837,6 +3861,7 @@ setTimeout(() => {
 		await langOfPath();
 		await i18n.start(S.ui);
 		await loadTexts();
+		setTimeout(likeMarked, 20e3);
 		migrate();
 		// Where you were: on a side trip, the journey card first (with the side trip to go back to)
 		const side = S.mode === 'detour' && S.detour && has(S.detour) && !isDone(S.detour);
