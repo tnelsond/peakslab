@@ -78,7 +78,7 @@ const order = () => S.order === 'canon' ? CANON : CHRONO;
 // ---- The engine (peakworker.js): load a file, its headwords, its entries ----
 const engine = (() => {
 	const worker = new Worker('/peakworker.js', {name: JSON.stringify(S.trs.flatMap(filesOf))}); // (its name: what to read from the cache early)
-	const files = fetch('/files.json', {cache: 'no-cache'}).then(r => r.json());
+	const files = fetch('/files.json', {cache: 'no-cache'}).then(r => r.json()).then(f => { f.dicts.push(...Object.keys(S.mine || {}).map(p => mineEntry(p))); return f }); // (and your own files)
 	const entry = async path => (await files).dicts.find(d => d[0] === path);
 	const ts = async path => { const f = await files; return ((f.dicts.find(d => d[0] === path) || f.core.find(c => c[0] === path)) || [])[1] || 0 };
 	const paths = [], ready = [], dids = new Map(), waits = new Map();
@@ -101,7 +101,7 @@ const engine = (() => {
 			const path = paths[m.did], e = await entry(path);
 			status(`Downloading ${label(path)}${e ? ` (${(e[7] / 1e6).toFixed(1)} MB, once)` : ''}…`);
 			try {
-				const buf = await fetch(`/${path}?v=${e ? e[1] : 0}`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer() });
+				const buf = isMine(path) ? await blobs.get(path) : await fetch(`/${path}?v=${e ? e[1] : 0}`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer() });
 				worker.postMessage({type: 'bytes', did: m.did, buf}, [buf]);
 			} catch (err) { console.warn(path, err); worker.postMessage({type: 'bytes', did: m.did, buf: null}) }
 		} else if (m.type === 'loaded' || m.type === 'loadfailed') ready[m.did]?.(m.type === 'loaded');
@@ -124,8 +124,10 @@ const engine = (() => {
 		})());
 		return dids.get(path);
 	}
+	// (one of your own files, deleted)
+	const forget = path => { dids.get(path)?.then(did => { if (did != null) worker.postMessage({type: 'destroy', did}) }); dids.delete(path) };
 	return {
-		files, open, ts,
+		files, open, ts, forget,
 		heads: async did => (await ask({type: 'heads', did})).heads,
 		// A slab's files named each of words: [filetype, bytes, its details], or null
 		media: async (did, words) => (await ask({type: 'media', did, words})).files,
@@ -141,7 +143,13 @@ const engine = (() => {
 	};
 })();
 
-const label = path => path === ORIGINAL ? 'Original languages' : S.collabs?.[path]?.name || path.split('/').pop().replace(/\.peak(\.m77)?$/, '').toUpperCase();
+// ---- Your own files: Bibles and commentaries (.peak, .peak.m77) from this device, kept on it (blobs) and nowhere else.
+// S.mine: {path: {name, ts, size}}. The path's like the site's (mine/bible/text/en-my_1abc.peak.m77), so everything else
+// takes one as any other; its name is a number, and neither its text nor its name is ever sent ----
+const isMine = p => /^(mine\/|[a-z]+-my_)/.test(p); // (a path, or its noteKey)
+const mineEntry = (p, x = S.mine[p]) => [p, x.ts, x.name, 1 << 20, 0, '', 0, x.size]; // (as in files.json; room for its longest entry)
+const sentKey = path => isMine(path) ? langOf(path) + '-mine' : noteKey(path); // (a comment on it: only its language)
+const label = path => S.mine?.[path] ? S.mine[path].name : path === ORIGINAL ? 'Original languages' : S.collabs?.[path]?.name || path.split('/').pop().replace(/\.peak(\.m77)?$/, '').toUpperCase();
 const noteKey = path => path.split('/').pop().replace(/\.peak(\.m77)?$/, '');
 const stripTags = s => String(s || '').replace(/<[^>]*>/g, '');
 const REF = /^([0-9a-z]{3}) (\d+)\.(\d+)/;
@@ -730,7 +738,8 @@ function reviewCard(i) {
 // is the verses you've recorded; nothing here counts as read. One tap records, another saves and goes on. ----
 let rec = {tr: null, any: new Set(), mine: new Set(), list: []};
 async function loadRecorded() {
-	const tr = activeTr(), t = texts.get(tr), k = noteKey(tr), any = new Set(), mine = new Set(), others = new Set();
+	const tr = [activeTr(), ...S.trs].find(p => !isMine(p)); if (!tr) throw new Error('recordings are shared, and your Bible is private');
+	const t = texts.get(tr), k = noteKey(tr), any = new Set(), mine = new Set(), others = new Set();
 	const add = (b, c, v1, v2, me, n = 1) => { for (let v = v1; v <= v2; v++) { const x = `${b} ${c}:${v}`; any.add(x); if (me) mine.add(x); if (n > (me ? 1 : 0)) others.add(x) } };
 	if (social.shared()) {
 		const r = await net(`${server()}/v1/recorded?tr=${encodeURIComponent(k)}&d=${S.device}`, {headers: authed()});
@@ -759,7 +768,7 @@ function recordCard(i) {
 // ---- Edits: others' corrections in your translations, before and after; right approves, left rejects ----
 let edList = [];
 async function loadEdits() {
-	const trs = activeTexts().map(t => noteKey(t.path)).join(',');
+	const trs = activeTexts().map(t => noteKey(t.path)).filter(k => !isMine(k)).join(',');
 	const r = await net(`${server()}/v1/review?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
 	const j = await r.json().catch(() => ({}));
 	if (!r.ok) throw new Error(j.error || r.status);
@@ -1376,7 +1385,7 @@ async function origWords(b, c, v) {
 const tagCache = new Map();
 async function tagsOf(tr, b, c, fresh) {
 	const k = `${noteKey(tr)} ${b} ${c}`;
-	if (!social.shared()) return Object.entries(S.tagsHere || {}).filter(([x]) => x.startsWith(k + ':')).map(([x, links]) => ({v: +x.split(':')[1], links, mine: true}));
+	if (!social.shared() || isMine(tr)) return Object.entries(S.tagsHere || {}).filter(([x]) => x.startsWith(k + ':')).map(([x, links]) => ({v: +x.split(':')[1], links, mine: true}));
 	if (fresh || !tagCache.has(k)) tagCache.set(k, net(`${server()}/v1/tags?tr=${encodeURIComponent(noteKey(tr))}&b=${b}&c=${c}&d=${S.device}`, {headers: authed()}).then(r => r.ok ? r.json() : []).catch(() => []));
 	// (yours still in the outbox: as if sent)
 	const out = (await outbox.all().catch(() => [])).filter(x => x.path === 'tag' && x.body.tr === noteKey(tr) && x.body.b === b && x.body.c === c);
@@ -1393,7 +1402,7 @@ async function saveTag(card) {
 			else await social.post('tag', {tr, b: card.b, c: card.c, v: card.v1, links, base: card.id, name: myName()});
 			return toast(card.base ? 'Yours changed' : 'Sent to them to look at');
 		}
-		if (social.shared()) await social.post('tag', {tr, b: card.b, c: card.c, v: card.v1, links, name: myName()});
+		if (social.shared() && !isMine(tr)) await social.post('tag', {tr, b: card.b, c: card.c, v: card.v1, links, name: myName()});
 		else { S.tagsHere ||= {}; any ? S.tagsHere[`${k}:${card.v1}`] = links : delete S.tagsHere[`${k}:${card.v1}`] }
 		tagCache.delete(k);
 		if (any) { markRead(card.b, card.c, card.v1, card.v1, true, trackOf('tag')); persist() }
@@ -2590,8 +2599,8 @@ async function openComments(card) {
 	const name = `${esc(bookName(card.b))} ${refText(card.b, card.c, card.v1, card.v2)}`;
 	const hint = `Add a comment${myName() ? ` as ${esc(myName())}` : ''}…`;
 	const trs = activeTexts().filter(t => t.books.has(card.b));
-	let ctr = noteKey(activeText(card.b).path); // (the translation your comment's about)
-	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${noteKey(t.path)}">${esc(label(t.path))}</button>`).join('')}<button class="chip who-sees" title="Who sees your comment"></button></div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="1000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
+	let ctr = sentKey(activeText(card.b).path); // (the translation your comment's about)
+	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${sentKey(t.path)}">${esc(label(t.path))}</button>`).join('')}<button class="chip who-sees" title="Who sees your comment"></button></div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="1000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
 	let take = null, cancel = null, only = false;
 	const s = sheet(`Comments · ${name}`, '<div class="empty">Loading…</div>', {foot, onclose: () => cancel?.()});
 	const body = s.querySelector('.sheet-body'), ta = s.querySelector('textarea'), btn = s.querySelector('.post'), tk = s.querySelector('.take');
@@ -2622,7 +2631,7 @@ async function openComments(card) {
 		const book = (n, i) => {
 			const ps = paragraphs(n.notes), av = `<div class="av book" style="background:hsl(${hue(n.name)} 45% 40%)">${esc(n.name.replace(/[^\p{L}]/gu, '')[0] || '?')}</div>`;
 			const who = (p, prev) => `<div class="c-name">${esc(n.name)}<span class="ok" title="Commentary">✓</span><small>${p.ref !== prev ? esc(p.ref) : ''}</small></div>`;
-			const like = k => { const id = `${noteKey(n.path)}:${card.b}.${card.c}.${card.v1}:${k}`, l = x.notes?.[id]; return `<button class="c-like" data-note="${esc(id)}"${l?.mine ? ' data-on="1"' : ''}>${ICON.heart}${l?.n || ''}</button>` };
+			const like = k => { if (isMine(n.path)) return ''; const id = `${noteKey(n.path)}:${card.b}.${card.c}.${card.v1}:${k}`, l = x.notes?.[id]; return `<button class="c-like" data-note="${esc(id)}"${l?.mine ? ' data-on="1"' : ''}>${ICON.heart}${l?.n || ''}</button>` };
 			return `<div class="comment">${av}<div class="c-main">${who(ps[0] || {}, '')}<div class="c-text">${ps[0]?.html || ''}</div>
 				${ps.length > 1 ? `<button class="replies-btn" data-i="${i}">View ${ps.length - 1} more repl${ps.length === 2 ? 'y' : 'ies'}</button><div class="replies" data-i="${i}" hidden>${ps.slice(1).map((p, k) => `<div class="comment">${av}<div class="c-main">${who(p, ps[k].ref)}<div class="c-text">${p.html}</div></div>${like(k + 1)}</div>`).join('')}</div>` : ''}
 			</div>${like(0)}</div>`;
@@ -2719,9 +2728,10 @@ function recButton(bt, status, onTake) {
 // Listen plays it (yours, else the newest) in place of the phone's speech. Yours again replaces yours. ----
 async function openRecord(card, want) {
 	if (card?.kind !== 'passage') return;
+	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b) && !isMine(t.path));
+	if (!ts.length) return toast('Recordings are shared, and this Bible is private');
 	speech.stop();
-	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b));
-	let tr = ts.find(t => t.path === want)?.path || activeText(b).path, take = null;
+	let tr = (ts.find(t => t.path === want) || ts.find(t => t === activeText(b)) || ts[0]).path, take = null;
 	const s = sheet(`Record · ${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {
 		foot: '<div class="recbar"><button class="mic-btn" title="Record">' + ICON.mic + '</button><span class="rec-t">Tap to record, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>',
 		onclose: () => cancel(),
@@ -2798,11 +2808,12 @@ async function openEdit(card, want) {
 			return next === (S.edits[k] ?? null) ? null : {k, next, v: +x.dataset.v};
 		}).filter(Boolean);
 		if (!changed.length) return s.close();
-		if (!await ready()) return;
+		if (!isMine(tr) && !await ready()) return;
 		for (const x of changed) x.next == null ? delete S.edits[x.k] : S.edits[x.k] = x.next;
 		persist(); s.close();
 		if (current === card) show(card, 'in-book');
 		try {
+			if (isMine(tr)) return toast('Saved on this device');
 			for (const x of changed) await social.post('edit', {b, c, v: x.v, tr: noteKey(tr), text: x.next || '', name: myName()});
 			toast(social.shared() ? 'Saved, and sent for the translators' : 'Saved on this device');
 		} catch (e) { toast('Saved here; couldn’t send it: ' + e.message) }
@@ -3183,11 +3194,54 @@ async function updateApp() {
 	const r = await wait(90e3, res => { const c = new MessageChannel(); c.port1.onmessage = e => res(e.data); reg.active.postMessage({type: 'update'}, [c.port2]) });
 	if (r.error) throw new Error(r.error);
 }
+// A file of your own, picked: its name, its language, which kind; opened, to see that it has verses; then kept. Its entry
+// in the list (mineEntry), or null
+async function openMine(lang, langs) {
+	const file = await new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.onchange = () => res(i.files[0]); i.oncancel = () => res(null); i.click() }); // (any file: phones grey out kinds they don't know)
+	if (!file) return null;
+	const buf = await file.arrayBuffer(), magic = (a, z) => String.fromCharCode(...new Uint8Array(buf.slice(a, z)));
+	const m77 = magic(0, 4) === 'MSA7'; if (!m77 && magic(4, 8) !== 'Peak') { toast('That’s not a PeakSlab file (.peak or .peak.m77)'); return null }
+	const base = file.name.replace(/\.peak.*$/i, ''), l0 = /^(?!my-)([a-z]{2,3})-/i.exec(base)?.[1].toLowerCase();
+	let done = null, kind = /note|comment/i.test(base) ? 'notes' : 'text';
+	return new Promise(res => {
+		const s = sheet('A file of your own', `<div class="set">
+			<h4>Its name</h4><div class="row"><input type="text" id="mn" maxlength="30" value="${esc(base.slice(0, 30))}"></div>
+			<h4>Its language</h4><div class="row"><input type="text" id="ml" list="mls" value="${esc(l0 || lang)}"><datalist id="mls">${langs.map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join('')}</datalist></div>
+			<h4>What it is</h4><div class="chips"><button class="chip mk" data-k="text">A Bible</button><button class="chip mk" data-k="notes">A commentary</button></div>
+			<div class="row" style="margin-top:14px"><button class="btn" id="mgo">Add it</button></div>
+			<p class="legend">It stays on this device: nobody else sees it, and it isn’t on your other devices. Keep the file: clearing the browser’s data removes it from here.</p></div>`, {onclose: () => res(done)});
+		const pick = () => s.querySelectorAll('.mk').forEach(c => c.classList.toggle('on', c.dataset.k === kind)); pick();
+		s.querySelectorAll('.mk').forEach(c => c.onclick = () => { kind = c.dataset.k; pick() });
+		s.querySelector('#mgo').onclick = async e => {
+			const name = s.querySelector('#mn').value.trim(), typed = s.querySelector('#ml').value.trim().toLowerCase(), l = langs.find(([c]) => c === typed)?.[0] || langs.find(([, n]) => typed && n.toLowerCase().includes(typed) && typed.length > 3)?.[0] || typed;
+			if (!name || !/^[a-z]{2,4}$/.test(l)) return toast(name ? 'Which language? Its 2–4 letter code (km, en, tpu)' : 'Give it a name');
+			// (numbered by its name: the same file on another device, or a newer one, has the same highlights)
+			const n = [...name.toLowerCase()].reduce((h, c) => Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0, 2166136261).toString(36), p = `mine/bible/${kind}/${l}-my_${n}.peak${m77 ? '.m77' : ''}`;
+			if (Object.keys(S.mine || {}).some(x => noteKey(x) === noteKey(p))) return toast('You have one by that name: delete it first, or give this another name');
+			const b = e.target; b.disabled = true;
+			try {
+				await blobs.put(p, buf);
+				const x = {name, ts: Date.now(), size: buf.byteLength}, d = mineEntry(p, x); (await engine.files).dicts.push(d);
+				// (a damaged one may never answer)
+				const heads = await Promise.race([engine.open(p).then(did => did == null ? null : engine.heads(did)), new Promise(r => setTimeout(r, 15e3))]);
+				if (!heads) throw new Error('it couldn’t be read');
+				if (!heads.some(h => REF.test(h) && CANON.includes(h.slice(0, 3)))) throw new Error('it has no verses (its entries should be named like gen 1.1)');
+				(S.mine ||= {})[p] = x; persist(); navigator.storage?.persist?.().catch(() => {}); // (asked not to clear it when the phone's full)
+				done = d; s.close();
+			} catch (x) { console.warn(x); await dropMine(p); b.disabled = false; toast('Couldn’t add it: ' + x.message) }
+		};
+	});
+}
+async function dropMine(p) {
+	engine.forget(p); texts.delete(p); notes.delete(p); await blobs.del(p).catch(() => {});
+	const ds = (await engine.files).dicts, i = ds.findIndex(d => d[0] === p); if (i >= 0) ds.splice(i, 1);
+	delete S.mine?.[p]; persist();
+}
 async function openSettings() {
 	const f = await engine.files, ab = f.abbr || {};
 	const bibles = f.dicts.filter(d => d[0].includes('/bible/text/'));
 	const nps = await allNotes(), dir = p => p.split('/')[0];
-	const langs = [...new Set([...bibles, ...nps].map(d => dir(d[0])))];
+	const langs = [...new Set([...bibles, ...nps].map(d => dir(d[0])))].filter(l => l !== 'mine');
 	let trs = [...S.trs], nts = [...await notePaths()];
 	const title = l => `${ab[l]?.[3] || ''} ${l[0].toUpperCase() + l.slice(1).replace(/-/g, ' ')}`;
 	const UI_NAME = {en: 'English', km: 'ខ្មែរ (Khmer)'}, uis = ['en', ...uiLangs(f)];
@@ -3199,6 +3253,8 @@ async function openSettings() {
 		<p class="legend">Shown together, in this order: the first is the one you read by.</p>
 		<input type="search" class="trq" id="trq" placeholder="Add a Bible: a language, a name" autocomplete="off">
 		<div class="rows" id="found"></div>
+		<button class="btn" id="mineNew">+ Open a file of your own</button>
+		<p class="legend"><span>A Bible or a commentary made for PeakSlab (.peak or .peak.m77). It stays on this device: nobody else sees it.</span> <a href="/peakgen.html" target="_blank">Make one</a></p>
 		<button class="btn" id="collabNew">+ Start a translation together</button>
 		<p class="legend">A new translation, made verse by verse with others (✎ Edit on each verse), the best ones shown.</p>
 		<h4>Commentaries</h4>
@@ -3226,26 +3282,27 @@ async function openSettings() {
 	</div>`);
 	// Bibles: yours (in order: up, remove), then the others to add (your languages' until you search), and the
 	// translations made together; commentaries: your languages'
-	const langName = l => title(l).trim(), short = d => stripTags(d[2]).split(/\s*[(:;–—]|\s+from\s|\s+by\s/)[0].trim().slice(0, 60) || label(d[0]);
+	const langName = l => l === 'mine' ? 'Yours, on this device' : title(l).trim(), short = d => stripTags(d[2]).split(/\s*[(:;–—]|\s+from\s|\s+by\s/)[0].trim().slice(0, 60) || label(d[0]);
 	let collabs = Object.entries(S.collabs || {}).map(([id, x]) => ({id, ...x}));
 	social.collabs().then(cs => { const had = new Set(collabs.map(x => x.id)); collabs = [...collabs, ...cs.filter(x => !had.has(x.id))]; drawChips() }).catch(() => {});
 	const info = p => { // [its name, under it]
 		const d = bibles.find(d => d[0] === p), x = collabs.find(x => x.id === p);
 		if (p === ORIGINAL) return [label(p), 'Hebrew and Greek, word by word'];
 		if (x) return [x.name, `Made together · ${langName(Object.keys(ab).find(k => ab[k][0] === x.lang) || x.lang)}${x.verses != null ? ` · ${x.verses.toLocaleString()} verses` : ''}`];
-		return d ? [short(d), `${langName(dir(p))} · ${label(p)}`] : [label(p), ''];
+		return d ? isMine(p) ? [d[2], `${langName('mine')} · ${langOf(p).toUpperCase()}`] : [short(d), `${langName(dir(p))} · ${label(p)}`] : [label(p), ''];
 	};
 	const row = (p, end, cls = '') => { const [n, sub] = info(p); return `<div class="trrow${cls}" data-p="${esc(p)}"><span class="nm"><b>${esc(n)}</b><small>${esc(sub)}</small></span>${end}</div>` };
 	const myLangs = () => [...new Set(trs.map(langOf))];
+	const DEL = '<button class="del" title="Delete it from this device">🗑</button>';
 	const drawChips = () => {
 		s.querySelector('#mine').innerHTML = trs.map((p, i) => row(p, `${i ? '<button class="up" title="Move up">↑</button>' : ''}<button class="rm" title="Remove">×</button>`, ' on').replace('<span class="nm">', `<span class="ord">${i + 1}</span><span class="nm">`)).join('') || '<p class="legend">Pick at least one</p>';
 		const q = norm(s.querySelector('#trq').value), mineL = myLangs();
-		const all = [ORIGINAL, ...bibles.map(d => d[0]), ...collabs.map(x => x.id)].filter(p => !trs.includes(p));
+		const all = [...bibles.map(d => d[0]).filter(isMine), ORIGINAL, ...bibles.map(d => d[0]).filter(p => !isMine(p)), ...collabs.map(x => x.id)].filter(p => !trs.includes(p));
 		const hit = p => { const [n, sub] = info(p); return norm(`${n} ${sub} ${p}`).includes(q) };
-		const shown = q ? all.filter(hit) : all.filter(p => p === ORIGINAL || mineL.includes(langOf(p)) || collabs.some(x => x.id === p && x.mine));
-		s.querySelector('#found').innerHTML = shown.slice(0, 80).map(p => row(p, '<span class="add">+</span>')).join('')
+		const shown = q ? all.filter(hit) : all.filter(p => p === ORIGINAL || isMine(p) || mineL.includes(langOf(p)) || collabs.some(x => x.id === p && x.mine));
+		s.querySelector('#found').innerHTML = shown.slice(0, 80).map(p => row(p, (isMine(p) ? DEL : '') + '<span class="add">+</span>')).join('')
 			+ (q && !shown.length ? '<p class="legend">None found</p>' : '') + (!q ? `<p class="legend">Search for another language’s (${langs.length} languages).</p>` : '');
-		s.querySelector('#ntlist').innerHTML = nps.filter(d => mineL.includes(langOf(d[0])) || nts.includes(d[0])).map(d => `<div class="trrow nt${nts.includes(d[0]) ? ' on' : ''}" data-p="${esc(d[0])}"><span class="nm"><b>${esc(NOTE_NAMES[noteKey(d[0])] || short(d))}</b><small>${esc(langName(dir(d[0])))} · ${(d[7] / 1e6).toFixed(1)} MB</small></span><span class="tog"></span></div>`).join('') || '<p class="legend">None in your Bibles’ languages</p>';
+		s.querySelector('#ntlist').innerHTML = nps.filter(d => mineL.includes(langOf(d[0])) || isMine(d[0]) || nts.includes(d[0])).map(d => `<div class="trrow nt${nts.includes(d[0]) ? ' on' : ''}" data-p="${esc(d[0])}"><span class="nm"><b>${esc(NOTE_NAMES[noteKey(d[0])] || short(d))}</b><small>${esc(langName(dir(d[0])))} · ${(d[7] / 1e6).toFixed(1)} MB</small></span>${isMine(d[0]) && !nts.includes(d[0]) ? DEL : ''}<span class="tog"></span></div>`).join('') || '<p class="legend">None in your Bibles’ languages</p>';
 		s.querySelectorAll('.lay').forEach(c => c.classList.toggle('on', c.dataset.v === S.layout));
 		s.querySelector('.gl-c').classList.toggle('on', !!S.gloss);
 		s.querySelectorAll('.ord-c').forEach(c => c.classList.toggle('on', c.dataset.v === S.order));
@@ -3258,18 +3315,30 @@ async function openSettings() {
 		else return;
 		drawChips();
 	};
+	const drop = async p => {
+		if (!confirm(`Delete “${label(p)}” from this device?`)) return;
+		await dropMine(p); for (const xs of [bibles, nps]) { const i = xs.findIndex(d => d[0] === p); if (i >= 0) xs.splice(i, 1) }
+		drawChips();
+	};
+	s.querySelector('#mineNew').onclick = async () => {
+		const d = await openMine(langOf(trs[0] || S.trs[0]), Object.keys(ab).map(l => [ab[l][0], langName(l)]).filter(([c]) => c)); if (!d) return;
+		if (d[0].includes('/notes/')) { nps.push(d); nts.push(d[0]) } else { bibles.push(d); trs.push(d[0]) }
+		drawChips(); toast('Added');
+	};
 	s.querySelector('#found').onclick = e => {
 		const p = e.target.closest('.trrow')?.dataset.p; if (!p) return;
+		if (e.target.closest('.del')) return drop(p);
 		const x = collabs.find(x => x.id === p);
 		if (x) S.collabs = {...S.collabs, [p]: {name: x.name, lang: x.lang, base: x.base}};
 		trs.push(p); s.querySelector('#trq').value = ''; drawChips();
 	};
 	s.querySelector('#ntlist').onclick = e => {
 		const p = e.target.closest('.trrow')?.dataset.p; if (!p) return;
+		if (e.target.closest('.del')) return drop(p);
 		const i = nts.indexOf(p); i >= 0 ? nts.splice(i, 1) : nts.push(p); drawChips();
 	};
 	s.querySelector('#collabNew').onclick = async () => {
-		const x = await startCollab(trs.filter(p => !S.collabs?.[p]), Object.keys(ab).map(l => [ab[l][0], langName(l)]).filter(([c]) => c));
+		const x = await startCollab(trs.filter(p => !S.collabs?.[p] && !isMine(p)), Object.keys(ab).map(l => [ab[l][0], langName(l)]).filter(([c]) => c));
 		if (!x) return;
 		collabs = [{...x, mine: true, verses: 0}, ...collabs]; trs.push(x.id); drawChips();
 	};
@@ -3332,12 +3401,13 @@ async function keepOffline() {
 		...trs, ...(S.notes || []), TSK, ORIG.ot, ORIG.nt, 'biblical-hebrew/bible/dict/hbo-tbesh.peak.m77', 'ancient-greek/bible/dict/grc-tbesg.peak.m77',
 		...ds.filter(p => langs.some(l => p.endsWith(`/bible/dict/${l}-strongs.peak.m77`))),
 		...ds.filter(p => trs.some(t => p.startsWith(`${t.split('/')[0]}/bible/audio/${noteKey(t)}-`))), ...ds.filter(p => p.startsWith('tnefar/aux/tnefar-'))];
-	if ('serviceWorker' in navigator) (await navigator.serviceWorker.ready).active?.postMessage({type: 'keep', paths: [...new Set(paths)]});
+	if ('serviceWorker' in navigator) (await navigator.serviceWorker.ready).active?.postMessage({type: 'keep', paths: [...new Set(paths)].filter(p => !isMine(p))});
 }
 addEventListener('online', () => keepOffline().catch(() => {}));
 function status(msg) { const m = $('#loadMsg'); if (m) m.textContent = msg }
 async function loadTexts() {
 	await Promise.all(S.trs.map(p => openText(p).catch(e => { console.warn(p, e); return null })));
+	if (!activeTexts().length) for (const p of DEFAULT_TRS) if (await openText(p) && !S.trs.includes(p)) S.trs.push(p); // (yours gone from this device: the app's own)
 	if (!activeTexts().length) throw new Error("None of the translations could be opened");
 }
 

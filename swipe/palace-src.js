@@ -684,7 +684,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		}
 		for (const path of S.trs) {
 			const tr = noteKey(path);
-			if (social.shared()) { const r = await net(`${server()}/v1/recorded?tr=${encodeURIComponent(tr)}&d=${S.device}`, {headers: authed()}).catch(() => ({})); if (r.ok) for (const [b, c, v1, v2, mine] of await r.json()) if (mine) rs.push([b, c, v1, v2, path]);
+			if (social.shared() && !isMine(tr)) { const r = await net(`${server()}/v1/recorded?tr=${encodeURIComponent(tr)}&d=${S.device}`, {headers: authed()}).catch(() => ({})); if (r.ok) for (const [b, c, v1, v2, mine] of await r.json()) if (mine) rs.push([b, c, v1, v2, path]);
 				for (const x of out) if (x.tr === tr && !rs.some(r => r[4] === path && vkey({c: r[1], v1: r[2], v2: r[3]}) === vkey(x) && r[0] === x.b)) rs.push([x.b, x.c, x.v1, x.v2, path]) }
 			else for (const x of local.get().recordings || []) if (x.tr === tr) rs.push([x.b, x.c, x.v1, x.v2, path]);
 		}
@@ -727,7 +727,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			const w = K().walls[b], up = x => pins.has(`${x.b} ${vkey(x)}`), all = versesFor(b).filter(x => up(x) || !w?.down?.includes(wkey(b, x))), xs = [...all.filter(up), ...all.filter(x => !up(x))].slice(0, 50); if (w) d.walls[b] = w;
 			const ts = xs.filter(x => x.id), vs = xs.filter(x => !x.id);
 			if (ts.length) d.texts[b] = ts.map(x => [x.id, x.text, x.at]);
-			if (vs.length) d.verses[b] = vs.map(x => { const m = marksOf(x), o = x.b === b ? '' : x.b; return [x.c, x.v1, x.v2, x.hl || '', x.at || 0, ...(m || o ? [m || 0] : []), ...(o ? [o] : [])] });
+			if (vs.length) d.verses[b] = vs.map(x => { const m0 = marksOf(x), m = m0 && !isMine(m0.t) ? m0 : null, o = x.b === b ? '' : x.b; return [x.c, x.v1, x.v2, x.hl || '', x.at || 0, ...(m || o ? [m || 0] : []), ...(o ? [o] : [])] });
 		}
 		return d;
 	}
