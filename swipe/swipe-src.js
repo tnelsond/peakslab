@@ -390,6 +390,22 @@ function stock(b, c, v1, v2, by) { // (by: whose voice: b the audio Bible's, p t
 	if (v1) { const o = old(S.heard ||= {}, 72); o[k] = {v: ranges(new Set([...expand(o[k]?.v), ...versesOf(b, c).filter(v => v >= v1 && v <= v2)])), k: by, ts: now} }
 	else old(S.larder ||= {}, 24)[k] = {ts: now};
 }
+// Time in the palace (yours or a friend's): 5 seconds for each verse read (a verse again the same day: no more), gone 24 hours
+// later. S.stay: {"device hour": {n: verses read in that hour, u: seconds of theirs used, ts}}, synced; the oldest used first
+const stay = (() => {
+	const EACH = 5, HOUR_ = 36e5, now = () => Math.floor(Date.now() / HOUR_), hourOf = k => +k.split(' ')[1];
+	const kept = () => {
+		if (!S.stay) { S.stay = {}; const n = S.days?.[today()] || 0; if (n) S.stay[`${S.device} ${now()}`] = {n, u: 0, ts: Date.now()} } // (what you'd read today before there was a limit)
+		for (const k in S.stay) if (!(now() - hourOf(k) <= 24)) delete S.stay[k];
+		return Object.entries(S.stay).sort(([a], [b]) => hourOf(a) - hourOf(b));
+	};
+	return {
+		EACH, add() { kept(); const k = `${S.device} ${now()}`, o = S.stay[k]; S.stay[k] = {n: (o?.n || 0) + 1, u: o?.u || 0, ts: Date.now()} },
+		chapter: () => Object.values(S.larder || {}).some(x => Date.now() - x.ts < 24 * HOUR_), // (one finished in the last 24 hours: else you're not let in)
+		left: () => kept().reduce((m, [, o]) => m + Math.max(0, o.n * EACH - o.u), 0),
+		spend(s) { for (const [k, o] of kept()) { const x = Math.min(s, Math.max(0, o.n * EACH - o.u)); if (x > 0) { S.stay[k] = {...o, u: +(o.u + x).toFixed(1), ts: Date.now()}; s -= x } if (s <= 0) return } },
+	};
+})();
 function markRead(b, c, v1, v2, count = true, st = S) {
 	const book = st.read[b] ||= {};
 	const set = new Set(expand(book[c])), idle = count && speech.idle(b, c, v1);
@@ -399,7 +415,7 @@ function markRead(b, c, v1, v2, count = true, st = S) {
 			if (st.readDay?.day !== d) st.readDay = {day: d, k: []}; // (read again: counted once a day)
 			if (idle && (!set.has(v) || !st.readDay.k.includes(k))) { const o = S.idle ||= {}; o[S.device] = {n: (o[S.device]?.n || 0) + 1, ts: Date.now()} }
 			if (set.has(v) && !st.readDay.k.includes(k)) st.again[k] = (st.again[k] || 0) + 1;
-			if (!st.readDay.k.includes(k)) st.readDay.k.push(k);
+			if (!st.readDay.k.includes(k)) { st.readDay.k.push(k); stay.add() }
 			st.days[d] = (st.days[d] || 0) + 1;
 			if (st === S && (S.track || 'read') === 'read') views.add(b, c); // (read: a view, however quickly)
 		}
@@ -1867,7 +1883,7 @@ function mergeTrack(L, R) {
 const readTotal = () => Object.values(trackOf('read').read || {}).reduce((n, b) => n + Object.values(b).reduce((m, r) => m + expand(r).length, 0), 0);
 const sync = (() => {
 	let busy = null;
-	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard', 'bought', 'gifts', 'idle']; // (pets to heard: the palace's pets; then its shop's: purse())
+	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard', 'bought', 'gifts', 'idle', 'stay']; // (pets to heard: the palace's pets; then its shop's: purse(); the time left in it)
 	const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => a < z ? -1 : a > z)) : v); // (the same, in any order)
 	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}, deeds: S.deeds || {}, ...Object.fromEntries(NEWER.map(k => [k, S[k] || {}]))}); // (tagging's progress: by translation)
 	// S.synced: what the server had when last asked or sent (ts), and this device's then (h: its hash): the same, nothing's sent

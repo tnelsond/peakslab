@@ -1343,7 +1343,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const CSS_ = `#palace{position:fixed;inset:0;z-index:9;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;color:#fff;font:15px/1.35 var(--font)}
 #palace canvas{width:100%;height:100%;display:block;outline:0}#palace .veil{position:absolute;inset:0;background:#000;transition:opacity .18s;pointer-events:none}
-#palace .ttl{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 12px);text-shadow:0 1px 5px #000;pointer-events:none}#palace .ttl b{font-size:20px;display:block}@media(max-width:560px){#palace .ttl{top:calc(env(safe-area-inset-top) + 54px)}#palace .tape{top:calc(env(safe-area-inset-top) + 104px)!important}}
+#palace .ttl{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 12px);text-shadow:0 1px 5px #000;pointer-events:none}#palace .ttl b{font-size:20px;display:block}#palace .clock{display:block;font-variant-numeric:tabular-nums}#palace .clock[hidden]{display:none}#palace .clock.low{color:#ff8a8a}@media(max-width:560px){#palace .ttl{top:calc(env(safe-area-inset-top) + 54px)}#palace .tape{top:calc(env(safe-area-inset-top) + 104px)!important}}
 @media(orientation:landscape){#palace.side,.sheet-bg.side{--w:min(50vw,560px)}#palace.side canvas{margin-left:var(--w);width:calc(100% - var(--w))}#palace.side .dot,#palace.side .btns,#palace.side .card_,#palace.side .tip{display:none}.sheet-bg.side{right:auto;width:var(--w)}.sheet-bg.side .sheet{width:100%;height:100%;max-height:none;border-radius:0}}
 .pal-map .sheet{width:min(1100px,100%)}.pal-map .sheet-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 14px;align-items:stretch}.pal-map .sheet-body>.sec,.pal-map .sheet-body>.row{grid-column:1/-1}
 #palace .btns{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:8px}#palace button{border:0;border-radius:999px;background:#0008;color:#fff;padding:9px 15px;font:600 14px/1 var(--font)}@media(max-width:560px){#palace .btns{gap:4px;right:8px}#palace .btns button{padding-left:7px;padding-right:7px}}
@@ -1397,7 +1397,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (d) { x = d.x + d.w.nx * 1.5; z = d.z + d.w.nz * 1.5; yaw = Math.atan2(d.w.nx, -d.w.nz) } else { x = 0; z = 5; yaw = 0 }
 			pitch = vx = vz = 0;
 		}
-		q$('.ttl').innerHTML = `<b${P.raw ? ' translate="no"' : ''}>${esc(P.name)}</b>${esc(guest ? `${guest.name}’s palace` : P.sub)}`; gather(P, stay); q$('[data-b=deco]').hidden = !!guest; lockBtn();
+		q$('.ttl').innerHTML = `<b${P.raw ? ' translate="no"' : ''}>${esc(P.name)}</b>${esc(guest ? `${guest.name}’s palace` : P.sub)}<span class="clock" translate="no" hidden></span>`; tick(); gather(P, stay); q$('[data-b=deco]').hidden = !!guest; lockBtn();
 		target = null; hud(); write(P).catch(e => console.warn(e)); if (P.tapes) warm(key); wake();
 		const tune = P.insts.length ? tuneOf(key) : ''; music.in(tune ? {tune, ...playedAs(key), band: P.insts.map(x => x[0]), at: P.insts.map(x => x.slice(1))} : null); muteBtn(); q$('[data-b=shop]').hidden = !!guest; q$('[data-b=gift]').hidden = !guest;
 	}
@@ -1812,7 +1812,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const xs = mouse ? [[['W', 'A', 'S', 'D'].map(key).join(''), 'Walk'], [key('Shift'), 'Run'], ['🖱', 'Look around: move the mouse'], [key('E'), 'Use what you’re looking at (or click)'], [key('M'), 'The map: go to any room'], [key('C'), 'Decorate the room'], [key('I'), 'What you’ve put away'], [key('B'), 'The shop'], [key('Esc'), 'Leave']]
 			: [['◐', 'Walk: drag with your left thumb'], ['◑', 'Look around: drag with your right thumb'], ...(canTilt() ? [['📱', L.still ? 'Look around by turning the phone: it’s off' : 'Or turn the phone: you look the same way']] : []), ['●', 'Tap something to use it']];
 		const turn = canTilt() ? `<p class="legend">${iOS && !L.still ? '<span>Your iPhone will ask about motion: tap Allow.</span> ' : ''}<span>To turn this on or off: the phone button at the top.</span></p>` : '';
-		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p>${turn}<div class="row"><button class="btn">Walk in</button></div>`);
+		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like. Every verse you read gives you ${stay.EACH} seconds here.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p>${turn}<div class="row"><button class="btn">Walk in</button></div>`);
 		s.querySelector('.btn').onclick = () => { s.close(); q$('canvas')?.focus(); if (canTilt() && !L.still) tryTilt() };
 	}
 	// Looking round by turning the phone: what it is, on or off; no: the phone isn't saying how it's turned, and what to do
@@ -2496,17 +2496,37 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 
 	function close() {
 		if (!el) return;
-		hush(); beings = []; lab = null; music.in(null);
+		clearInterval(ticking); pay(); hush(); beings = []; lab = null; music.in(null);
 		tape.stop(); document.exitPointerLock?.(); cancelAnimationFrame(raf); clearTimeout(rest); raf = rest = 0; keys.clear(); stick.id = null; stick.x = stick.y = edge = 0;
 		gl.getExtension('WEBGL_lose_context')?.loseContext(); el.remove(); el = place_ = target = carry = guest = null; notes = []; taped.clear(); going = false;
 		$('#palaceBtn').classList.toggle('lit', L.queue.length > 0);
 		backdrop.run(); tilt(false);
 	}
+	// ---- Your time in it: swipe.js's stay. Counted by the second while you can see it (not in the demo or the lab); when
+	// it's up you're out, once whatever's open over the room is closed ----
+	let ticking = 0, ticked = 0, owed = 0;
+	function timeUp() {
+		const s = sheet(stay.chapter() ? 'Your palace time is up' : 'Finish a chapter to go in', `${stay.chapter() ? '' : '<p>Finish any chapter, and palaces are open to you for 24 hours.</p>'}<p>Every verse you read gives you ${stay.EACH} seconds in the palace, yours or a friend’s. Unused time is gone after 24 hours.</p><div class="row"><button class="btn">Read</button></div>`);
+		s.querySelector('.btn').onclick = () => { s.close(); useReading() };
+	}
+	function tick() {
+		if (!el) return; const now = performance.now(), d = Math.min(2, (now - ticked) / 1000), c = q$('.clock'), free = demo || lab; ticked = now;
+		if (!free && !document.hidden) owed += d;
+		const was = stay.left(), left = was - owed; if (c) { c.hidden = !!free; const n = Math.max(0, Math.ceil(left)); c.textContent = `⏳ ${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; c.classList.toggle('low', left < 30) }
+		if (free) return;
+		if (left < 30 && left + d >= 30) toast('30 seconds left in the palace');
+		if (owed >= 10 || left <= 0) pay();
+		if (left <= 0 && !document.querySelector('.sheet-bg')) { close(); timeUp() }
+	}
+	const pay = () => { if (owed) { stay.spend(owed); owed = 0; persist() } };
+	document.addEventListener('visibilitychange', () => { if (document.hidden) pay() });
 	// In: to a book's room, the one you were last in, or the hall
 	async function open(key, opts = {}) {
 		if (el) return go(key || 'hall');
 		if ('demo' in opts) demo = opts.demo;
 		if (guest) demo = null;
+		if (!demo && (stay.left() < 1 || !stay.chapter())) { guest = null; notes = []; return timeUp() }
+		ticked = performance.now(); owed = 0;
 		if (!demo && !guest && !L.since && readTotal() > 200) given(); // (all you'd read before there was a palace)
 		shares.clear(); counts.clear(); mine = null;
 		if (!guest) { for (const q of ['queue', 'bag']) K()[q] = K()[q].filter(k => byKey(k)?.won); restock() }
@@ -2524,6 +2544,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		setup(); bind(cv); tilt(true); tiltBtn();
 		if (fresh) liftNew();
 		enter(key); q$('.veil').style.opacity = 0;
+		ticking = setInterval(tick, 1000);
 		arrive(); publish(); if (opts.lab || opts.shop) openLab(); if (opts.shop) { document.querySelector('.sheet-bg')?.close?.(); openShop() }
 		if (!demo && !guest) pastDeeds().catch(e => console.warn('What you’d done before:', e));
 		if (!mineShown()) petNews(); // (else once it's known what friends have fed them)
