@@ -461,7 +461,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	};
 	// The wings: [name, how many books, their corridor: walls, floor, ceiling; at its end, once all are read]
 	const WINGS = [['The Law', 5, 'sand#c8a070', 'sand', 'beams', 'tablets'], ['History', 12, 'stone#a89a88', 'tile#8a6a50', 'beams', 'crown'], ['Wisdom', 5, 'plaster#c8b078', 'mosaic#b08a50', 'flat', 'harp'],
-		['The Prophets', 5, 'marble#a8a0c0', 'marble', 'flat', 'coal'], ['The Twelve', 12, 'rock#a8805c', 'rock#a08a70', 'beams', 'scrolls'], ['Gospels & Acts', 5, 'plaster#e0cfa8', 'plank#8a6a48', 'beams', 'cross'],
+		['Major Prophets', 5, 'marble#a8a0c0', 'marble', 'flat', 'coal'], ['Minor Prophets', 12, 'rock#a8805c', 'rock#a08a70', 'beams', 'scrolls'], ['Gospels & Acts', 5, 'plaster#e0cfa8', 'plank#8a6a48', 'beams', 'cross'],
 		['Paul’s letters', 13, 'marble#d0b8a8', 'tile#9a4a40', 'flat', 'letter'], ['Letters & Revelation', 9, 'marble#b0c8c8', 'mosaic#6a8ab0', 'flat', 'jerusalem']];
 	// Your own wing: a room for each of your categories (cats(): 'my:' and its id), in one of these looks
 	const LOOKS = ['plaster#e6d8bc|plank|noon+beams||x candles', 'hedge|grass|dawn||x flowers', 'marble|mosaic#8aa0b0|gold+dome||x columns', 'cedar|plank#a87850|dusk+beams||x shelves', 'stone#b8b0a4|tile#7a8a6a|noon||x trellis', 'linen|straw|gold+tent||x pots'];
