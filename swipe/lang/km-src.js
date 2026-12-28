@@ -81,7 +81,7 @@ i18n.add({
 	'Nothing to review': 'គ្មានអ្វីត្រូវពិនិត្យ', 'Review people’s corrections': 'ពិនិត្យការកែរបស់អ្នកដទៃ',
 	'Sign in to see the corrections people suggest for your translations, before and after, and approve them or not.': 'ចូលគណនី ដើម្បីមើលការកែដែលអ្នកដទៃស្នើសម្រាប់ការបកប្រែរបស់អ្នក មុន និងក្រោយ ហើយយល់ព្រម ឬមិនយល់ព្រម។',
 	'Edits need the comments server': 'ការកែត្រូវការម៉ាស៊ីនមេមតិ', 'People’s corrections are shared there (Settings → Comments server).': 'ការកែរបស់អ្នកដទៃត្រូវបានចែករំលែកនៅទីនោះ (ការកំណត់ → ម៉ាស៊ីនមេមតិ)។',
-	'No more corrections or taggings to look at in {x}. (Your friends’ taggings come here, and changes people make to yours.) Thank you!': 'គ្មានការកែ ឬការភ្ជាប់ត្រូវមើលទៀតទេក្នុង {x}។ (ការភ្ជាប់របស់មិត្តអ្នកមកទីនេះ ព្រមទាំងការផ្លាស់ប្តូរដែលអ្នកដទៃធ្វើលើរបស់អ្នក។) សូមអរគុណ!',
+	'No more corrections, flagged verses or taggings to look at in {x}. (Your friends’ taggings come here, and changes people make to yours.) Thank you!': 'គ្មានការកែ ខដែលត្រូវការកែ ឬការភ្ជាប់ត្រូវមើលទៀតទេក្នុង {x}។ (ការភ្ជាប់របស់មិត្តអ្នកមកទីនេះ ព្រមទាំងការផ្លាស់ប្តូរដែលអ្នកដទៃធ្វើលើរបស់អ្នក។) សូមអរគុណ!',
 	'Sent to them to look at': 'បានផ្ញើទៅពួកគេដើម្បីមើល', 'Yours changed': 'របស់អ្នកបានផ្លាស់ប្តូរ',
 	// Tagging
 	'{n} of {m} Hebrew words linked': 'បានភ្ជាប់ពាក្យហេព្រើរ {n} នៃ {m}', '{n} of {m} Greek words linked': 'បានភ្ជាប់ពាក្យក្រិក {n} នៃ {m}', '{n} of {m} words linked': 'បានភ្ជាប់ពាក្យ {n} នៃ {m}',
@@ -330,5 +330,6 @@ i18n.add({
 	'Low': 'ទាប',
 	'Medium': 'មធ្យម',
 	'High': 'ខ្ពស់',
-	'The moving background and the Bible palace: lower is easier on the battery, higher is sharper and smoother.': 'ផ្ទៃខាងក្រោយដែលមានចលនា និងវិមានព្រះគម្ពីរ៖ ទាបជាងសន្សំថ្ម ខ្ពស់ជាងច្បាស់ និងរលូនជាង។'
+	'The moving background and the Bible palace: lower is easier on the battery, higher is sharper and smoother.': 'ផ្ទៃខាងក្រោយដែលមានចលនា និងវិមានព្រះគម្ពីរ៖ ទាបជាងសន្សំថ្ម ខ្ពស់ជាងច្បាស់ និងរលូនជាង។',
+	'Correct it, or say it needs correcting': 'កែវា ឬប្រាប់ថាវាត្រូវការកែ', 'Needs correction': 'ត្រូវការកែ', 'What’s wrong with it? (if you like)': 'មានអ្វីខុស? (បើចង់ប្រាប់)', 'Flag it': 'ដាក់សញ្ញា', 'Take it back': 'ដកវិញ', 'Flagged, for others to correct': 'បានដាក់សញ្ញា ដើម្បីឲ្យអ្នកដទៃកែ', 'Flagged, on this device': 'បានដាក់សញ្ញា នៅលើឧបករណ៍នេះ', 'Taken back': 'បានដកវិញ'
 });

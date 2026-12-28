@@ -48,6 +48,15 @@ CREATE TABLE IF NOT EXISTS edits ( -- a correction to a verse, in a translation:
 CREATE INDEX IF NOT EXISTS edits_chapter ON edits (b, c);
 CREATE INDEX IF NOT EXISTS edits_tr ON edits (tr, b, c, v);
 CREATE INDEX IF NOT EXISTS edits_device ON edits (device, ts);
+CREATE TABLE IF NOT EXISTS needs ( -- a verse flagged: it needs correcting, in a translation (why: '' if they didn't say); answered by a correction after it
+	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL,
+	why TEXT NOT NULL, name TEXT NOT NULL,
+	device TEXT NOT NULL, ip TEXT, ts INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (tr, b, c, v, device)
+);
+CREATE INDEX IF NOT EXISTS needs_chapter ON needs (b, c);
+CREATE INDEX IF NOT EXISTS needs_device ON needs (device, ts);
+CREATE INDEX IF NOT EXISTS needs_ip ON needs (ip, ts);
 CREATE TABLE IF NOT EXISTS edit_votes ( -- a correction approved (ok 1) or not (0), by someone else
 	edit INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (edit, device)

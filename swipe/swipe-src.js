@@ -774,18 +774,24 @@ function recordCard(i) {
 // ---- Edits: others' corrections in your translations, before and after; right approves, left rejects ----
 let edList = [];
 async function loadEdits() {
-	const trs = activeTexts().map(t => noteKey(t.path)).filter(k => !isMine(k)).join(',');
+	const trs = activeTexts().map(t => noteKey(t.path)).filter(k => !isMine(k)).join(','), of = e => activeTexts().find(t => noteKey(t.path) === e.tr && t.books.has(e.b));
+	// (the verses flagged: a card each, whoever flagged it)
+	const flagged = xs => { const m = new Map(); for (const x of xs.filter(of)) { const k = `${x.tr} ${x.b} ${x.c}:${x.v}`, o = m.get(k); o ? o.needs.push(x) : m.set(k, {...x, needs: [x]}) } return [...m.values()] };
+	edList = flagged(local.needs());
+	if (!server() || !S.auth) return;
+	const nr = await net(`${server()}/v1/needs?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()}).catch(() => null), needs = nr?.ok ? await nr.json() : [];
 	const r = await net(`${server()}/v1/review?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
 	const j = await r.json().catch(() => ({}));
 	if (!r.ok) throw new Error(j.error || r.status);
 	const tr = await net(`${server()}/v1/tagreview?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
 	const tj = tr.ok ? await tr.json() : [];
-	edList = [...tj.map(x => ({...x, tag: true})), ...j].filter(e => activeTexts().some(t => noteKey(t.path) === e.tr && t.books.has(e.b)));
+	edList = [...tj.map(x => ({...x, tag: true})), ...j].filter(of).concat(flagged([...local.needs(), ...needs]));
 }
 function editCard(i) {
 	const e = edList[i];
 	if (!e) return {kind: 'empty', ri: i};
 	if (e.tag) return {...e, kind: 'tagrev', ri: i, v1: e.v, v2: e.v, links: structuredClone(e.links), path: activeTexts().find(t => noteKey(t.path) === e.tr).path};
+	if (e.needs) return {...e, kind: 'need', review: true, ri: i, v1: e.v, v2: e.v, path: activeTexts().find(t => noteKey(t.path) === e.tr).path};
 	return {...e, kind: 'edit', review: true, ri: i, id: e.id, v1: e.v, v2: e.v, path: activeTexts().find(t => noteKey(t.path) === e.tr).path};
 }
 const LISTS = {review: i => reviewCard(i), record: recordCard, edits: editCard};
@@ -797,7 +803,6 @@ async function openList(m) {
 	speech.stop();
 	try {
 		if (m === 'record') await loadRecorded();
-		else if (!server() || !S.auth) return show({kind: 'empty', ri: 0}, 'in-book');
 		else await loadEdits();
 	} catch (e) { toast('Couldn’t load them: ' + e.message); if (m === 'record') rec = {...rec, list: []}; else edList = []; if (m === 'edits' && /sign in/i.test(e.message)) signOut() }
 	if (S.view === m) show(LISTS[m](0), 'in-book');
@@ -867,6 +872,7 @@ async function net(url, opts = {}) {
 		throw Object.assign(e, {offline: true});
 	}
 }
+const sameVerse = (x, y) => x.tr === y.tr && x.b === y.b && x.c === y.c && x.v === y.v;
 const local = {
 	get: () => load('swipe-social', {comments: [], likes: [], clikes: []}),
 	put: v => save('swipe-social', v),
@@ -876,7 +882,7 @@ const local = {
 		for (const l of d.likes.filter(l => l.b === b && l.c === c)) (likes[l.v1 + '-' + l.v2] ||= {v1: l.v1, v2: l.v2, n: 0, mine: true}).n++;
 		const notes = Object.fromEntries((d.nlikes || []).filter(id => id.includes(`:${b}.${c}.`)).map(id => [id, {n: 1, mine: true}]));
 		return {comments: d.comments.filter(x => x.b === b && x.c === c).map(x => ({...x, likes: d.clikes.includes(x.id) ? 1 : 0, liked: d.clikes.includes(x.id), mine: true})), likes: Object.values(likes), notes,
-			recordings: (d.recordings || []).filter(x => x.b === b && x.c === c).map(x => ({...x, mine: true})), edits: []};
+			recordings: (d.recordings || []).filter(x => x.b === b && x.c === c).map(x => ({...x, mine: true})), edits: [], needs: []};
 	},
 	like({b, c, v1, v2, comment, note}) {
 		const d = this.get();
@@ -904,6 +910,8 @@ const local = {
 		this.put(d);
 	},
 	edit() { /* (yours are kept in S.edits) */ },
+	needs() { return (this.get().needs || []).map(x => ({...x, mine: true})) },
+	need({off, ...x}) { const d = this.get(); d.needs = (d.needs || []).filter(o => !sameVerse(o, x)); if (!off) d.needs.push({...x, ts: Date.now()}); this.put(d) },
 	async delete({comment, recording}) {
 		const d = this.get(), k = comment ? 'comments' : 'recordings', id = comment || recording, x = (d[k] || []).find(x => x.id === id);
 		for (const k of [x?.audio, x?.master]) if (k) await blobs.del(k).catch(() => {});
@@ -996,6 +1004,7 @@ const social = {
 				const it = {...x, id: key, ts, mine: true, pending: true, likes: 0, name: x.name || myName(), ...(x.audio instanceof Blob && {audio: key.replace('out:', 'idb:out') + 'a'})};
 				if (path === 'comment') d.comments = [...d.comments, it];
 				if (path === 'recording') d.recordings = [...(d.recordings || []).filter(r => !(r.mine && r.tr === x.tr && r.v1 === x.v1 && r.v2 === x.v2)), it];
+				if (path === 'need') d.needs = [...(d.needs || []).filter(n => !(n.mine && sameVerse(n, x))), ...(x.off ? [] : [it])];
 			}
 			return d;
 		})());
@@ -1053,9 +1062,13 @@ const social = {
 		return {likes: likes.reduce((n, l) => n + l.n, 0), liked: likes.some(l => l.mine && l.v1 === card.v1 && l.v2 === card.v2),
 			comments: [...d.comments.filter(over).filter(m => myLangs().includes(langOf(m.tr || ''))), ...jotsOn(card)].sort((x, y) => x.ts - y.ts), notes: d.notes || {}, offline: d.offline,
 			views: d.seen, // (its chapter's)
-			recordings: (d.recordings || []).filter(over), edits: (d.edits || []).filter(e => e.v >= card.v1 && e.v <= card.v2 && !e.mine)};
+			recordings: (d.recordings || []).filter(over), edits: (d.edits || []).filter(e => e.v >= card.v1 && e.v <= card.v2 && !e.mine),
+			needs: needsIn(d, card).filter(x => activeTexts().some(t => noteKey(t.path) === x.tr))};
 	},
 };
+// Verses flagged as needing correction: a passage's, everyone's; those of a private Bible (and all, with no server) are only on this device
+const needsIn = (d, {b, c, v1, v2}) => [...d.needs || [], ...local.needs()].filter(x => x.b === b && x.c === c && x.v >= v1 && x.v <= v2);
+const need = async x => isMine(x.tr) ? local.need(x) : social.post('need', {...x, name: myName()});
 // A passage's recordings in a translation: yours first, then your friends', then the newest
 async function recordingsOf(card, path) {
 	const d = await social.chapter(card.b, card.c), tr = noteKey(path);
@@ -1281,6 +1294,7 @@ const ICON = {
 	pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
 	mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
 	marker: '<svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L11 18H6v-5zM6 18l-2 2h6M12 7l5 5"/></svg>',
+	flag: '<svg viewBox="0 0 24 24"><path d="M6 21V4M6 4.500c4-2.500 7 2.500 12 0v9c-5 2.500-8-2.500-12 0"/></svg>',
 	pencil: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></svg>',
 	tri: '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg>',
 	stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
@@ -1331,7 +1345,7 @@ async function passageEl(card) {
 			<button class="rec" title="Record it (read it aloud)"${card.rec ? ' hidden' : ''}>${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
 			<button class="hlb" title="Highlight words, in colours">${ICON.marker}<span>Highlight</span></button>
-			<button class="edt" title="Correct it">${ICON.pencil}<span>Edit</span></button>
+			<button class="edt" title="Correct it, or say it needs correcting">${ICON.pencil}<span>Edit</span><small class="nb fl"></small></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
 		<div class="stamp yes">${card.rec ? 'Skip' : card.review ? 'Later ♥' : 'Saved ♥'}</div><div class="stamp no">${card.rec ? 'Skip' : card.review ? 'Forget' : 'Other book'}</div>`;
@@ -1445,7 +1459,7 @@ async function tagEl(card) {
 			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
 			${built ? `<div class="ed-who">✓ <b>${esc(label(path))}</b> is tagged already: its words come linked to the ${heb ? 'Hebrew' : 'Greek'} by its own Strong’s numbers. Nothing to tag here. To tag, read a translation without them (Settings → Bibles).</div>` : ''}
 			<div class="tg-verse scroll"></div>
-			<div class="tg-tools"><button class="edtag" title="Correct the verse">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
+			<div class="tg-tools"><button class="edtag" title="Correct it, or say it needs correcting">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
 			<div class="tg-orig scroll" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
 		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="metarow"><div class="meta"></div></div></div>
@@ -1559,6 +1573,22 @@ async function editEl(card) {
 	el.querySelector('.judge .yes').onclick = () => go('save');
 	return el;
 }
+// A verse flagged as needing correction: who by, and why; correcting it answers it
+const needsHtml = xs => xs.map(x => `<div class="need">${ICON.flag}<span><b>${x.mine ? 'You' : esc(x.name || 'Anonymous')}</b> <small>${ago(x.ts)}</small>${x.why ? `<br><span class="plain" translate="no">${esc(x.why)}</span>` : ''}</span>${x.mine ? '<button class="undo unflag">Take it back</button>' : ''}</div>`).join('');
+async function needEl(card) {
+	const {b, c, v} = card, t = texts.get(card.path), x = verseIn(t, await t.chapter(b, c), b, c, v), el = document.createElement('div');
+	el.className = 'card editcard';
+	el.innerHTML = `<div class="head"><div class="prog"><span class="pb"><em>To review</em><small>${card.ri + 1} of ${edList.length}</small></span></div>
+			<button class="refbtn">${avatar(b)}<span><b>${esc(bookName(b))} <span class="ref">${refText(b, c, v, v)}</span></b> <small>${esc(label(card.path))}</small></span></button></div>
+		<div class="card-body scroll"><div class="sec">Needs correction</div><div class="diff">${esc(spoken(x?.text || ''))}</div>${needsHtml(card.needs)}</div>
+		<div class="judge"><button class="skip">Skip</button><button class="yes">Correct it</button></div>
+		<div class="stamp yes">Skip</div><div class="stamp no">Skip</div>`;
+	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
+	el.querySelector('.skip').onclick = () => go('up');
+	el.querySelector('.judge .yes').onclick = () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: card.path}, card.path);
+	el.querySelector('.unflag')?.addEventListener('click', async () => { try { await need({tr: card.tr, b, c, v, off: true}); social.cache.delete(`${b} ${c}`); go('up') } catch (e) { toast(e.message) } });
+	return el;
+}
 // Two texts, word by word (the longest run in common kept): before with what went <del>, after with what came <ins>
 function diffWords(a, b, lang) {
 	const seg = new Intl.Segmenter(lang, {granularity: 'word'}), split = s => [...seg.segment(s)].map(x => x.segment);
@@ -1622,6 +1652,7 @@ async function fillCounts(el, card) {
 	el.querySelector('.cmt .n').textContent = s.comments.length;
 	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
+	el.querySelector('.edt .fl').innerHTML = s.needs.length ? `${ICON.flag}${s.needs.length}` : '';
 	el.querySelector('.edt span').textContent = ne ? `${ne} edit${ne === 1 ? '' : 's'}` : 'Edit';
 	if (card.rec) { // Yours, how many others have recorded, and this verse's voices to hear (yours first)
 		const n = rec.others.size, k = `${card.b} ${card.c}:${card.v1}`;
@@ -1932,13 +1963,13 @@ async function show(card, enter = 'in-up') {
 	card.t0 = performance.now();
 	if (card.kind === 'passage' && !card.review) seen(card.b);
 	if (card.kind === 'passage' && !card.review && !card.ad && !inList()) { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
-	if ((card.kind === 'passage' && !card.rec && S.view !== 'tag') || card.kind === 'edit' || card.kind === 'tagrev') views(card); // (Review's: each time)
+	if ((card.kind === 'passage' && !card.rec && S.view !== 'tag') || card.kind === 'edit' || card.kind === 'need' || card.kind === 'tagrev') views(card); // (Review's: each time)
 	if (card.kind === 'passage' && !inList()) S.readAt = {at: ['b', 'c', 'v1', 'v2'].every(k => S.readAt?.[k] === card[k]) ? S.readAt.at : Date.now(), b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
 	persist();
 	if (card.kind === 'empty') { speech.stop(); return showEmpty() }
 	backdrop.set(themeOf(card.b, card.c));
 	const tagging = card.kind === 'tagrev' || (card.kind === 'passage' && S.view === 'tag');
-	const el = card.kind === 'edit' ? await editEl(card) : tagging ? await tagEl(card) : await passageEl(card);
+	const el = card.kind === 'edit' ? await editEl(card) : card.kind === 'need' ? await needEl(card) : tagging ? await tagEl(card) : await passageEl(card);
 	if (current !== card) return;
 	deck.querySelectorAll('.card').forEach(c => c.remove());
 	el.style.visibility = 'hidden';
@@ -1965,7 +1996,7 @@ function showEmpty() {
 		const [h, p] = R ? [rec.list.length ? 'That’s all of them' : 'All recorded', rec.list.length ? `You went through all ${rec.list.length.toLocaleString()} verses still to record.` : `Every verse of ${label(activeTr())} has your voice. Thank you!`]
 			: !server() ? ['Edits need the comments server', 'People’s corrections are shared there (Settings → Comments server).']
 			: !S.auth ? ['Review people’s corrections', 'Sign in to see the corrections people suggest for your translations, before and after, and approve them or not.']
-			: [edList.length ? 'That’s all of them' : 'Nothing to review', `No more corrections or taggings to look at in ${esc(trs)}. (Your friends’ taggings come here, and changes people make to yours.) Thank you!`];
+			: [edList.length ? 'That’s all of them' : 'Nothing to review', `No more corrections, flagged verses or taggings to look at in ${esc(trs)}. (Your friends’ taggings come here, and changes people make to yours.) Thank you!`];
 		el.innerHTML = `<div class="card-body"><h2>${h}</h2><div class="hint">${p}</div><div class="row" style="justify-content:center">
 			${!R && server() && !S.auth ? '<button class="pill in">Sign in</button>' : `<button class="pill again">${R ? 'Start again' : 'Look again'}</button>`}<button class="pill read">Read</button></div></div>`;
 		el.querySelector('.in')?.addEventListener('click', async () => { if (await signIn()) openList(S.view) });
@@ -2796,7 +2827,23 @@ async function openEdit(card, want) {
 	let tr = ts.find(t => t.path === (want || card.tr))?.path || activeText(b).path;
 	const s = sheet(`Edit · ${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {foot: '<div class="compose"><span class="legend">{Braces}: words the translators added</span><button class="post">Save</button></div>'});
 	const body = s.querySelector('.sheet-body');
-	const d = await social.chapter(b, c, true);
+	let d = await social.chapter(b, c, true);
+	// Under each verse: who's said it needs correcting, and a button to say so (what's typed above stays)
+	const flags = x => {
+		const v = +x.dataset.v, k = noteKey(tr), xs = needsIn(d, {b, c, v1: v, v2: v}).filter(n => n.tr === k), el = x.querySelector('.needs');
+		const post = async (o, said) => {
+			try {
+				if (!isMine(tr) && !await ready()) return;
+				await need({tr: k, b, c, v, ...o}); d = await social.chapter(b, c, true); if (el.isConnected) flags(x); toast(said);
+				if (current?.kind === 'passage' && !current.rec && S.view !== 'tag') fillCounts(deck.querySelector('.card:last-child'), current);
+			} catch (e) { toast('Couldn’t send it: ' + e.message) }
+		};
+		el.innerHTML = needsHtml(xs) + (xs.some(n => n.mine) ? '' : `<button class="undo flagit">${ICON.flag}<span>Needs correction</span></button>
+			<form hidden><input maxlength="300" placeholder="What’s wrong with it? (if you like)"><button class="btn">Flag it</button></form>`);
+		const f = el.querySelector('form'), bt = el.querySelector('.flagit');
+		if (f) { bt.onclick = () => { bt.hidden = true; f.hidden = false; f.firstElementChild.focus() }; f.onsubmit = e => { e.preventDefault(); post({why: f.firstElementChild.value.trim()}, isMine(tr) || !social.shared() ? 'Flagged, on this device' : 'Flagged, for others to correct') } }
+		el.querySelector('.unflag')?.addEventListener('click', () => post({off: true}, 'Taken back'));
+	};
 	const draw = async () => {
 		const t = texts.get(tr), ch = await t.chapter(b, c), k = noteKey(tr);
 		body.innerHTML = (ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${esc(x.path)}">${esc(label(x.path))}</button>`).join('')}</div>` : '') + vs.map(v => {
@@ -2805,7 +2852,8 @@ async function openEdit(card, want) {
 			return `<div class="edit" data-v="${v}"><div class="sec">${esc(label(tr))}${vs.length > 1 ? ` · ${v}` : ''}${mine != null ? ' · ✎ yours' : ''}</div>
 				${o?.from != null ? `<div class="orig">${esc(label(S.collabs[tr].base))}: ${esc(spoken(o.from))}</div>` : ''}
 				<textarea rows="3" data-orig="${esc(o?.text || '')}"${o?.from != null ? ' placeholder="Your translation"' : ''}>${esc(mine ?? o?.text ?? '')}</textarea>
-				${mine != null ? `<div class="orig">Was: ${o?.html || ''} <button class="undo">Put it back</button></div>` : ''}
+				${mine != null ? `<div class="orig">Was: ${o?.html || ''} <button class="undo back">Put it back</button></div>` : ''}
+				<div class="needs"></div>
 				${others.map(e => `<div class="comment"><div class="av" style="background:hsl(${hue(e.name)} 55% 48%)">${esc((e.name || '?')[0].toUpperCase())}</div>
 					<div class="c-main"><div class="c-name">${esc(e.name || 'Anonymous')}<small>${ago(e.ts)}${e.up || e.down ? ` · ✓ ${e.up} · ✗ ${e.down}` : ''}</small></div><div class="c-text plain">${esc(e.text)}</div><button class="use" data-t="${esc(e.text)}">Use this</button></div></div>`).join('')}
 			</div>`;
@@ -2813,7 +2861,8 @@ async function openEdit(card, want) {
 		body.querySelectorAll('.trp').forEach(x => x.onclick = () => { tr = x.dataset.p; draw() });
 		body.querySelectorAll('.edit').forEach(x => {
 			const ta = x.querySelector('textarea');
-			x.querySelector('.undo')?.addEventListener('click', () => { ta.value = ta.dataset.orig });
+			flags(x);
+			x.querySelector('.back')?.addEventListener('click', () => { ta.value = ta.dataset.orig });
 			x.querySelectorAll('.use').forEach(u => u.onclick = () => { ta.value = u.dataset.t });
 		});
 	};
@@ -2830,6 +2879,7 @@ async function openEdit(card, want) {
 		persist(); s.close();
 		if (current === card) show(card, 'in-book');
 		try {
+			for (const x of changed) if (x.next) local.need({tr: noteKey(tr), b, c, v: x.v, off: true}); // (corrected: a flag kept on this device is answered)
 			if (isMine(tr)) return toast('Saved on this device');
 			for (const x of changed) await social.post('edit', {b, c, v: x.v, tr: noteKey(tr), text: x.next || '', name: myName()});
 			toast(social.shared() ? 'Saved, and sent for the translators' : 'Saved on this device');

@@ -35,7 +35,7 @@ these stop working too. A forgotten one is reset with a code by email, if they g
 Without `GOOGLE_CLIENT_ID` there's no signing in: anyone can post, under whatever name they type, each copy of the
 app known by a random device id. Either way a person (or an address) can only post so much in an hour.
 
-A server from before friend requests, syncing, translations made together, visiting palaces or changing comments (December 2026) needs their tables, before the new `worker.js` is deployed. `schema.sql`
+A server from before friend requests, syncing, translations made together, visiting palaces, changing comments or flagging verses (December 2026) needs their tables, before the new `worker.js` is deployed. `schema.sql`
 only adds what's missing: `npx wrangler d1 execute peakslab-swipe --remote --file schema.sql`, then `npx wrangler deploy`
 
 ## Set it up
@@ -77,6 +77,8 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - `POST /v1/comment {b, c, v1, v2, name, text, d}`; spoken, a multipart form with `tr`, `dur` (seconds) and `audio` (the file) too
 - `POST /v1/recording` (multipart) `{b, c, v1, v2, tr, name, dur, d, audio}`
 - `POST /v1/edit {b, c, v, tr, text, name, d}` (empty `text`: taken back)
+- `POST /v1/need {b, c, v, tr, why, name, d}`: a verse flagged, that it needs correcting (`off: true`: taken back);
+  `GET /v1/needs?tr=km-ulb`: a translation's, not corrected since (`[{tr, b, c, v, why, name, ts, mine}]`)
 - `POST /v1/views {views: [[b, c], ...], d}`: chapters looked at; `GET /v1/chapter` has how many times: `seen`
 - Friends (signed in): `POST /v1/progress {progress}`, `POST /v1/follow {code, off}`, `GET /v1/friends` → `{me, friends: [{code, name, picture, progress, ts}]}`. Adding a code makes friends both ways; removing, too.
   Each person gets a friend code the first time their progress is sent.
@@ -129,6 +131,7 @@ npx wrangler d1 execute peakslab-swipe --remote --command "SELECT id, b, c, v1, 
 npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE comments SET hidden = 1 WHERE id = 123"
 npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE recordings SET hidden = 1 WHERE id = 45"
 npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE edits SET hidden = 1 WHERE id = 67"
+npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE needs SET hidden = 1 WHERE tr = 'km-ulb' AND b = 'gen' AND c = 1 AND v = 1"
 npx wrangler d1 execute peakslab-swipe --remote --command "UPDATE users SET banned = 1 WHERE email = 'spammer@example.com'"
 ```
 
