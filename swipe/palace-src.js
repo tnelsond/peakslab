@@ -611,7 +611,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		king: ['The King Shall Come', 'John Wyeth, 1813', 60, 84, 'YEdEfEgEiCgCfEdCbCYEYEdEfEgEiEkMgCiCkElCkCiEgEfEdCbCYEYEdEfEgCdCfEdM.YEYEYEYEZEbEYEUEYEWEbEYEbEbMbEbEZEdEZEWEYEYEYEYEbEYEYEUM.MEYEWEUEREPETEUETEREYEUETEUMUEUEREREREPCRCTEUEUCWCYEWEUEPERM.MEUETEREKEMEMEREPENEMEREPEIMMCKCIEKCMCNEKEPEMERERCTCUEPEIEMEFM']
 	};
 	for (const [id, g] of Object.entries(GOODS)) if (id[0] === 'i') { const f = g[3], k = id === 'i.organ' ? .55 : .7; g[2] *= k; g[3] = () => at(0, 0, 0, 0, k, f) } // (instruments: about as big as the rest)
-	const priceOf = id => id.startsWith('t.') ? TUNES[id.slice(2)][2] : GOODS[id][1], nameOf = id => id.startsWith('t.') ? TUNES[id.slice(2)][0] : GOODS[id][0];
+	const DEAR = 4, priceOf = id => DEAR * (id.startsWith('t.') ? TUNES[id.slice(2)][2] : GOODS[id][1]), nameOf = id => id.startsWith('t.') ? TUNES[id.slice(2)][0] : GOODS[id][0];
 
 	const swirlUp = () => { for (let i = 0; i < 12; i++) ball(.12 * Math.sin(i), 1.6 + i * .17, .12 * Math.cos(i), .1 + i * .012, 0xb8b0c0, SOFT, undefined, undefined, 5) };
 	const dead = () => { rods([[0, 0, 0], [.1, .8, 0], [0, 1.5, .1], [.1, 2, 0]], .13, 0x4a4038, PLANK, .03); for (const [y, x, z] of [[.8, .7, .2], [1.1, -.6, .3], [1.3, .3, -.6], [1.5, -.3, -.3]]) rods([[.05, y, 0], [x * .6, y + .25, z * .6], [x, y + .7, z]], .05, 0x4a4038, PLANK, .01) };
@@ -1645,13 +1645,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// A thing you buy is one thing, in one place: another place, another of it. Kept in S.bought, on all your devices; where it
 	// stands, with the rest of the palace (key: "shop <which> <what>") ----
 	const buys = () => demo ? trial.bought ||= {} : S.bought ||= {}, spend = o => { buys()[o.id || newId()] = {...o, id: undefined, ts: Date.now()}; if (!demo) persist() };
-	const cash = () => demo ? 20000 - Object.values(buys()).reduce((n, x) => n + x.cost, 0) : purse().left;
+	const cash = () => demo ? 80000 - Object.values(buys()).reduce((n, x) => n + x.cost, 0) : purse().left;
 	const owns = id => id.startsWith('t.') && !priceOf(id) || Object.values(buys()).some(x => x.i === id);
 	const money = n => `$${Math.floor(n).toLocaleString('en')}`;
 	const boughtThings = () => (guest ? Object.keys(guest.d.put).filter(k => k.startsWith('shop ')) : Object.entries(buys()).filter(([, x]) => /^[ioy]\./.test(x.i)).map(([id, x]) => `shop ${id} ${x.i}`)).map(key => ({key, good: key.split(' ')[2]})).filter(x => GOODS[x.good]?.[3])
 		.map(x => ({...x, mid: x.good, name: GOODS[x.good][0], inst: x.good[0] === 'i' && x.good.slice(2), toy: x.good[0] === 'y' && GOODS[x.good][4], sub: x.good[0] === 'i' ? 'An instrument' : x.good[0] === 'y' ? 'A toy for your pet' : 'From the shop', won: 1}));
 	// What a thing's worth sold: half its price; what you've earned, by how much it took
-	const worth = o => o.good ? Math.floor(priceOf(o.good) / 2) : o.crown ? 100 : o.wing ? 300 : o.mid ? 60 : o.spot ? {2: 50, 3: 100, 7: 200}[o.key.at(-1)] : home(o.key) === 'hall' ? 40 * (o.level || 1) : 20;
+	const worth = o => o.good ? Math.floor((buys()[o.key.split(' ')[1]]?.cost ?? 0) / 2) : o.crown ? 100 : o.wing ? 300 : o.mid ? 60 : o.spot ? {2: 50, 3: 100, 7: 200}[o.key.at(-1)] : home(o.key) === 'hall' ? 40 * (o.level || 1) : 20;
 	const soldOff = o => { if (guest) return false; const x = buys()['sold:' + o.key]; return !!x && x.cost < 0 && (o.level || 1) <= (x.l || 1) }; // (a better one earned since: that's yours)
 	function sell(o) { spend({id: 'sold:' + o.key, i: 'sold', cost: -worth(o), l: o.level || 1}); unbag(o.key); delete K().put[o.key]; keep() }
 	// (what you've bought and is nowhere: put away. On another of your devices, that's all of it)
