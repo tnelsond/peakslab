@@ -2456,7 +2456,7 @@ async function voicesOf(c, t) {
 }
 // Holding Listen: its options (speed, repeat, stop after, a sleep timer), the order, and this passage's voices (one
 // tapped plays now, and is kept to on the cards after)
-const RATES = [.6, .8, 1, 1.2, 1.5, 2], SLEEP = [0, 5, 15, 30, 60];
+const RATES = [.6, .8, 1, 1.2, 1.5, 2], SLEEP = [0, 5, 15, 30];
 async function openListen(card) {
 	const s = sheet('Listening', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	const chip = (cls, v, on, l) => `<button class="chip ${cls}${on ? ' on' : ''}" data-v="${v}">${l}</button>`;
@@ -2497,10 +2497,12 @@ async function openListen(card) {
 // ---- Listening: the verse read aloud (the speech the phone has), then on to the next by itself ----
 // In the translation you choose (Settings: one of those you read); its language from its file's name
 // (km-ulb: Khmer). Long verses in sentences (some speech stops after a while otherwise). The screen
-// stays on while it reads.
+// stays on while it reads. It reads on for half an hour at most, then asks if you're still there: what it reads
+// counts as read, so someone has to be listening.
+const AWAKE = 30 * 60e3;
 const speech = (() => {
 	const syn = window.speechSynthesis, rec = new Audio();
-	let on = false, card = null, lock = null, voices = [], who = '', kind = '', sleepT = null, sleepAt = 0, toldNoVoice = false; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
+	let on = false, card = null, lock = null, voices = [], who = '', kind = '', sleepT = null, sleepAt = 0, begun = 0, toldNoVoice = false; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
 	const loadVoices = () => { voices = syn?.getVoices() || [] };
 	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
 	const lang = p => p.split('/').pop().split('-')[0];
@@ -2553,13 +2555,21 @@ const speech = (() => {
 			syn.speak(u);
 		});
 	}
+	// Half an hour of it: paused at the next passage, till you say you're there
+	function still() {
+		if (on) return;
+		const s = sheet('Still listening?', '<div class="empty">It pauses after 30 minutes.</div><div class="row" style="justify-content:center"><button class="btn resume">Resume</button></div>');
+		s.querySelector('.resume').onclick = () => { s.close(); if (!on) speech.toggle() };
+	}
 	// At the end of card c's: again (Repeat), stop (Stop after this), or on to the next card
 	const nextOf = c => () => {
 		if (!on || card !== c || current !== c) return;
 		stock(c.b, c.c, c.v1, c.v2, {rec: 'r', bible: 'b'}[kind] || 'p'); persist(); // (heard)
+		const over = Date.now() - begun >= AWAKE; // (looked at as each passage ends: the phone may be asleep, and its timers late)
+		if (over) { stop(); setTimeout(still, 700) }
 		if (S.loop) return setTimeout(() => { if (on && card === c && current === c) say(c) }, 600);
 		if (S.listenStop) return stop();
-		setTimeout(() => { if (on && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350);
+		setTimeout(() => { if ((on || over) && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350);
 	};
 	function stop() { if (!on) return; on = false; syn?.cancel(); rec.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; clearTimeout(sleepT); sleepT = null; sleepAt = 0; button() }
 	return {
@@ -2600,7 +2610,7 @@ const speech = (() => {
 			if (on) return stop();
 			player.stop();
 			bibleAudio.unlock(); bless(rec); // (in the tap: phones play sound only from one)
-			on = true; button();
+			on = true; begun = Date.now(); button();
 			try { lock = await navigator.wakeLock?.request('screen') } catch (e) { /* not here */ }
 			say(current);
 		},

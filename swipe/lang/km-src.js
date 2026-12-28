@@ -331,5 +331,6 @@ i18n.add({
 	'Medium': 'មធ្យម',
 	'High': 'ខ្ពស់',
 	'The moving background and the Bible palace: lower is easier on the battery, higher is sharper and smoother.': 'ផ្ទៃខាងក្រោយដែលមានចលនា និងវិមានព្រះគម្ពីរ៖ ទាបជាងសន្សំថ្ម ខ្ពស់ជាងច្បាស់ និងរលូនជាង។',
-	'Correct it, or say it needs correcting': 'កែវា ឬប្រាប់ថាវាត្រូវការកែ', 'Needs correction': 'ត្រូវការកែ', 'What’s wrong with it? (if you like)': 'មានអ្វីខុស? (បើចង់ប្រាប់)', 'Flag it': 'ដាក់សញ្ញា', 'Take it back': 'ដកវិញ', 'Flagged, for others to correct': 'បានដាក់សញ្ញា ដើម្បីឲ្យអ្នកដទៃកែ', 'Flagged, on this device': 'បានដាក់សញ្ញា នៅលើឧបករណ៍នេះ', 'Taken back': 'បានដកវិញ'
+	'Correct it, or say it needs correcting': 'កែវា ឬប្រាប់ថាវាត្រូវការកែ', 'Needs correction': 'ត្រូវការកែ', 'What’s wrong with it? (if you like)': 'មានអ្វីខុស? (បើចង់ប្រាប់)', 'Flag it': 'ដាក់សញ្ញា', 'Take it back': 'ដកវិញ', 'Flagged, for others to correct': 'បានដាក់សញ្ញា ដើម្បីឲ្យអ្នកដទៃកែ', 'Flagged, on this device': 'បានដាក់សញ្ញា នៅលើឧបករណ៍នេះ', 'Taken back': 'បានដកវិញ',
+	'Still listening?': 'នៅស្តាប់ឬទេ?', 'It pauses after 30 minutes.': 'វាផ្អាកក្រោយ ៣០ នាទី។', 'Resume': 'បន្ត'
 });
