@@ -1012,7 +1012,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// and gold, and gold with jewels and a light round it; the thing itself bigger each time
 	// (a big thing: on the floor, as it is; the great tree smaller under a roof)
 	function onStand({thing, mid, level = 0, best}, h, roof) {
-		if (mid) return at(0, 0, 0, 0, roof && mid === 'bigtree' ? .6 : 1, () => (MID[mid] || GOODS[mid][3])());
+		if (mid) return at(0, 0, 0, 0, roof && mid === 'bigtree' ? .6 : 1, () => MID[mid] ? MID[mid]() : GOODS[mid][3]());
 		const [c, m, cap, cm] = [[0xb8aea0, MARBLE, AU, GOLD], [0x8a8176, BLOCK, 0x9c9184, BLOCK], [0x98a0ac, MARBLE, AG, GOLD], [WHITE, MARBLE, AU, GOLD], [AU, GOLD, AU, GOLD]][best ? 4 : level], w = 1 + Math.max(0, level - 1) * .08;
 		cyl(0, 0, 0, .52 * w, .46 * w, .1, dim(c, .8), m, 12); cyl(0, .1, 0, .4 * w, .4 * w, h - .16, c, m, 12); cyl(0, h - .06, 0, .46 * w, .46 * w, .06, cap, cm, 14);
 		if (level > 1) cyl(0, .1, 0, .46 * w, .42 * w, .06, cap, cm, 14);
@@ -1812,7 +1812,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const xs = mouse ? [[['W', 'A', 'S', 'D'].map(key).join(''), 'Walk'], [key('Shift'), 'Run'], ['🖱', 'Look around: move the mouse'], [key('E'), 'Use what you’re looking at (or click)'], [key('M'), 'The map: go to any room'], [key('C'), 'Decorate the room'], [key('I'), 'What you’ve put away'], [key('B'), 'The shop'], [key('Esc'), 'Leave']]
 			: [['◐', 'Walk: drag with your left thumb'], ['◑', 'Look around: drag with your right thumb'], ...(canTilt() ? [['📱', L.still ? 'Look around by turning the phone: it’s off' : 'Or turn the phone: you look the same way']] : []), ['●', 'Tap something to use it']];
 		const turn = canTilt() ? `<p class="legend">${iOS && !L.still ? '<span>Your iPhone will ask about motion: tap Allow.</span> ' : ''}<span>To turn this on or off: the phone button at the top.</span></p>` : '';
-		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like. Every verse you read gives you ${stay.EACH} seconds here, added when you finish a chapter.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p>${turn}<div class="row"><button class="btn">Walk in</button></div>`);
+		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like. Every verse you read gives you ${stay.EACH} seconds here, and every verse you listen to ${stay.EACH / 2}, added when you finish a chapter.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p>${turn}<div class="row"><button class="btn">Walk in</button></div>`);
 		s.querySelector('.btn').onclick = () => { s.close(); q$('canvas')?.focus(); if (canTilt() && !L.still) tryTilt() };
 	}
 	// Looking round by turning the phone: what it is, on or off; no: the phone isn't saying how it's turned, and what to do
@@ -2507,7 +2507,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	let ticking = 0, ticked = 0, owed = 0;
 	const mins = s => { const n = Math.max(0, Math.ceil(s)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}` };
 	function timeUp() {
-		const w = stay.waiting(), s = sheet('Finish a chapter to go in', `${w ? `<p><b translate="no">⏳ ${mins(w)}</b> <span>waiting for you: finish a chapter to add it</span></p>` : ''}<p>Every verse you read gives you ${stay.EACH} seconds in the palace, yours or a friend’s, added when you finish a chapter. Unused time is gone 24 hours later.</p><div class="row"><button class="btn">Read</button></div>`);
+		const w = stay.waiting(), s = sheet('Finish a chapter to go in', `${w ? `<p><b translate="no">⏳ ${mins(w)}</b> <span>waiting for you: finish a chapter to add it</span></p>` : ''}<p>Every verse you read gives you ${stay.EACH} seconds in the palace, yours or a friend’s, and every verse you listen to ${stay.EACH / 2}, added when you finish a chapter. Unused time is gone 24 hours later.</p><div class="row"><button class="btn">Read</button></div>`);
 		s.querySelector('.btn').onclick = () => { s.close(); useReading() };
 	}
 	function tick() {
