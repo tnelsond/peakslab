@@ -83,6 +83,8 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - Friends (signed in): `POST /v1/progress {progress}`, `POST /v1/follow {code, off}`, `GET /v1/friends` → `{me, friends: [{code, name, picture, progress, ts}]}`. Adding a code makes friends both ways; removing, too.
   Each person gets a friend code the first time their progress is sent.
 - Translating together: `GET /v1/collabs`, `POST /v1/collab {name, lang, base}` → `{id}`. A collaborative translation's verses are corrections (`POST /v1/edit` with `tr` its id), the most approved one shown.
+- The palace's shop (signed in): `GET /v1/deeds` → `[[kind, tr, b, c, "1-3"]]`: the verses you've commented on, recorded, corrected or flagged (what they earned is
+  counted by the app). `POST /v1/gift {code, n}`: n of your dollars to a friend (1 to 1000 at once, 5000 a day); pretend money, taken off yours by the app
 - Syncing (signed in): `GET /v1/state` → `{data, ts}`, `POST /v1/state {data, base, progress}` → `{ts}` (or 409 if another device saved since `base`: the app merges again). What you've read, kept for your other devices.
 - Friend requests (signed in): `/v1/friends` also has `requests: [{ref, name, picture, mutual}]` (who's asked you) and
   `suggested: [{ref, name, picture, mutual, asked}]` (friends' friends, then people who've posted lately).

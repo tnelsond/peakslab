@@ -44,8 +44,12 @@
 //   POST /v1/palace  {data} (signed in): yours, for your friends to visit; null: not any more
 //   POST /v1/note    {code, room, text} (signed in) -> {id}: a message in a friend's palace (or yours, without a code): room
 //                                     'guests' (the guestbook: its text can be empty), a book's board, or 'pet' (a chapter fed to theirs)
+//   POST /v1/gift    {code, n} (signed in): n of your palace dollars to a friend (1 to 1000; 5000 a day): a note in their palace, in 'gift', only they get.
+//                                     (The app counts them, and takes these off yours)
 //   GET  /v1/activity?code=CODE (signed in; yours or a friend's) -> [{kind, id, tr, b, c, v1, v2, text, audio, dur, ts}]: what they've
 //                                     posted, the newest first (kind: comment, recording, tag or edit; at most 300)
+//   GET  /v1/deeds (signed in) -> [[kind, tr, b, c, "1-1,3-5"]]: the verses you've commented on (each time), recorded, corrected or
+//                                     flagged, a chapter each: what the app counts its palace dollars from
 //   GET  /v1/tags?tr=km-ulb&b=gen&c=1&d= -> [{id, v, links, name, ts, mine}]: a chapter's taggings (its words linked to the
 //                                     Hebrew or Greek: links {"0": [2, 3]}: the original's word 0 is the translation's words 2 and 3)
 //                                     (and cut: [12]: where its words were cut further, in the verse's text: the pieces numbered)
@@ -350,6 +354,12 @@ export default {
 				) ORDER BY ts DESC LIMIT 300`).bind(who).all();
 				return json(req, r.results.map(x => ({...x, id: String(x.id)})));
 			}
+			if (req.method === 'GET' && url.pathname === '/v1/deeds') { // The verses you've commented on, recorded, corrected, flagged
+				if (!user) return bad(req, 'Sign in first', 401);
+				const of = (kind, tr, vs, table) => `SELECT '${kind}' AS kind, ${tr} AS tr, b, c, group_concat(${vs}) AS vs FROM ${table} WHERE device = ?1 AND hidden = 0 GROUP BY 2, b, c`;
+				const r = await db.prepare([of('comment', "''", 'v1', 'comments'), of('recording', 'tr', "v1 || '-' || v2", 'recordings'), of('edit', 'tr', 'v', 'edits'), of('need', 'tr', 'v', 'needs')].join(' UNION ALL ')).bind(user.id).all();
+				return json(req, r.results.map(x => [x.kind, x.tr, x.b, x.c, x.vs]));
+			}
 			if (req.method === 'GET' && url.pathname === '/v1/palace') { // A friend's palace (or yours), and what's been written in it
 				if (!user) return bad(req, 'Sign in first', 401);
 				const code = url.searchParams.get('code'), who = code ? await friend(db, user.id, code) : user.id;
@@ -369,7 +379,7 @@ export default {
 				}
 				// (what friends have fed their pets, for 30 days: whole for them, among the notes; a visitor's told when each was fed, and what only if it was by them)
 				const fed = theirs ? ns.results.filter(x => x.room === 'pet').map(x => { const [, pet, ...what] = x.text.split(' '); return [pet, x.ts, x.mine ? what.join(' ') : ''] }) : undefined;
-				if (theirs) ns.results = ns.results.filter(x => x.room !== 'pet');
+				if (theirs) ns.results = ns.results.filter(x => x.room !== 'pet' && x.room !== 'gift');
 				if (room) ns.results = ns.results.filter(x => x.room === (room === 'hall' ? 'guests' : room));
 				return json(req, {name: u.results[0]?.name || '', fed, data: room && data ? walls : data, notes: ns.results.filter(x => !theirs || data && !closed.includes(x.room)).map(x => ({...x, id: String(x.id), mine: !!x.mine}))});
 			}
@@ -520,6 +530,17 @@ export default {
 				if (await over(db, 'notes', d, ip, now, LIMIT.notes)) return bad(req, 'Too many messages for now: try again later', 429);
 				const r = await db.prepare('INSERT INTO notes (owner, room, name, text, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(owner, room, user.name, text, d, ip, now).run();
 				return json(req, {ok: true, id: String(r.meta?.last_row_id ?? '')});
+			}
+			if (url.pathname === '/v1/gift') { // Palace dollars for a friend
+				if (!user) return bad(req, 'Sign in first', 401);
+				const n = +p.n, to = await friend(db, user.id, String(p.code || ''));
+				if (!to || to === user.id) return bad(req, 'Not your friend', 404);
+				if (!Number.isInteger(n) || n < 1 || n > 1000) return bad(req, '$1 to $1,000 at a time');
+				const had = await db.prepare("SELECT SUM(CAST(text AS INTEGER)) AS n FROM notes WHERE device = ? AND ts > ? AND room = 'gift'").bind(d, now - 864e5).first();
+				if ((had.n || 0) + n > 5000) return bad(req, 'Enough for today', 429);
+				if (await over(db, 'notes', d, ip, now, LIMIT.notes)) return bad(req, 'Too many messages for now: try again later', 429);
+				await db.prepare("INSERT INTO notes (owner, room, name, text, device, ip, ts) VALUES (?, 'gift', ?, ?, ?, ?, ?)").bind(to, user.name, String(n), d, ip, now).run();
+				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/collab') { // A translation made together, started
 				const name = String(p.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), lang = String(p.lang || ''), base = String(p.base || '');

@@ -392,11 +392,12 @@ function stock(b, c, v1, v2, by) { // (by: whose voice: b the audio Bible's, p t
 }
 function markRead(b, c, v1, v2, count = true, st = S) {
 	const book = st.read[b] ||= {};
-	const set = new Set(expand(book[c]));
+	const set = new Set(expand(book[c])), idle = count && speech.idle(b, c, v1);
 	for (const v of versesOf(b, c)) if (v >= v1 && v <= v2) {
 		if (count) {
 			const k = `${b} ${c}:${v}`, d = today();
 			if (st.readDay?.day !== d) st.readDay = {day: d, k: []}; // (read again: counted once a day)
+			if (idle && (!set.has(v) || !st.readDay.k.includes(k))) { const o = S.idle ||= {}; o[S.device] = {n: (o[S.device]?.n || 0) + 1, ts: Date.now()} }
 			if (set.has(v) && !st.readDay.k.includes(k)) st.again[k] = (st.again[k] || 0) + 1;
 			if (!st.readDay.k.includes(k)) st.readDay.k.push(k);
 			st.days[d] = (st.days[d] || 0) + 1;
@@ -669,6 +670,7 @@ async function nextCard(card, how) {
 		return reviewCard((card.ri ?? -1) + 1);
 	}
 	if (S.view === 'edits') {
+		if (/^(edit|tagrev)$/.test(card.kind) && how !== 'up') deed('review', card.tr || '', card.b, card.c, card.v1);
 		if (card.kind === 'edit' && how !== 'up') social.post('review', {edit: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
 		if (card.kind === 'tagrev' && how !== 'up' && !card.dirty) social.post('tagreview', {tag: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
 		return editCard((card.ri ?? -1) + 1);
@@ -1012,6 +1014,7 @@ const social = {
 	// (no connection, or others waiting before it: into the outbox, sent when there is one)
 	async post(path, body, opts) {
 		const r = await this.sendOr(path, body, opts);
+		if (DEEDS[path]?.(body)) persist();
 		if (/^(comment|recording|tag|edit)$/.test(path)) earn({did: path});
 		return r;
 	},
@@ -1792,6 +1795,53 @@ function progress() {
 		today: R.days[today()] || 0, streak, books: seq.filter(b => isDone(b, R)).length, at: R.readAt ? `${R.readAt.b} ${R.readAt.c}:${R.readAt.v1}` : '',
 		tagPct: +bibleTotal(T).toFixed(3), tagWeek: week(T)};
 }
+// ---- Palace dollars, to spend in its shop: what each thing you do is worth (reading: $1 a verse, and again each time it's
+// read again). S.deeds: {"recording km-ulb gen 1": "1-3"}: what you've done, and in which verses of a chapter: each counts once,
+// whatever's undone later or done again, on whichever device (a second comment on verse 3: 1003). S.bought: {id: {i: what,
+// cost (less than 0: sold), ts}}; S.gifts: {id: {n, by, ts}}: what friends gave you; S.idle: {device: {n, ts}}: verses only
+// listened to, nobody touching the phone (a third of a dollar each) ----
+const WORTH = {made: 20, edit: 10, tag: 5, recording: 3, need: 3, comment: 2, review: 1, hl: 1, saved: 1};
+const kindOf = (kind, tr) => kind === 'edit' && /-co[a-z2-9]{6}$/.test(tr) ? 'made' : kind; // (a verse of a translation made together: a new one)
+function deed(kind, tr, b, c, vs) { // (vs: "3" or "3-5")
+	const k = [kindOf(kind, tr), ...(tr ? [tr] : []), b, c].join(' '), D = S.deeds ||= {}, was = D[k] || '';
+	D[k] = ranges(new Set([...expand(was), ...expand(String(vs))]));
+	return D[k] !== was;
+}
+function commented(b, c, v, n) { // (n: how many you've written there, in all; else one more)
+	const had = expand(S.deeds?.[`comment ${b} ${c}`]).filter(x => x % 1000 === v).length;
+	for (let i = had; i < (n ?? had + 1); i++) deed('comment', '', b, c, v + i * 1000);
+}
+const DEEDS = { // (what's sent, as it counts)
+	comment: x => commented(x.b, x.c, x.v1), recording: x => deed('recording', x.tr, x.b, x.c, `${x.v1}-${x.v2}`),
+	edit: x => x.text && deed('edit', x.tr, x.b, x.c, x.v), need: x => !x.off && deed('need', x.tr, x.b, x.c, x.v),
+};
+function purse() {
+	let more = false;
+	for (const k in S.hl || {}) { const m = /^\S+ (\S+) (\d+):(\d+)$/.exec(k); if (m) more = deed('hl', '', m[1], m[2], m[3]) || more }
+	for (const x of Object.values(trackOf('read').liked || {})) more = deed('saved', '', x.b, x.c, `${x.v1}-${x.v2}`) || more;
+	if (more) persist();
+	const n = Object.fromEntries(Object.keys(WORTH).map(k => [k, 0]));
+	for (const [k, vs] of Object.entries(S.deeds || {})) { const w = k.split(' ')[0]; if (w in n) n[w] += expand(vs).length }
+	n.tag = Object.values(S.tagRead || {}).reduce((m, bs) => m + Object.values(bs).reduce((m, cs) => m + Object.values(cs).reduce((m, r) => m + expand(r).length, 0), 0), 0); // (tagging's progress says so already)
+	const sum = (o, k) => Object.values(o || {}).reduce((m, x) => m + (+x[k] || 0), 0), idle = sum(S.idle, 'n'), gifts = sum(S.gifts, 'n');
+	const read = progress().reads - Math.ceil(idle * 2 / 3), all = read + Object.keys(n).reduce((m, k) => m + n[k] * WORTH[k], 0) + gifts, spent = sum(S.bought, 'cost');
+	return {n: {read, ...n}, gifts, all, left: Math.max(0, all - spent)};
+}
+// What you'd posted before there was a shop (or on a device that didn't count them): asked for once
+async function pastDeeds() {
+	const who = S.auth?.id;
+	if (!who || !server() || S.deedsOf === who) return false;
+	const r = await net(`${server()}/v1/deeds`, {headers: authed()});
+	if (!r.ok) return false;
+	const xs = await r.json();
+	if (S.auth?.id !== who) return false;
+	for (const [kind, tr, b, c, vs] of xs) {
+		if (kind === 'comment') { const n = {}; for (const v of vs.split(',')) n[v] = (n[v] || 0) + 1; for (const v in n) commented(b, c, +v, n[v]) }
+		else deed(kind, tr, b, c, vs);
+	}
+	S.deedsOf = who; persist();
+	return true;
+}
 // ---- Your reading on every device (signed in): each track's verses read, times again, days, places, saved
 // verses, kept on the server; the server's merged with this device's (verses read: both; counts: the higher;
 // places, saves: the newer; a book started again: its reading from before forgotten) and sent back ----
@@ -1812,14 +1862,14 @@ function mergeTrack(L, R) {
 		if ((gone[k] || 0) < v.at && (!o || v.step > o.step || (v.step === o.step && v.due > o.due))) liked[k] = v;
 	}
 	const readAt = (R.readAt?.at || 0) > (L.readAt?.at || 0) && ok(R, R.readAt.b) ? R.readAt : L.readAt || null;
-	Object.assign(L, {read, pos, liked, gone, since, readAt, again: max(L.again, R.again, k => ok(L, byBook(k)) && ok(R, byBook(k))), days: max(L.days, R.days, d => d >= today(60))});
+	Object.assign(L, {read, pos, liked, gone, since, readAt, again: max(...[L, R].map(x => Object.fromEntries(Object.entries(x.again || {}).filter(([k]) => ok(x, byBook(k)))))), days: max(L.days, R.days, d => d >= today(60))});
 }
 const readTotal = () => Object.values(trackOf('read').read || {}).reduce((n, b) => n + Object.values(b).reduce((m, r) => m + expand(r).length, 0), 0);
 const sync = (() => {
 	let busy = null;
-	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard']; // (the last four: the palace's pets)
+	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard', 'bought', 'gifts', 'idle']; // (pets to heard: the palace's pets; then its shop's: purse())
 	const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => a < z ? -1 : a > z)) : v); // (the same, in any order)
-	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}, ...Object.fromEntries(NEWER.map(k => [k, S[k] || {}]))}); // (tagging's progress: by translation)
+	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}, deeds: S.deeds || {}, ...Object.fromEntries(NEWER.map(k => [k, S[k] || {}]))}); // (tagging's progress: by translation)
 	// S.synced: what the server had when last asked or sent (ts), and this device's then (h: its hash): the same, nothing's sent
 	// or asked. (Kept in S: if S wasn't saved, nor was this, and the server's is asked for again, not written over)
 	const EVERY = 290e3;
@@ -1848,6 +1898,7 @@ const sync = (() => {
 			for (const t of ['read', 'tag']) if (data?.[t]) mergeTrack(ownTrack(t), data[t]);
 			for (const [k, read] of Object.entries(data?.tagRead || {})) { const x = {read: S.tagRead[k] || {}}; mergeTrack(x, {read}); S.tagRead[k] = x.read }
 			for (const k of NEWER) S[k] = newer(S[k], data?.[k]);
+			for (const [k, vs] of Object.entries(data?.deeds || {})) (S.deeds ||= {})[k] = ranges(new Set([...expand(S.deeds[k]), ...expand(vs)]));
 			linkTag();
 			const now = mine(), changed = canon(now) !== was;
 			if (changed) {
@@ -2077,6 +2128,7 @@ function showEmpty() {
 		tr.querySelectorAll('[data-w][data-hl]').forEach(w => (by[w.dataset.hl] ||= []).push(+w.dataset.w));
 		for (const c in by) by[c] = ranges(by[c]);
 		Object.keys(by).length ? S.hl[k] = by : delete S.hl[k];
+		if (S.hl[k]) deed('hl', '', card.b, card.c, +tr.closest('.verse').dataset.v);
 		persist(); palaceSoon();
 		const body = deck.querySelector('.card:last-child .card-body'); // (drawn again: the spaces between highlighted words too)
 		if (body && current === card) body.innerHTML = (await verseBlocks(card.b, card.c, card.v1, card.v2, card.tr)).html;
@@ -2538,10 +2590,11 @@ async function openListen(card) {
 // (km-ulb: Khmer). Long verses in sentences (some speech stops after a while otherwise). The screen
 // stays on while it reads. It reads on for half an hour at most, then asks if you're still there: what it reads
 // counts as read, so someone has to be listening.
-const AWAKE = 30 * 60e3;
+const AWAKE = 30 * 60e3, ALONE = 3 * 60e3; // (ALONE: listening so long with nothing touched, what's read counts less: purse())
 const speech = (() => {
 	const syn = window.speechSynthesis, rec = new Audio();
-	let on = false, card = null, lock = null, voices = [], who = '', kind = '', sleepT = null, sleepAt = 0, begun = 0, toldNoVoice = false; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
+	let on = false, card = null, lock = null, voices = [], who = '', kind = '', sleepT = null, sleepAt = 0, begun = 0, touched = Date.now(), idled = '', toldNoVoice = false; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
+	for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { touched = Date.now() }, {capture: true, passive: true});
 	const loadVoices = () => { voices = syn?.getVoices() || [] };
 	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
 	const lang = p => p.split('/').pop().split('-')[0];
@@ -2604,6 +2657,7 @@ const speech = (() => {
 	const nextOf = c => () => {
 		if (!on || card !== c || current !== c) return;
 		stock(c.b, c.c, c.v1, c.v2, {rec: 'r', bible: 'b'}[kind] || 'p'); persist(); // (heard)
+		idled = Date.now() - touched > ALONE ? `${c.b} ${c.c} ${c.v1}` : '';
 		const over = Date.now() - begun >= AWAKE; // (looked at as each passage ends: the phone may be asleep, and its timers late)
 		if (over) { stop(); setTimeout(still, 700) }
 		if (S.loop) return setTimeout(() => { if (on && card === c && current === c) say(c) }, 600);
@@ -2613,6 +2667,7 @@ const speech = (() => {
 	function stop() { if (!on) return; on = false; syn?.cancel(); rec.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; clearTimeout(sleepT); sleepT = null; sleepAt = 0; button() }
 	return {
 		get on() { return on },
+		idle: (b, c, v1) => on && idled === `${b} ${c} ${v1}`, // (that passage: only listened to)
 		get sleepAt() { return sleepAt },
 		// Stop in min minutes (0: no timer)
 		sleep(min) { clearTimeout(sleepT); sleepT = null; sleepAt = 0; if (min) { sleepAt = Date.now() + min * 6e4; sleepT = setTimeout(() => { stop(); toast('Sleep timer: stopped') }, min * 6e4) } },
@@ -2904,6 +2959,7 @@ async function openEdit(card, want) {
 			if (e.vote != null) e[e.vote ? 'up' : 'down']--;
 			if (next != null) e[next ? 'up' : 'down']++;
 			e.vote = next; votes(el);
+			if (next != null) deed('review', noteKey(tr), b, c, e.v);
 			try { await social.post('review', {edit: e.id, ok: next == null ? null : !!next}) } catch (x) { Object.assign(e, was); votes(el); toast('Couldn’t send it: ' + x.message) }
 		});
 	};
@@ -3699,8 +3755,8 @@ setTimeout(() => {
 		}
 		if (!S.helped) help(); else askNotes();
 		here.check();
-		const pal = new URLSearchParams(location.search).get('palace'); // (?palace: straight in; =demo: as if everything were read; =animaltest: so, and a pretend pet to try everything with)
-		if (pal != null) { $('#help')?.remove(); openPalace(CANON.includes(pal) ? pal : pal === 'animaltest' ? 'hall' : undefined, pal === 'demo' ? {demo: 'all'} : pal === 'animaltest' ? {demo: 'all', lab: true} : {}) }
+		const pal = new URLSearchParams(location.search).get('palace'); // (?palace: straight in; =demo: as if everything were read; =animaltest: so, and a pretend pet to try everything with; =shoptest: so, and pretend money)
+		if (pal != null) { $('#help')?.remove(); openPalace(CANON.includes(pal) ? pal : /test$/.test(pal) ? 'hall' : undefined, pal === 'demo' ? {demo: 'all'} : pal === 'shoptest' ? {demo: 'all', shop: true} : pal === 'animaltest' ? {demo: 'all', lab: true} : {}) }
 		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 		keepOffline().catch(e => console.warn('Keeping it offline:', e));

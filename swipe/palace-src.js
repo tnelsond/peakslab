@@ -13,7 +13,7 @@
 // made smaller if frames come slowly, 30 a second at most, and drawn less often when you stand still.
 const Palace = (() => {
 	// ---- Materials (the shader's) ----
-	const PLAIN = 0, BLOCK = 1, TILE = 2, PLANK = 3, SOFT = 4, WATER = 5, FIRE = 6, SKY = 7, MARBLE = 8, CLOTH = 9, GOLD = 10, DOOR = 11, GLOW = 12, STILL = 13, REED = 14, COAT = 15, COATED = 1 << 24; // (STILL: water in something, without WATER's waves; COAT: a pet's, whatever is of a colour with COATED in it)
+	const PLAIN = 0, BLOCK = 1, TILE = 2, PLANK = 3, SOFT = 4, WATER = 5, FIRE = 6, SKY = 7, MARBLE = 8, CLOTH = 9, GOLD = 10, DOOR = 11, GLOW = 12, STILL = 13, REED = 14, HERRING = 16, GLASS = 17, STARRY = 18, PAPERED = 19, HEXA = 20, BRICK = 21, CHECKS = 22, COAT = 15, COATED = 1 << 24; // (STILL: water in something, without WATER's waves; COAT: a pet's, whatever is of a colour with COATED in it)
 	const VS = `#version 300 es
 layout(location=0) in vec3 a; layout(location=1) in vec4 b; uniform mat4 V; uniform vec4 o, mv, pet; out vec3 p, r; out vec3 c; flat out int m;
 void main() { r = (a - vec3(0, pet.x, 0)) * pet.y; p = vec3(mv.z * a.x + mv.w * a.z + mv.x, a.y, mv.z * a.z - mv.w * a.x + mv.y); c = b.rgb * b.rgb; m = int(b.a * 255. + .5); vec3 q = p; if (m == 5) q.y += .03 * sin(o.x * 1.3 + a.x * 2. + a.z * 1.7); gl_Position = V * vec4(q, 1); }`; // (mv: what's carried, or a pet: where, and its turn's cos and sin; r: on the pet itself: pet: how far off the ground, 1 over its size, its own number, its pattern)
@@ -72,6 +72,20 @@ void main() {
 		if (b < .085 && !flatt) g = vec3(.62, .42, .24) * (.55 + .5 * abs(sin(q.x * 40. + b * 60.))); else if (b < .12 && !flatt) g *= .6;
 		k *= g; }
 	else if (m == 15) k = coat();
+	else if (m == 16) { // (parquet, in zigzags)
+		float x = q.x * 3., i = floor(x), y = q.y * 5. + (mod(i, 2.) < .5 ? fract(x) : 1. - fract(x)) * 1.7; k *= (.68 + .5 * h(vec2(i, floor(y)))) * (.86 + .28 * n(vec2(x * 3. + y * 2., y * 7.))) * (1. - .55 * far * line(vec2(fract(x), fract(y)), vec2(.02, .06))); gl = .12; }
+	else if (m == 17) { // (stained glass: lit from behind, leads between)
+		vec2 g = q * 2.6, f = fract(g), id; float d1 = 9., d2 = 9.; for (int a = -1; a < 2; a++) for (int b = -1; b < 2; b++) { vec2 o = vec2(a, b), s = floor(g) + o, e = o + vec2(h(s), h(s + 41.)) * .8 + .1 - f; float d = dot(e, e); if (d < d1) { d2 = d1; d1 = d; id = s; } else if (d < d2) d2 = d; }
+		float r = h(id + 7.); vec3 g3 = .5 + .5 * cos(6.283 * (r + vec3(0., .33, .67))); k *= mix(vec3(.75, .6, .42), g3 * g3 * 1.15, .62 + .25 * h(id + 3.)) * (.8 + .3 * n(q * 12.)) * smoothstep(.02, .09, sqrt(d2) - sqrt(d1));
+		O = vec4(sqrt(k * (1. - .85 * dk)), 1); return; }
+	else if (m == 18) { // (gold stars, near and far)
+		k *= .75 + .5 * n(q * 1.3); vec2 g = q * 3.4, i = floor(g), f = fract(g) - .5 - (vec2(h(i + 3.), h(i + 9.)) - .5) * .5; float r = h(i), s = abs(f.x) + abs(f.y) + 3.5 * min(abs(f.x), abs(f.y)); float a = smoothstep(.05, 0., s - .1 - .26 * r) * step(.45, r); k = mix(k, vec3(1., .72, .25), a * far); gl = .2 + a; }
+	else if (m == 19) { // (wallpaper: leaves in rows, paler)
+		vec2 g = q * vec2(1.7, 1.25), f; g.x += .5 * mod(floor(g.y), 2.); f = fract(g) - .5; f.x = abs(f.x); float a = smoothstep(.03, 0., length(f * vec2(1.5, 1.)) - .3 - .07 * cos(6. * atan(f.x, f.y))), b = smoothstep(.02, 0., abs(length(f * vec2(1.7, 1.)) - .17 - .03 * cos(8. * atan(f.x, f.y))) - .018); k *= 1. + far * (.42 * a - .5 * b) + .05 * sin(q.x * 160.) * far; }
+	else if (m == 20) { // (six-sided tiles)
+		vec2 g = q * 3.6, s = vec2(1., 1.732), a = mod(g, s) - s * .5, b = mod(g - s * .5, s) - s * .5, e = dot(a, a) < dot(b, b) ? a : b, i = g - e, w = abs(e); float d = .5 - max(w.x, dot(w, s * .5)), r = h(floor(i * 2. + .5)); k *= (.62 + .6 * r) * (1. - .55 * far * smoothstep(.05, .02, d)); gl = .3; }
+	else if (m == 21) { vec2 b = q * vec2(4.4, 13.); b.x += .5 * mod(floor(b.y), 2.); k = mix(k * (.72 + .5 * h(floor(b))) * (.85 + .3 * n(q * 30.)), vec3(.52, .48, .42), far * line(fract(b), vec2(.03, .09))); }
+	else if (m == 22) { vec2 b = floor(q * 4.); k *= mod(b.x + b.y, 2.) < .5 ? mix(.65, .3, far) : 1.; gl = .25; }
 	else if (m == 0) k *= .93 + .1 * n(q * 14.) * far;
 	vec3 w = lamp - p; float a = dot(w, w);
 	vec3 l = (amb * (.72 + .28 * N.y) + sunC * max(dot(N, sun), 0.) * .9) * (1. - .93 * dk) + vec3(1., .78, .5) * max(dot(N, w) / sqrt(a), 0.) * mix(2.2 / (1. + a * .1), (1.5 + .12 * sin(o.x * 9.) * sin(o.x * 5.3)) / (1. + a * .55), dk);
@@ -177,6 +191,7 @@ precision mediump float; in vec2 u; uniform sampler2D T; uniform float l; out ve
 	// The beasts: [colour, height at the shoulder, half its length, how deep in the chest, neck: up, forward, how thick (of
 	// its chest); head: how long, how thick; its muzzle's colour, its feet's; ears: how long, how far out, how far up]
 	const BEASTS = {
+		camel: [0xc79a5c, .8, .34, .17, .34, .26, .6, .27, .08, 0xe0c08a, 0x5a4028, .07, .4, .8], leopard: [0xdca44a, .56, .37, .145, .08, .16, .72, .16, .092, 0xf4e2c0, 0xdca44a, .055, .6, .85], unicorn: [0xf6f2f8, .82, .4, .165, .38, .24, .62, .3, .085, 0xf0d8e0, 0xc8a850, .1, .3, 1], behemoth: [0x6c7078, .76, .52, .3, 0, .2, .85, .3, .16, 0x8a8c92, 0x3a3a40, .08, .9, .3],
 		bear: [0x5e4030, .56, .38, .2, .06, .15, .72, .2, .11, 0xa8876a, 0x241a14, .06, .45, .7], lamb: [0xf0ebe0, .46, .24, .15, .1, .1, .5, .17, .062, 0xd9c9b4, 0x4a4038, .1, .9, -.25], ram: [0xe3d6bc, .56, .3, .18, .1, .13, .55, .21, .078, 0xb9a486, 0x4a4038, .08, .9, -.3],
 		goat: [0x8d6a4c, .56, .29, .14, .2, .14, .5, .2, .062, 0xd8c6a8, 0x2c241e, .12, .95, -.1], donkey: [0x8b8582, .68, .34, .155, .25, .19, .58, .27, .08, 0xe8e2d8, 0x2c2826, .23, .3, 1],
 		horse: [0x9a5a32, .82, .4, .17, .38, .24, .62, .31, .085, 0x4a2c1c, 0x1e1a18, .1, .3, 1], calf: [AU, .58, .32, .17, .13, .17, .62, .21, .085, 0xffd060, 0xd89a28, .11, 1, .05],
@@ -184,7 +199,7 @@ precision mediump float; in vec2 u; uniform sampler2D T; uniform float l; out ve
 	// (200 to 300 triangles each)
 	// (o, a pet's: {p: its own numbers, cs: its colours, step: how far its feet are forward, more: what's added to it})
 	function beast(kind, o_ = {}) {
-		const [c0, h, l, r, up, fw, nk, hl, hr, muz, foot, el_, ex, ey] = o_.p || BEASTS[kind], [c, c2, c3, c4] = o_.cs || [c0, c0, c0, c0], g_ = o_.step || 0, is = (...k) => k.includes(kind), m = is('calf') ? GOLD : PLAIN, y = h - r, paw = is('lion', 'bear'); open_ = true;
+		const [c0, h, l, r, up, fw, nk, hl, hr, muz, foot, el_, ex, ey] = o_.p || BEASTS[kind], [c, c2, c3, c4] = o_.cs || [c0, c0, c0, c0], g_ = o_.step || 0, like = {camel: 'donkey', leopard: 'lion', unicorn: 'horse', behemoth: 'bear'}[kind] || kind, is = (...k) => k.includes(like), m = is('calf') ? GOLD : PLAIN, y = h - r, paw = is('lion', 'bear'); open_ = true;
 		// Its body, from the rump to the breast (wool: in lumps); its neck; its head, from the back of it to the muzzle
 		const hump = is('ox', 'bear') ? .06 : 0, tuck = is('lion', 'deer', 'goat', 'horse') ? .02 : 0;
 		if (is('lamb', 'ram')) for (const [u, v, q] of [[-.62, .08, 1.12], [.02, .18, 1.2], [.6, .1, 1.1]]) ball(0, y + v * r, u * l, q * r, [c4, c2, c][u < 0 ? 0 : u < .5 ? 1 : 2], SOFT, undefined, undefined, 6);
@@ -223,7 +238,7 @@ precision mediump float; in vec2 u; uniform sampler2D T; uniform float l; out ve
 		if (is('goat')) rods([H(.75), [0, H(.75)[1] - .13, H(.75)[2] - .005]].map(([x, y, z]) => [x, y - .03, z]), .03, 0xe0d2b8, SOFT, 0, 3);
 		if (is('ox')) rods([[0, y + r * .1, l * .98], [0, y - r * .55, l * .95], [0, y - r * .75, l * .5]], [.05, .06, .01], c, m, 0, 3);
 		// (a lion's: a ruff of points, long and short, round its face, and down its breast)
-		if (is('lion')) {
+		if (kind === 'lion') {
 			const e = H(0), p = i => { const t = i * Math.PI / 8, q = hr * (i % 2 ? 1.75 : 2.35); return [q * Math.sin(t), e[1] - .02 + q * 1.05 * Math.cos(t), e[2] - (i % 2 ? .02 : .06)] };
 			for (let i = 0; i < 16; i++) { tri([0, e[1], e[2] + .07], p(i), p(i + 1), ink(i & 2 ? 0x6b3d18 : 0x7f4a1e, SOFT)); tri([0, e[1] - .02, e[2] - .2], p(i), p(i + 1), ink(0x5a3214, SOFT)) }
 			ball(0, y + r * .1, l * .92, r * .8, 0x6b3d18, SOFT, r * 1.1, r * .6, 5);
@@ -465,11 +480,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		['f3', 'cord', 'A cord of three strands', 'friends', '3 friends', 3], ['f7', 'vine', 'The branches', 'friends', '7 friends', 7], ['f12', 'stones', 'Twelve stones', 'friends', '# friends', 12, 40, 70],
 		['saved', 'heart', 'Hidden in your heart', 'saved', '# verses saved', 10, 100, 500, 1000], ['marked', 'rainbow', 'Your colours', 'marked', '# verses highlighted', 10, 100, 500, 1000], ['said', 'letter', 'A word in season', 'comments', '# comments', 10, 50, 250],
 		['voice', 'cassette', 'Your voice', 'recordings', '# verses recorded', 10, 100, 1000], ['herald', 'trumpet', 'A herald', 'recordings', '# verses recorded', 500, 2000, 7000], ['tags', 'keys', 'The translator’s keys', 'tags', '# verses tagged', 10, 100, 1000], ['build', 'cornerstone', 'A master builder', 'tags', '# verses tagged', 500, 2000, 7000], ['edits', 'plumb', 'A true line', 'edits', '# verses corrected', 10, 50, 250]];
-	const WALLS = {hedge: [0x4a7a3c, SOFT], rock: [0x8a7560, SOFT], sand: [0xc9a066, BLOCK], stone: [0xa39c92, BLOCK], ruin: [0xc8a46c, BLOCK], cloth: [0xa04a3a, CLOTH], linen: [0xe0d0b0, CLOTH], reed: [0xb8a868, REED], plaster: [0xd8c4a0, PLAIN], cedar: [0x9a5a34, PLANK], plank: [0x7d5733, PLANK], marble: [0xe6e0d6, MARBLE], glazed: [0x2f5aa8, BLOCK], gold: [0xe0a840, GOLD], ribs: [0xa04848, SOFT], cloudwall: [0xf0f2fa, SOFT], jewels: [0x70c8c0, GOLD]};
-	const FLOORS = {grass: [0x6a9a48, SOFT], sand: [0xd8b47a, SOFT], soft: [0x8a6a45, SOFT], rock: [0x9a8a74, SOFT], tile: [0x8a6a50, TILE], mosaic: [0xb08a50, TILE], marble: [0xe6e0d6, MARBLE], plank: [0x8a6a48, PLANK], straw: [0xd0ac58, SOFT], flesh: [0x9a4038, SOFT], wet: [0x4a7088, WATER], cloudfloor: [0xf4f6ff, SOFT], glass: [0x68b8d0, WATER]};
+	const WALLS = {hedge: [0x4a7a3c, SOFT], rock: [0x8a7560, SOFT], sand: [0xc9a066, BLOCK], stone: [0xa39c92, BLOCK], ruin: [0xc8a46c, BLOCK], cloth: [0xa04a3a, CLOTH], linen: [0xe0d0b0, CLOTH], reed: [0xb8a868, REED], plaster: [0xd8c4a0, PLAIN], cedar: [0x9a5a34, PLANK], plank: [0x7d5733, PLANK], marble: [0xe6e0d6, MARBLE], glazed: [0x2f5aa8, BLOCK], gold: [0xe0a840, GOLD], ribs: [0xa04848, SOFT], cloudwall: [0xf0f2fa, SOFT], jewels: [0x70c8c0, GOLD],
+		brick: [0xa8523c, BRICK], damask: [0x8a3444, PAPERED], tilework: [0x2a8a92, HEXA], starry: [0x1b2a60, STARRY], glass: [0xf0e4d0, GLASS]}; // (these: the shop's)
+	const FLOORS = {grass: [0x6a9a48, SOFT], sand: [0xd8b47a, SOFT], soft: [0x8a6a45, SOFT], rock: [0x9a8a74, SOFT], tile: [0x8a6a50, TILE], mosaic: [0xb08a50, TILE], marble: [0xe6e0d6, MARBLE], plank: [0x8a6a48, PLANK], straw: [0xd0ac58, SOFT], flesh: [0x9a4038, SOFT], wet: [0x4a7088, WATER], cloudfloor: [0xf4f6ff, SOFT], glass: [0x68b8d0, WATER], checks: [0xe6dcc8, CHECKS], parquet: [0xa8723c, HERRING], comb: [0xc88a4a, HEXA], stars: [0x1b2a60, STARRY], lights: [0xe0d4c0, GLASS]};
 	// Sky: [overhead, at the horizon, the sun's light, light from all round, the sun's height, its stars, how thick the air is]
 	const SKIES = {noon: [0x3f86d8, 0xbcd8ee, 0xfff0d8, 0x9aa8b8, .9, 0, .006], dawn: [0x5a8ad0, 0xffd0a0, 0xffd8a8, 0xa09aa8, .35, 0, .01], dusk: [0x3a3a78, 0xf09060, 0xffb070, 0x88809a, .25, .3, .01], night: [0x070b24, 0x24305c, 0x8aa0d8, 0x59648c, .7, 1, .008], red: [0x5a2a38, 0xe07848, 0xffa070, 0x967a78, .3, 0, .014],
-		storm: [0x1c222e, 0x59646f, 0x8a98a8, 0x747d8a, .8, 0, .022], gold: [0xc88a38, 0xffe8b0, 0xffe0a0, 0xb8a080, .6, 0, .008], aurora: [0x0a1238, 0x3a9a88, 0xa0e8d8, 0x6a88a0, .6, 1, .006], deep: [0x1a0a10, 0x6a2a2c, 0xd08070, 0x90686a, .8, 0, .02]};
+		storm: [0x1c222e, 0x59646f, 0x8a98a8, 0x747d8a, .8, 0, .022], gold: [0xc88a38, 0xffe8b0, 0xffe0a0, 0xb8a080, .6, 0, .008], aurora: [0x0a1238, 0x3a9a88, 0xa0e8d8, 0x6a88a0, .6, 1, .006], deep: [0x1a0a10, 0x6a2a2c, 0xd08070, 0x90686a, .8, 0, .02],
+		winter: [0xa8bcd0, 0xeef4fa, 0xe8f0ff, 0xa8b4c4, .35, 0, .016], rose: [0x8a5a98, 0xffb8c8, 0xffc0c8, 0xb094a8, .3, .15, .009], moon: [0x122048, 0x5878b0, 0xc0d4ff, 0x7484a8, .75, .7, .006]};
 
 	// What stands in a room whatever you've read: in the middle (the first), or along its edge (edge: for each corner)
 	const lectern = () => {
@@ -504,9 +521,104 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		armourstand() { cyl(0, 0, 0, 1, 1, .25, WHITE, MARBLE, 14); rod([0, .25, 0], [0, 1.8, 0], .06, WOOD); cyl(0, .9, 0, .22, .32, .7, AG, GOLD, 12); for (const s of [-1, 1]) ball(s * .38, 1.5, 0, .16, AG, GOLD); at(0, 1.35, 0, 0, 1, () => THINGS.helmet()); at(.75, .25, 0, 0, .9, () => THINGS.shield()); at(-.7, .25, 0, 0, 1.2, sword) }, globe() { cyl(0, 0, 0, .7, .4, .4, WHITE, MARBLE, 14); ball(0, 1.5, 0, .8, 0x2a6aa8, GOLD, undefined, undefined, 16); for (let i = 0; i < 9; i++) ball(.62 * Math.cos(i * 2.4) * Math.sin(i + 1), 1.5 + .62 * Math.cos(i + 1), .62 * Math.sin(i * 2.4) * Math.sin(i + 1), .3, 0x5a9a4a, SOFT); ring(0, 1.5, 0, 1.05, .03, AU, GOLD, 0, 1, 24) }, cot() { at(0, 0, 0, 0, 1.7, () => { for (const x of [-1, 1]) for (const z of [-1, 1]) box(x * .5, 0, z * .2, .06, .14, .06, DARK, PLANK); box(0, .12, 0, 1.1, .06, .5, DARK, PLANK); box(0, .18, 0, 1, .05, .45, 0x8a7a60, CLOTH) }) }, amphora() { around(5, .5, (x, z, t, i) => at(x, 0, z, t, 1.3, () => jar(i % 2 ? 0x3a6a9c : WHITE))); at(0, 0, 0, 0, 1.9, () => jar(0x3a6a9c)) }, rug() { box(0, .005, 0, 2.6, .015, 1.8, 0x9a2f35, CLOTH); slab(.9, .9, .4); at(0, .4, 0, 0, .5, () => THINGS.candle()) },
 		veil() { for (let i = 0; i < 4; i++) at(-1.5 + i, 0, 0, 0, .7, () => column(4.2, AU, GOLD)); for (const s of [-1, 1]) box(s * 1.05, 0, 0, .8, 2.7, .05, 0x5a2f9a, CLOTH); rod([-1.6, 2.7, 0], [1.6, 2.7, 0], .04, AU, GOLD) }, cornercentre() { box(0, 0, 0, 1.6, .9, 1.2, 0xf0e4c4, BLOCK); box(0, .9, 0, 1.7, .06, 1.3, AU, GOLD) }, lightcentre() { cyl(0, 0, 0, 1.1, .9, .3, WHITE, MARBLE, 16); at(0, .9, 0, 0, 2.2, () => THINGS.light()) }, beacon() { cyl(0, 0, 0, .9, .6, 1.6, 0x59606e, BLOCK, 12); cyl(0, 1.6, 0, .5, .8, .2, IRON, GOLD, 12); at(0, 1.75, 0, 0, 2, () => fire()) }, rainbowthrone() { cyl(0, 0, 0, 1.6, 1.6, .2, 0x60c0b0, GOLD, 18); cyl(0, .2, 0, 1.25, 1.25, .2, 0x8ad8d0, GOLD, 18); at(0, .4, 0, 0, 1.6, throne); [0x30c060, 0x40d880, 0x80f0b0].forEach((c, i) => ring(0, .5, -.6, 2.1 - i * .1, .05, c, GLOW, 0, .5, 24)) },
 	};
+	// ---- The shop's: {what: [its name, $, how far out it goes, its shape]}. i.: instruments (each fills a room with music:
+	// music); o.: furniture. Then what a room's made of: [its name, $] (w, f, s, edge, mid: as in NAMES), and colours (c.) ----
+	const GOODS = {
+		'i.box': ['Music box', 150, .5, () => {
+			cyl(0, 0, 0, .3, .24, .06, DARK, PLANK, 8); cyl(0, .06, 0, .05, .05, .6, DARK, PLANK, 6); cyl(0, .66, 0, .36, .36, .05, WOOD, PLANK, 12);
+			box(0, .71, 0, .5, .2, .34, 0x6a2a24, PLANK); box(0, .73, 0, .515, .02, .355, AU, GOLD); box(0, .885, 0, .515, .02, .355, AU, GOLD);
+			rod([-.17, .93, .02], [.17, .93, .02], .05, AU, GOLD); for (let i = 0; i < 9; i++) box(-.15 + i * .037, .97, .02 + .02 * Math.sin(i * 2.1), .01, .02, .01, 0xfff0c0, GOLD); for (let i = 0; i < 10; i++) box(-.16 + i * .036, .915, .11, .022, .01, .1, AG, GOLD);
+			at(0, .9, -.17, 0, 1, () => { box(0, 0, -.01, .5, .32, .03, 0x6a2a24, PLANK); box(0, .03, .01, .42, .26, .01, 0x7a3a5a, CLOTH) }, -.3); rods([[.25, .8, 0], [.33, .8, 0], [.33, .72, 0]], .012, AU, GOLD) }],
+		'i.flute': ['Flute', 200, .5, () => {
+			cyl(0, 0, 0, .26, .2, .05, DARK, PLANK, 10); rod([0, .05, 0], [0, .95, 0], .028, WOOD, PLANK); for (const s of [-1, 1]) rods([[0, .9, 0], [s * .16, .98, 0], [s * .17, 1.07, .02]], .014, AU, GOLD);
+			at(0, 1.08, .02, 0, 1, () => { rod([-.46, 0, 0], [.46, 0, 0], .027, AG, GOLD); for (const x of [-.46, -.2, .3]) rod([x - .012, 0, 0], [x + .012, 0, 0], .034, AU, GOLD); for (let i = 0; i < 8; i++) cyl(-.12 + i * .062, .024, 0, .02, .02, .012, i % 3 ? AG : AU, GOLD, 6); box(-.34, .02, 0, .07, .015, .035, AU, GOLD) }, 0, .1) }],
+		'i.harp': ['Harp', 300, .7, () => {
+			box(0, 0, 0, 1, .1, .5, DARK, PLANK); const s = [[-.42, .1], [-.02, .5], [.4, 1.6]], neck = [[-.42, 1.62], [-.2, 1.74], [.08, 1.58], [.4, 1.6]];
+			rods(s.map(([x, y]) => [x, y, 0]), [.075, .1, .06], WOOD, PLANK); rods(neck.map(([x, y]) => [x, y, 0]), .045, AU, GOLD); rod([-.42, .1, 0], [-.42, 1.62, 0], .04, AU, GOLD, .032); ball(-.42, 1.7, 0, .075, AU, GOLD);
+			const on = (ps, x) => { for (let i = 1; i < ps.length; i++) if (x <= ps[i][0]) { const [a, b] = [ps[i - 1], ps[i]]; return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]) } };
+			for (let i = 0; i < 16; i++) { const x = -.36 + i * .046; rod([x, on(s, x), 0], [x, on(neck, x), 0], .005, i % 7 ? 0xf4ecd8 : RED, GLOW, .005, 3) } }],
+		'i.roneat': ['Bamboo xylophone', 300, .8, () => {
+			const y = x => .34 + .3 * x * x; box(0, 0, 0, .34, .06, .34, DARK, PLANK); cyl(0, .06, 0, .1, .14, .14, 0x7a3a24, PLANK, 8);
+			for (let i = 0; i < 15; i++) { const x = (i - 7) / 7 * .82, a = Math.atan(.6 * x); at(x, y(x), 0, 0, 1, () => { box(0, -.16, 0, .13, .15, .3, i % 2 ? 0x7a3a24 : 0x6a3020, PLANK); box(0, .015, 0, .085, .025, .42 - Math.abs(i - 3) * .008, i % 2 ? 0xd8a860 : 0xc8944c, PLANK) }, 0, a) }
+			for (const s of [-1, 1]) { rods([[s * .88, .4, 0], [s * .97, .72, 0], [s * .92, .86, 0]], .035, AU, GOLD, .015); at(s * .16, .46, .14, s * .5, 1, () => { rod([0, 0, 0], [0, .06, .34], .01, WOOD, PLANK); ball(0, 0, 0, .035, RED, CLOTH) }) } }],
+		'i.khim': ['Dulcimer', 300, .8, () => {
+			for (const [x, z] of [[-.6, .2], [.6, .2], [-.42, -.2], [.42, -.2]]) rod([x, 0, z], [x * .95, .56, z], .028, DARK, PLANK);
+			at(0, .56, 0, 0, 1, () => { const p = [[-.72, -.28], [.72, -.28], [.52, .28], [-.52, .28]]; at(0, 0, 0, 0, 1, () => { cut(p, 0, .1, 0x8a4a28, PLANK); cut(p.map(([x, y]) => [x * .93, y * .86]), .1, .012, 0xd8b070, PLANK) }, -Math.PI / 2);
+				for (let i = 0; i < 12; i++) { const z = .22 - i * .04, w = .64 - i * .0145; rod([-w, .135, z], [w, .135, z], .003, 0xfff0c0, GOLD, .003, 3) } for (const x of [-.24, .24]) box(x, .11, 0, .02, .026, .46, DARK, PLANK);
+				for (const s of [-1, 1]) at(s * .1, .16, .2, s * .4, 1, () => { rod([0, 0, 0], [0, .03, .3], .008, 0xd8b070, PLANK); ball(0, 0, 0, .02, WHITE, PLAIN) }) }) }],
+		'i.bells': ['Bells', 350, .9, () => {
+			for (const s of [-1, 1]) { box(s * .85, 0, 0, .12, .08, .6, DARK, PLANK); rod([s * .85, .08, 0], [s * .85, 1.75, 0], .05, WOOD, PLANK); ball(s * .85, 1.8, 0, .07, AU, GOLD) } rod([-.9, 1.6, 0], [.9, 1.6, 0], .045, WOOD, PLANK);
+			for (let i = 0; i < 7; i++) { const x = -.66 + i * .215, r = .125 - i * .011, y = 1.36 - r * 2.2; rod([x, y + r * 2, 0], [x, 1.6, 0], .008, DARK); cyl(x, y + r * .5, 0, r * .72, r * .5, r * 1.3, AU, GOLD, 10); cyl(x, y, 0, r, r * .72, r * .5, AU, GOLD, 10, true); ball(x, y + r * 1.85, 0, r * .5, AU, GOLD, r * .3); ball(x, y - .01, 0, r * .26, IRON, GOLD) } }],
+		'i.organ': ['Pipe organ', 500, 1.1, () => {
+			box(0, 0, -.1, 1.9, .95, .6, DARK, PLANK); box(0, .7, .32, 1.3, .06, .34, WOOD, PLANK); box(0, .76, .36, 1.16, .03, .2, 0xf8f0e0, PLAIN); for (let i = 0; i < 15; i++) if (i % 7 !== 2 && i % 7 !== 6) box(-.5 + i * .072, .79, .32, .03, .02, .11, 0x1a1414, PLAIN);
+			for (const s of [-1, 1]) { box(s * .92, .95, -.1, .1, 1.5, .5, WOOD, PLANK); ball(s * .92, 2.53, -.1, .09, AU, GOLD) } box(0, .95, -.1, 1.84, .06, .56, AU, GOLD);
+			for (let i = -7; i < 8; i++) { const h = .62 + .11 * Math.abs(i), r = .042 + Math.abs(i) * .0015; cyl(i * .115, 1.01, 0, .015, r, .12, AG, GOLD, 8); cyl(i * .115, 1.13, 0, r, r, h, i % 2 ? AG : AU, GOLD, 8); box(i * .115, 1.17, r * .9, r, .035, .01, 0x2a2018) }
+			box(0, .36, .85, .9, .05, .3, WOOD, PLANK); for (const s of [-1, 1]) box(s * .38, 0, .85, .06, .36, .26, DARK, PLANK) }],
+		'o.bench': ['Marble bench', 60, .9, () => { box(0, .4, 0, 1.5, .09, .5, WHITE, MARBLE); for (const s of [-1, 1]) { box(s * .52, .05, 0, .16, .35, .36, 0xd8d0c4, MARBLE); box(s * .52, 0, 0, .24, .06, .44, WHITE, MARBLE) } }],
+		'o.palm': ['Potted palm', 60, .55, () => { cyl(0, 0, 0, .2, .28, .36, 0x2f6a8a, MARBLE, 12); cyl(0, .33, 0, .3, .3, .05, AU, GOLD, 12); disc(.27, .37, 0x4a3524, SOFT, 12); at(0, .36, 0, 0, .62, palm) }],
+		'o.urn': ['Urn of flowers', 70, .45, () => { cyl(0, 0, 0, .22, .16, .12, WHITE, MARBLE, 12); cyl(0, .12, 0, .07, .24, .3, WHITE, MARBLE, 12); cyl(0, .42, 0, .24, .2, .16, WHITE, MARBLE, 12); cyl(0, .58, 0, .2, .28, .06, WHITE, MARBLE, 12); for (let i = 0; i < 15; i++) { const a = i * 2.4, r = .06 + .2 * (i / 15) ** .6, y = .98 - r * .9; rod([Math.cos(a) * r * .4, .6, Math.sin(a) * r * .4], [Math.cos(a) * r, y, Math.sin(a) * r], .01, LEAF); ball(Math.cos(a) * r, y, Math.sin(a) * r, .065, [0xe05a7a, 0xf4c0d0, 0xf0c84a, WHITE, 0x9a6ae0][i % 5], SOFT, .05, .065, 6) } ball(0, .66, 0, .22, LEAF, SOFT, .1) }],
+		'o.lantern': ['Floor lanterns', 80, .55, () => { for (const [x, z, h] of [[0, 0, .62], [.34, .16, .4], [-.28, .22, .3]]) { box(x, 0, z, .24, .04, .24, IRON, GOLD); box(x, .04, z, .13, h - .1, .13, 0xffc860, GLOW); for (const a of [-1, 1]) for (const b of [-1, 1]) rod([x + a * .1, .04, z + b * .1], [x + a * .1, h, z + b * .1], .012, IRON, GOLD, .012, 4); cyl(x, h, z, .17, .03, .12, IRON, GOLD, 4); ring(x, h + .16, z, .045, .01, IRON, GOLD, 0, 1, 8) } }],
+		'o.glass': ['Hourglass', 100, .45, () => { for (const y of [0, 1.02]) cyl(0, y, 0, .34, .34, .07, DARK, PLANK, 12); around(4, .27, (x, z) => rod([x, .07, z], [x, 1.02, z], .022, AU, GOLD), .8); cyl(0, .07, 0, .22, .025, .47, 0xcfe4ec, MARBLE, 12, true); cyl(0, .55, 0, .025, .22, .47, 0xcfe4ec, MARBLE, 12, true); cyl(0, .09, 0, .235, 0, .2, 0xe0b860, SOFT, 12); rod([0, .29, 0], [0, .55, 0], .008, 0xe0b860) }],
+		'o.shelf': ['Bookcase', 120, .75, () => EDGE.shelves(1, seeded('shop'))],
+		'o.candelabra': ['Tall candelabra', 120, .5, () => { cyl(0, 0, 0, .28, .1, .1, AU, GOLD, 10); rod([0, .1, 0], [0, 1.45, 0], .03, AU, GOLD); ball(0, .7, 0, .06, AU, GOLD); ring(0, 1.45, 0, .38, .02, AU, GOLD, .5, 1, 12); ring(0, 1.45, 0, .2, .02, AU, GOLD, .5, 1, 10); for (const [x, y] of [[-.38, 1.45], [-.2, 1.45], [0, 1.5], [.2, 1.45], [.38, 1.45]]) { cyl(x, y, 0, .03, .06, .04, AU, GOLD, 8); cyl(x, y + .04, 0, .025, .025, .2, 0xf6ecd0, PLAIN, 6); at(x, y + .24, 0, 0, .22, () => fire()) } }],
+		'o.tea': ['Low table and cushions', 140, .9, () => { for (const [i, c] of [0xb03a4a, 0x2f6a8a, 0xd0a040, 0x6a4a8a].entries()) { const a = i * Math.PI / 2 + .8; ball(.68 * Math.cos(a), .09, .68 * Math.sin(a), .25, c, CLOTH, .1) } cyl(0, 0, 0, .3, .2, .3, DARK, PLANK, 10); cyl(0, .3, 0, .46, .46, .05, WOOD, PLANK, 16); cyl(0, .35, 0, .3, .3, .01, AU, GOLD, 14); at(-.08, .36, 0, .5, 1, () => { ball(0, .09, 0, .1, 0x2f8f80, PLAIN, .085); rod([.08, .08, 0], [.18, .14, 0], .018, 0x2f8f80, PLAIN, .01); ring(-.1, .09, 0, .05, .012, 0x2f8f80, PLAIN, 0, 1, 8); ball(0, .185, 0, .02, AU, GOLD) }); for (const [x, z] of [[.16, .14], [.14, -.15]]) cyl(x, .36, z, .025, .045, .06, WHITE, PLAIN, 8) }],
+		'o.couch': ['Couch', 150, 1.1, () => { box(0, .12, 0, 1.9, .2, .75, 0x7a2f3a, CLOTH); for (const x of [-.46, .46]) box(x, .32, .04, .9, .12, .64, 0x9a4450, CLOTH); box(0, .32, -.32, 1.9, .5, .14, 0x7a2f3a, CLOTH); for (const s of [-1, 1]) { rod([s * .93, .5, -.36], [s * .93, .5, .37], .11, 0x7a2f3a, CLOTH); box(s * .93, .12, 0, .16, .36, .74, 0x7a2f3a, CLOTH); for (const z of [-.3, .3]) cyl(s * .85, 0, z, .025, .045, .12, AU, GOLD, 6) } rod([-.95, .83, -.32], [.95, .83, -.32], .03, AU, GOLD); at(-.66, .44, -.12, .4, 1, () => box(0, 0, 0, .36, .34, .12, 0xe0b048, CLOTH), -.3) }],
+		'o.window': ['Stained glass window', 200, .7, () => { const a = Array.from({length: 13}, (_, i) => [.46 * Math.cos(i * Math.PI / 12), 1.5 + .7 * Math.sin(i * Math.PI / 12)]), p = [[-.46, .3], [.46, .3], ...a]; box(0, 0, 0, 1.3, .12, .5, STONE, BLOCK); box(0, .12, 0, 1.1, .16, .3, STONE, BLOCK); cut(p, -.02, .04, 0xd8c8a0, GLASS); rods([...p, p[0]].map(([x, y]) => [x, y, 0]), .055, 0x9a938a, BLOCK); for (const y of [.8, 1.4]) rod([-.46, y, 0], [.46, y, 0], .022, 0x9a938a, BLOCK); rod([0, .3, 0], [0, 2.2, 0], .022, 0x9a938a, BLOCK) }],
+		'o.lion': ['Stone lion', 200, .9, () => { box(0, 0, 0, .8, .4, 1.3, 0xd8d0c4, MARBLE); box(0, .4, 0, .7, .06, 1.2, WHITE, MARBLE); at(0, .46, -.1, 0, 1.15, () => beast('lion')) }],
+		'o.water': ['Little fountain', 250, .85, () => { filled(0, .8, .8, .3, WHITE, MARBLE, 0x3a9ac8, 16, .8); cyl(0, .1, 0, .12, .09, .7, WHITE, MARBLE, 10); at(0, .75, 0, 0, 1, () => filled(0, .1, .42, .14, WHITE, MARBLE, 0x3a9ac8, 12, .8)); rod([0, .8, 0], [0, 1.15, 0], .02, 0xbfe4f4, STILL); around(6, .14, (x, z) => rods([[0, 1.15, 0], [x, 1.2, z], [x * 2.4, .9, z * 2.4]], .012, 0xbfe4f4, STILL)) }],
+		// Pets': toys (y.: wide, and how one plays: r rolls away, j jumps, l lies down by it), hats (h.: on a head as wide as 2, its top at 0), eggs (e.: PETS)
+		'y.wool': ['Ball of wool', 50, .3, () => { ball(0, .15, 0, .15, 0xd05a7a, CLOTH, undefined, undefined, 9); for (const a of [0, 1.1, 2.2]) at(0, .15, 0, a, 1, () => ring(0, 0, 0, .15, .012, 0xe88aa4, CLOTH, 0, 1, 12)) }, 'r'],
+		'y.ball': ['Ball', 60, .3, () => { ball(0, .17, 0, .17, 0xe8503a, PLAIN, undefined, undefined, 10); for (const a of [0, Math.PI / 2]) at(0, .17, 0, a, 1, () => ring(0, 0, 0, .165, .016, 0xfff2d0, PLAIN, 0, 1, 14)) }, 'r'],
+		'y.bed': ['Pet bed', 120, .55, () => { cyl(0, 0, 0, .5, .54, .1, 0x3a6a8a, CLOTH, 14); rods(Array.from({length: 13}, (_, i) => { const a = .5 + i / 12 * 5.3; return [.46 * Math.sin(a), .16, .46 * Math.cos(a)] }), .1, 0x4a80a4, CLOTH); disc(.42, .115, 0xf0e4cc, CLOTH, 14) }, 'l'],
+		'y.hoop': ['Hoop to jump through', 150, .5, () => { for (const s of [-1, 1]) { box(s * .46, 0, 0, .16, .05, .4, DARK, PLANK); rod([s * .46, .05, 0], [s * .46, .62, 0], .025, WOOD, PLANK) } ring(0, .62, 0, .46, .035, 0xe0483a, PLAIN, 0, 1, 20); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ball(.46 * Math.cos(a), .62 + .46 * Math.sin(a), 0, .045, AU, GOLD, undefined, undefined, 6) } }, 'j'],
+		'y.tub': ['Paddling pool', 200, .75, () => { filled(0, .66, .72, .22, 0x3aa0c8, PLAIN, 0x6ac8e8, 16, .7); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ball(.7 * Math.cos(a), .13, .7 * Math.sin(a), .06, i % 2 ? 0xffd04a : 0xff7a6a, PLAIN, undefined, undefined, 6) } at(.25, .17, .15, .6, 1, () => { ball(0, .04, 0, .09, 0xffd23a, PLAIN, .06, .12, 7); ball(0, .14, .07, .055, 0xffd23a, PLAIN, undefined, undefined, 6); rod([0, .135, .11], [0, .13, .17], .02, 0xff8a2a, PLAIN, .008, 4) }) }, 'j'],
+		'h.bow': ['Bow', 50, 0, () => at(.55, -.05, .2, .3, 1, () => { for (const s of [-1, 1]) cut([[0, .05], [s * .55, .4], [s * .62, 0], [s * .5, -.32]], -.06, .12, 0xe8406a, CLOTH); ball(0, .03, 0, .15, 0xf87a9a, CLOTH) })],
+		'h.party': ['Party hat', 60, 0, () => { cyl(0, -.12, 0, .62, 0, 1.45, 0x3a8ad0, PLAIN, 12); for (let i = 0; i < 9; i++) { const y = .08 + i * .12, r = .62 * (1 - (y + .12) / 1.45), a = i * 2.4; ball(r * Math.cos(a), y, r * Math.sin(a), .08, [0xffd84a, 0xff6a8a, 0xffffff][i % 3], PLAIN, undefined, undefined, 5) } ball(0, 1.34, 0, .16, 0xffd84a, SOFT) }],
+		'h.sun': ['Straw hat', 80, 0, () => { cyl(0, -.14, 0, 1.5, 1.42, .07, 0xdcb868, REED, 16); cyl(0, -.08, 0, .82, .66, .58, 0xe6c678, REED, 14); cyl(0, -.07, 0, .845, .81, .16, 0xb03a3a, CLOTH, 14) }],
+		'h.flowers': ['Crown of flowers', 100, 0, () => { ring_(-.12, .86, 0x4f8a3a, SOFT, .14); around(9, .88, (a, b, t, i) => { ball(a, .02, b, .22, [0xf4a0b8, 0xfff0f0, 0xf6d04a][i % 3], SOFT, .16, undefined, 6); ball(a * 1.12, .06, b * 1.12, .08, 0xf0b030, PLAIN, undefined, undefined, 5) }) }],
+		'h.turban': ['Turban', 120, 0, () => { for (const [y, r, c] of [[0, .88, 0x2f7a8a], [.24, .82, 0xf0e8d8], [.46, .62, 0x2f7a8a]]) ball(0, y, 0, r, c, CLOTH, .24, undefined, 12); ball(0, .22, .84, .13, RED, GOLD, .17); rods([[0, .3, .8], [.04, .8, .74], [-.05, 1.05, .6]], [.05, .1, .02], WHITE, SOFT) }],
+		'h.krama': ['Krama', 120, 0, () => { for (let i = 0; i < 4; i++) cyl(0, -.3 + i * .17, 0, .98 - i * .07, .94 - i * .1, .17, i % 2 ? 0xf4ecdc : 0xb8323a, CHECKS, 14); ball(0, .34, 0, .66, 0xb8323a, CLOTH, .14, undefined, 12); at(.86, -.1, -.35, 0, 1, () => { ball(0, 0, 0, .2, 0xb8323a, CLOTH); for (const s of [-1, 1]) at(0, -.05, 0, 0, 1, () => box(0, -.8, 0, .26, .8, .07, 0xb8323a, CHECKS), s * .25, .3) }) }],
+		'h.helmet': ['Little helmet', 250, 0, () => { ball(0, -.12, 0, .98, AG, GOLD, .82, 1.02, 12); ring_(-.2, 1, AU, GOLD, .14); for (let i = 0; i < 9; i++) { const a = -.5 + i * .32; box(0, .55 + .42 * Math.cos(a) - .1, -.9 * Math.sin(a), .16, .42, .3, 0xc03038, SOFT) } }],
+		'h.crown': ['Little crown', 400, 0, () => { ring_(-.1, .74, AU, GOLD, .3); around(8, .74, (a, b, t, i) => { cyl(a, .18, b, .17, 0, i % 2 ? .3 : .5, AU, GOLD, 4); ball(a * 1.03, .05, b * 1.03, .085, [RED, 0x3a6ad0, 0x3f8f5a, PURPLE][i % 4], GOLD, undefined, undefined, 5) }); ball(0, .1, 0, .66, 0x8a2a4a, CLOTH, .3) }],
+		'e.camel': ['Desert egg', 1500], 'e.leopard': ['Spotted egg', 1800], 'e.peacock': ['Jewelled egg', 2200], 'e.unicorn': ['Pearl egg', 3000], 'e.behemoth': ['Giant’s egg', 5000],
+		'w.brick': ['Brick', 100], 'w.damask': ['Wallpaper', 180], 'w.tilework': ['Honeycomb tiles', 220], 'w.starry': ['Starry night', 300], 'w.glass': ['Stained glass', 400],
+		'f.checks': ['Little checks', 100], 'f.parquet': ['Parquet', 180], 'f.comb': ['Honeycomb', 200], 'f.stars': ['Stars', 300], 'f.lights': ['Coloured glass', 400],
+		's.winter': ['Winter', 100], 's.rose': ['Rose', 150], 's.moon': ['Moonlight', 200],
+		'edge.topiary': ['Clipped trees', 120], 'edge.bamboo': ['Bamboo', 120], 'edge.lamps': ['Hanging lamps', 180],
+		'mid.compass': ['A compass', 200], 'mid.lotus': ['A lotus', 250],
+		...Object.fromEntries([['f7c6d0', 'Blush'], ['ff7f66', 'Coral'], ['f6e27a', 'Lemon'], ['a8e0d0', 'Mint'], ['9cc8f0', 'Sky blue'], ['b9a5e8', 'Lavender'], ['d81e5b', 'Raspberry'], ['7fbf3f', 'Lime'], ['00a3a3', 'Turquoise'], ['b5683a', 'Copper'], ['7a4a2a', 'Walnut'], ['5a1f2e', 'Burgundy'], ['1f3b2d', 'Forest'], ['14213d', 'Navy'], ['c9ccd6', 'Silver'], ['141216', 'Jet black']].map(([c, n]) => ['c.' + c, [n, 40]])), 'c.any': ['Every colour there is', 1500],
+	};
+	// Its tunes: [their name, whose, $ (0: there from the start), beats a minute, its four parts: two letters a note: which (A: none), how
+	// many sixteenths]. From the Open Hymnal Project (openhymnal.org): all in the public domain, one verse of each
+	const TUNES = {
+		grace: ['Amazing Grace', 'New Britain, 1831, set by Edwin Excell, 1900', 0, 72, 'aEfIjCfCjIhEfIcEaIaEfIjCfCjIhEmUjEmGjCmCjCfIaEcGfCfCcCaIaEfIjCfCjIhEfU.XEXIaEaIYEXIYEXIXEXIaEaIaEaUaEaIaEaIaEYGaCYEXIaEXIaEfIeEaU.TEOITETISETITETITEOITETISETUTEXGTCXCTCTITETIQCTCTITETITCXCaIYEXU.HEHIHCLCOIOEQIMEHIHEHIHCLCOIMELUHETITELILEMGLCMEHILEQIOEOIOETU'],
+		old: ['All People That on Earth Do Dwell', 'Old Hundredth, from the Psalter of 1561', 80, 76, 'fIfEeEcEaEfIhIjMjIjEjEhEfEkIjIhMfIhEjEhEfEcIeIfMmIjEfEhEkEjIhIfM.aIaEaEXEXEXIaIaMaIaEfEeEfEfIfIeMfIeEfEeEaEcIaIaMaIaEfEeEcCeCfIeIaM.XIXEVETESETISITMTIXEaEYEXEcIaIaMXIaEaEaEaEYEXEVIXMXITEXEaEcEaIaEYEXM.TITEOEQELEQIOIHMTITETEOEQEMIHIOMQIOETEOELEMIOIHMTITEQEOEJELEMEOIHM'],
+		friend: ['What a Friend We Have in Jesus', 'Charles Converse, 1868', 100, 66, 'kGkCmCkChCdCdIaIYGdChCdCkChCfQkGkCmCkChCdCdIaIYGdChCfCdCcCdQfGeCfChCiCfChIkImGmCkChCiChCfQkGkCmCkChCdCdIaIYGdChCfCdCcCdM.dGdCdCdCdCYCaIWIYGYCYCYCdCdCcQdGdCdCdCdCYCaIWIVGYCdCYCYCYCYQcGbCcCdCfCcCdIdIdGdCdCdCfCdCcQdGdCdCdCdCYCaIWIVGYCdCYCYCYCYM.VGVCWCVCYCVCWIRIVGVCVCVCVCYCYQVGVCWCVCYCVCWIRIRGVCYCWCVCTCVQYGYCYCYCYCYCYIVIWGWCYCYCYCYCYQVGVCWCVCYCVCWIRIRGVCYCWCVCTCVM.RGRCRCRCRCRCKIKIRGRCRCRCRCRCMQRGRCRCRCRCRCKIKIMGMCMCMCMCMCRQMGMCMCMCMCMCRIRIWGWCVCRCQCRCYQRGRCRCRCRCRCKIKIMGMCMCMCMCMCRM'],
+		shepherd: ['Beautiful Savior', 'Silesian folk tune, set by Richard Willis, 1850', 80, 76, 'bIbEbEdEaEbIfIfEfEgEdEfIiInEkEiIgEfEgIfIdQiIkEiEiEfEgIgIiEgEgEdEfIfIfEfEiMgEfIdIbQ.WIYEYEYEWEWIbIbEcEdEaEbIbIbIbIdEbEbEaEbIaQbIbEbEcIdIdIfEdEdEaEbIbIbEbEbMbEbIaIWQ.TITETEUERETIWIYEYEYEWEWITIYEUETIWIUIWIWQWIUEWEYIYIaIWEYEaEWEWIWIWEYEWEYEZEYEWIWEUETQ.PIMEMEIEKEPIPEOEMEKEIEKEPIPIIEMEPIPIRIPIKIWEUETIUETEMIRIKIKEKEKIPIPIOEMEHMIEKEIEKIPQ'],
+		joy: ['Joy to the World', 'Lowell Mason, after Handel, 1836', 120, 88, 'mElDjBhGfCeEcEaGhCjGjClGlCmGmCmClCjChChDfBeCmCmClCjChChDfBeCeCeCeCeCeBfBhGfBeBcCcCcCcBeBfGeBcBaCmEjChDfBeCfCeEcEaI.eEhDfBeGcCaEZEaGaCfGfCcGcCeGeCeChCfCeCeDcBaCeCeChCfCeCeDcBaCaCaCaCaCaBcBeGcBaBZCZCZCZBaBcGaBZBaCeEfCeDcBaCcCaEZEaI.aEaDaBaGXCVGTCSGaCaGaCVGVCVGVCVEaEaGVCVEaEaOVCVCVCVCVCVIVGVBTBSCVEaCaGXCVEVCTCSI.OEODOBOGHCJEJEOGSCTGTCVGVCOGOCOEOEOGOCOEOEOOOCOCOCOCOCVGJCJCJCJCJCOGOCOGHCJEJEOI'],
+		rose: ['Lo, How a Rose', 'Michael Praetorius, 1609', 120, 80, 'kIkEkEmEkEkIhIiIhEfIdIcEdMkIkEkEmEkEkIhIiIhEfIdIcEdMhEfEcEdEaEYMkEkEkEmEkEkIhIiIhEfIdIcEdM.hIhEdEdEdEcIaIaIYIaEVEYIYMhIhEdEdEdEcIaIaIYIaEVEYIYMdEaEYEYEXEYMcEfEdEdEdEcIaIaIdEaEcEdEYIYM.YIYEVEWEVETIRIRIVEYEWEVITEVMYIYEVEWEVETIRIRIVEYEWEVITEVMYEWEVEVETEQMTETEVEWEVETISITIYEWEVITIVM.RIREREWEREMIOIKIREQEOIMIRMRIREREWEREMIOIKIREQEOIMIRMRETEVERETEMMMEQEREKEREMIOIHIJEKEMIMIRM'],
+		child: ['What Child Is This', 'Greensleeves, as set in 1871', 120, 96, 'cCfEhCjDkBjChEeCaDcBeCfEcCcDbBcCeGXEcCfEhCjDkBjChEeCaDcBeCfDeBcCbDZBbCcGcGmGmDlBjChEeCaDcBeCfEcCcDbBcCeEaCXGmGmDlBjChEeCaDcBeCfDeBcCbDZBbCcGcE.cCcEaCaEfCeEaCaEaCXEXCVEcCbGXEcCcEaCaEfCeEaCaEaCXEYCXEXCXGXGeGjDhBfCeEaCaEaCXEXCVEcCbEXCXGeGjDhBfCeEaCaEaCXEYCXEXCXGXE.TCXEVCTEXCaEVCSEVCTETCQEQCXGXETCXEVCTEXCaEVCSEVCTEVCSEXCVGTGaGaEaCaEVCSEVCTETCQEQCXGXGaGaEaCaEVCSEVCTEVCSEXCVGTE.QCQESCTETCOEOCOEOCQEQCMEMCLGLEQCQESCTETCOEOCOEOCQEJCLELCQGQGXGTETCOEOCOEOCQEQCMEMCLGLGXGTETCOEOCOEOCQEJCLELCQGQE'],
+		holy: ['Holy, Holy, Holy', 'John Bacchus Dykes, 1861', 120, 84, 'aEaEeEeEhIhIjIjEjEhIeIhGhChEhEmIlEhEcEhEjGhChQaEaEeEeEhIhIjGjCjEjEhIhImIhEhEjIeIfEcEcGaCaQ.VEVEaEaEZEcEaEZEXEZEaEcEeIaIcEcEeEcEaEcEcEeEcEZEaGZCZQVEVEaEaEZEcEaEZEXEZEaEcEeIaIaIaEaEaIaEYEXEXEZGaCaQ.SESEOEOEQETESEVETEVEXEZEaEVEVIVEVEVEVESEUEVEVEZEVEUGVCVITISESEOEOEQETESEVETEVEXEZEaEVESISETEVEYEXIVITETETGSCOQ.OEOELELEJIOIHITETEOIOINENEOENELINEOEQEQEQGJCJQOEOELELEJIOIHGHCTETEOIOILIGEGEHIOIHEHEJGOCSQ'],
+		head: ['O Sacred Head', 'Hassler, 1601, set by J. S. Bach, 1729', 150, 58, 'cEhEfEdEcEaIcEjEkEkEjChCjEhMcEhEfEdEcEaIcEjEkEkEjChCjEhMkEjChCfEhEjEkIkEfEhEfEdEdEcMkEjCkCmEkEjEhIjEcEdEcEaEfEcM.YEYEYEYCaCaCYCYEXEYEaEYCaCcEcGaCYMYEYEYEYCaCaCYCYEXEYEaEYCaCcEcGaCYMcEaCdCcCaCYEdEdEcCaCcEcEdEcEcEaEZMaEaEaEcCeCfEfEeEfEYCXCVCXCYEYCVCXEYM.TERETEVCTCTEVETETEUEVEVEVEUEVMTERETEVCTCTEVETETEUEVEVEVEUEVMVCTCRCVCYCXCVCTCRCTCVETCRCTEYEYEWEVEVEVMVETEVETCVCXCTCcEaEaETERETETETETM.MEREQEJCLCMEFEHEMELEJCLCMCOCQEEEJMMEREQEJCLCMEFEHEMELEJCLCMCOCQEEEJMJEOEQERCQCOEMIMEMERCQCOCNCOCQCRCTCVMSETESEQEOENEOEHEMEOEQCRCTEHEMM'],
+		vision: ['Be Thou My Vision', 'Irish folk tune, set by Mark Hamilton Dewey', 150, 84, 'bEbEdCbCYEWEWCYCbEbEdEfMdEdEdEdEfEiEkEiEfEiMkEkCmCnCmCkEiEfEiEbEaEYIWEbEfEiEkCiCfEbCfCdEbEbEbM.bEbEaCbCYEWEWCYCbEbEaEbMaEaEaEaEaEfEbEdEfEbIfEgEbCgCkCiCgEdEbEbEWEWEUIWEWEbEfEgCfCfEbCbCaEbEbEbM.WEWEWCWCUERERCUCWEWEWEWMWEWEWEWEWEWEYEaEbEWEbIbEYCaCbCaCbEaEWEWETEREPITETEWEWEYCWCbEWEWEWEWEWM.TETERCTCPEOEOCPCTETEREPMKEKEKEKEHEPEUEWEYETMYEUCRCUCWCUEWETETEPEKEIIHEKEKETEUCTCWETEREPEKETM'],
+		abide: ['Abide with Me', 'William Henry Monk, 1861', 100, 66, 'fIfEdEbIiIkEiEiEgEfQfIgEiEkIiIgEdEfEhEiQfIfEdEbIiIiEgEgEfEdQdIfEgEfEdEbEgEfIdIbQ.bIaEaEbIbIbEaEbEdEbQbIbEbEbIbIbEdEbEbEaQbIaEaEbIbIbEbEcEcEdQaIbEaEbEaEbEdEbIaIbQ.WIWEUETIPIPEWEWEWEWQWIUETEUITIYEWEWEPERQTEUEWEUETIbEaEYEYEYEWEUQWIWEWEWEUETEYEWMUETQ.PIKEKEMIHIIEKEMEOEPQPEOEMEKEIIPIREOEPEMEKQPIKEKEMIHIIGKCMEMERQUITEREPEKEMEIEKIKIPQ'],
+		well: ['It Is Well with My Soul', 'Philip Bliss, 1876', 150, 66, 'gEgIeEdEdIbEdEeEiEgEeEdMgElIkEiEiIgEfEgMgElIlEkEiIiEiEnInElEkIiEgElIlElElIkGlClQgEgEgYgEgEgYdEgEiIiElElIkGlClM.dEdIbEZEZIYEZEYIYEbEZMdEdIbEZEdIbEbEbMeEdIdEgEeIiEgEfIfEfEgIgEgEgIZEZEdIbGdCdgdEdEbYbEeEdIZEdEeIeEeEdIbGdCdM.UEUIUEUEUIUEUEUIUEYEZMUEWIVEWEZIYEWEYMYEZIZEZEZIZEaEbIbEbEbIZEYEZIUEWEUIUGUCUgUEZEYYYEbEZIUEZEZIZEWEUIUGUCUM.NENINENCRCUISEREPIIEIENMNEKIMENENIPEPEIMUENINERESISEREPIPEPEUIUEUCSCRIRESEUIIGICNgNEREUYIEIENINENESISESEUIIGICNM'],
+		praise: ['Praise to the Lord, the Almighty', 'Lobe den Herren, set by William Sterndale Bennett, 1863', 120, 96, 'fEfEmEjGhCfEeEcEaEcEeEfEhMfMfEfEmEjGhCfEeEcEaEcEeEfEhMfMmEmEmEoMjGkCmEmGkCjEhMaEcEeEfEhEjEhMfM.aEcEaEfGeCcEaEYEXEXEaEaEaMaMaEcEaEfGeCcEaEYEXEXEaEaEaMaMfEaEfEfMfGfCeEfGcCfEeMVEYEYEaEaEaEcIaCYCXM.XEXEVEaGYCXEXETETETESETETESCQCSEXMXEXEVEaGYCXEXETETETESETETESCQCSEXMXEVEXEYMaGYCVEXGYCaEaMSETEVETESETETESCQCSETM.TEQESETGOCQELEMEHEQEOEHEOMHMTEQESETGOCQELEMEHEQEOEHEOMHMTESETEMMTGQCOEHGJCLEOMOEMEJELEOETEMIOEHM'],
+		yigdal: ['The God of Abraham Praise', 'Hebrew melody, set by Meyer Lyon, 1780', 120, 84, 'YEdEfEgEiEkMgEiEkElEnEkMfEgEiEkElEnEfEgElEkIiIgMgEkEkEkEkEiMgCfCdCfCgCiCkEdEdEcIYEdEfEgEiEkEiCkClEkCiCgIfIdM.YEdEYEYEdEcMYEdEbEdEbEbMbEbEZEYEdEbEZEYEdEbIbEZEYMbEbEYEbEdEfMbEZEZEYEZEYMYEYEYEYEbEbEdEdEdEdIcIdM.MEREQERERETMUEREUEUETEUMWEUETEUEUEUEWEUEUEUITIUMYEUEUEUEUETMUEUEREUEUETMQEREQERETEUEUEWEZEYIYEWEUM.AIMERENEMMRENEMEKEPEIMPEMEKEIENEMEPEREKEPIPIIMUEUEIEMEOEPMMENENEIEKEMMMEIEMEREPEIENEKEKEMIMIRM'],
+		father: ['Of the Father’s Love Begotten', 'Plainsong, 13th century, set by Henry Smart, 1872', 120, 96, 'bEdEfEiEgEkEkEiEnEiEfEgEiEkEdIfEbEiEiEkEnEnEmEkEmEiEkEdEhEiIiGkCkEiEbEdEgEfEgEiEkEnElElEkImInIgIfIdIdIbQ.WEWEbEbEbEbEbEbEbEdEbEaEbEbEaIbEbEdEaEfEdEdEdEeEhEaEbEaEbEaIdGdCdEWEYEaEbEbEbEfEgEgEgEfEgIdIbIdIbIbIaIbQ.TEUEWETEUEUEUETETEREWEWEWCbCaCYCWIWETEREWEWEVEWEWEVEVEWETEWEYEWIaGaCaEbEYEUEYEWEbEbEbEbEdEbEbIWIWIYIYIYIWEUETQ.PEPEPEPEMEIEPEPEMEOEPERETEUEWIPEPEOETEPEREKEKEOESETEPEREREKIWGUCUETEUEREPENEMEPEUEYEWEPEIIUITIRIMIIIKIPQ'],
+		rest: ['Now Rest Beneath Night’s Shadow', 'Innsbruck, set by J. S. Bach, 1734', 150, 56, 'jEfEhEjCkCmEkIjIjCkCmEmEhEjEfIeIaEfEhEjEjEhYjEfEhEjCkCmEkIjIjCkCmEmEhEjEfIeIaEfEhEjEkEjEhEfI.fEcEeEfChCjEjEhEfIfEfCeCfCcCeCcCaEaEZEaIVEaEYEXCYCaEaYeEcEaEaEcEcCaCcCeCgIfEhEfCeCcEeEeEcEbIaEaCcCaCYCXCaCcCeCfEeEaI.aEYEYEaCYCXCVCTEaEaIcEaEaEaESETCSCTEVISCQCOEQCSCTETESYXEXCYCXCVCTCVCXEVCXCYCaCcIcEaCYCXEZESEXIXIXEXCYCXCVCTETEcEVCXBYBXI.TEYCXCVETGSCQESETIQELCJCLCMCOCMCLEQIOIMELEJEHCJCLCMCOYPEQESETEUEVEJEQIQESETETCSCQCPCQCSCTCVCXILEQESETCSCQCOCMEOEHI'],
+		firm: ['How Firm a Foundation', 'Joseph Funk, 1832', 80, 84, 'bEdEgIdEgEbIgEiEkIiEkEbIbIgIdEgEbIgEiEkIiEiEgIkInIkEnEgIgEiEkIiEkEbIbIgIdEgEbIgEiEkIiEiEgI.bEZEYEbEZEZEYIYEZEbIbEbEbIZIYIZEdEbIYEZEbIZEZEYIbIgIbEbEdIbEbEbIbEbEbIZIYIZEdEbIYEZEbIZEZEYI.UIPEUEUEUEUIPEPEUITERETIPIUIUEUEUIUEUEUITETEUIUIYIUEWEYIUETEUITERETIPIUIUEUEUIUEUEUITETEUI.IIIEMENEREUIIEIEIIKEKEPIPIIINENEMIREREPIPEPEIIUIUIUETERIMEKEIIKEKEPIPIMINENEMIREREPIPEPEII'],
+		king: ['The King Shall Come', 'John Wyeth, 1813', 60, 84, 'YEdEfEgEiCgCfEdCbCYEYEdEfEgEiEkMgCiCkElCkCiEgEfEdCbCYEYEdEfEgCdCfEdM.YEYEYEYEZEbEYEUEYEWEbEYEbEbMbEbEZEdEZEWEYEYEYEYEbEYEYEUM.MEYEWEUEREPETEUETEREYEUETEUMUEUEREREREPCRCTEUEUCWCYEWEUEPERM.MEUETEREKEMEMEREPENEMEREPEIMMCKCIEKCMCNEKEPEMERERCTCUEPEIEMEFM']
+	};
+	for (const [id, g] of Object.entries(GOODS)) if (id[0] === 'i') { const f = g[3], k = id === 'i.organ' ? .55 : .7; g[2] *= k; g[3] = () => at(0, 0, 0, 0, k, f) } // (instruments: about as big as the rest)
+	const priceOf = id => id.startsWith('t.') ? TUNES[id.slice(2)][2] : GOODS[id][1], nameOf = id => id.startsWith('t.') ? TUNES[id.slice(2)][0] : GOODS[id][0];
+
 	const swirlUp = () => { for (let i = 0; i < 12; i++) ball(.12 * Math.sin(i), 1.6 + i * .17, .12 * Math.cos(i), .1 + i * .012, 0xb8b0c0, SOFT, undefined, undefined, 5) };
 	const dead = () => { rods([[0, 0, 0], [.1, .8, 0], [0, 1.5, .1], [.1, 2, 0]], .13, 0x4a4038, PLANK, .03); for (const [y, x, z] of [[.8, .7, .2], [1.1, -.6, .3], [1.3, .3, -.6], [1.5, -.3, -.3]]) rods([[.05, y, 0], [x * .6, y + .25, z * .6], [x, y + .7, z]], .05, 0x4a4038, PLANK, .01) };
 	const EDGE = {
+		topiary() { cyl(0, 0, 0, .24, .32, .4, CLAY, PLAIN, 12); cyl(0, .38, 0, .34, .34, .06, CLAY, PLAIN, 12); rod([0, .4, 0], [0, 2.1, 0], .035, DARK, PLANK); for (const [y, r] of [[.92, .38], [1.6, .29], [2.14, .2]]) ball(0, y, 0, r, 0x3f7a36, SOFT, r * .92) },
+		bamboo(i, r) { for (let j = 0; j < 7; j++) { const x = r() * .9 - .45, z = r() * .9 - .45, h = 2 + r() * 1.1, l = r() * .2 - .1; for (let k = 0; k < 6; k++) { const a = k / 6, b = (k + 1) / 6; rod([x + l * a, h * a, z], [x + l * b, h * b - .02, z], .04, k % 2 ? 0x7fae4a : 0x91bc58, PLAIN, .036, 5) } for (let k = 0; k < 4; k++) { const y = h * (.55 + k * .13), a = r() * 6.3, q = [Math.cos(a) * .4, Math.sin(a) * .4]; tri([x + l * .8, y, z], [x + q[0] * .5 - q[1] * .15, y + .1, z + q[1] * .5 + q[0] * .15], [x + q[0], y - .1, z + q[1]], ink(k % 2 ? 0x5f9a3c : 0x4f8a34, SOFT)); } } },
+		lamps() { cyl(0, 0, 0, .26, .2, .08, IRON, GOLD, 10); rods([[0, .08, 0], [0, 2.1, 0], [.12, 2.4, 0], [.5, 2.45, 0]], .03, IRON, GOLD); for (const [x, y, r, c] of [[.5, 1.95, .17, 0xffb84a], [.06, 1.55, .12, 0xff7a5a]]) { rod([x, y + r, 0], [x, x > .3 ? 2.45 : y + r * 1.4, 0], .008, IRON); ball(x, y, 0, r, c, GLOW, r * 1.15, r, 10); for (const s of [-1, 1]) cyl(x, y + s * r * 1.05 - .02, 0, r * .45, r * .45, .04, AU, GOLD, 8) } },
 		flowers(i, r) { for (let j = 0; j < 9; j++) { const x = r() * 1.6 - .8, z = r() * 1.6 - .8, h = .25 + r() * .25; rod([x, 0, z], [x, h, z], .012, LEAF); ball(x, h, z, .07, [0xe0506a, 0xf0c040, 0xf4f0f0, 0x9a6ae0][j % 4], PLAIN, .05, undefined, 6) } }, tents(i) { if (i % 2) at(0, 0, 0, i, .95, () => tentBig([0x9a5a3a, 0x4a5a7a, 0x6a7a4a][i % 3])); else EDGE.rocks(i, Math.random) }, rocks(i, r) { for (let j = 0; j < 3; j++) ball(r() - .5, .1, r() - .5, .22 + r() * .3, 0x8a7a68, SOFT, .2 + r() * .25, undefined, 6) },
 		goldposts() { cyl(0, 0, 0, .12, .12, 4, AU, GOLD) }, goldcolumns(i, r, h) { column(Math.min(h, 5.5), AU, GOLD) }, columns(i, r, h) { column(Math.min(h, 6.5)) }, banners(i) { rod([0, 0, 0], [0, 3, 0], .04, WOOD); box(.32, 1.7, 0, .6, 1.2, .02, [RED, 0x2a5a9c, 0xd0a030, 0x3a7a4a][i % 4], CLOTH) }, pots(i) { jar(CLAY, 1.1); at(.45, 0, .1, 0, .7, () => jar(0xa85a34)); at(-.1, 0, .5, 0, .5, () => jar(0xc98a5a)) }, whitepots() { jar(0x3a6a9c, 1.1); at(.45, 0, .2, 0, .8, () => jar(WHITE)); at(0, .55, 0, 0, .5, () => THINGS.lily()) }, rubble() { at(0, 0, 0, 0, 1.2, () => stones(9, 0xb09a78)) },
 		torches() { rod([0, 0, 0], [0, 1.7, 0], .05, IRON, GOLD); cyl(0, 1.7, 0, .06, .16, .14, IRON, GOLD); at(0, 1.8, 0, 0, .8, () => fire()) }, lanterns() { this.torches() }, lampposts() { this.torches() }, wheat() { at(0, 0, 0, 0, 1.3, () => THINGS.wheat()); at(.5, 0, .2, 0, 1.1, () => THINGS.wheat()) }, reeds(i, r) { for (let j = 0; j < 14; j++) { const x = r() - .5, z = r() - .5, h = 1 + r(); rod([x, 0, z], [x + .1, h, z], .015, 0x8a9a4a); ball(x + .1, h, z, .035, DARK, SOFT, .13, undefined, 5) } }, seaweed(i, r) { for (let j = 0; j < 6; j++) { const x = r() - .5, z = r() - .5; rods([[x, 0, z], [x + .15, .6, z], [x - .1, 1.2, z], [x + .1, 1.7, z]], .05, 0x4a7a4a, SOFT, .01) } },
@@ -590,10 +702,11 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// A place's own things: {key, thing, name, sub, won, b, c, v}
 	// (there once it's been given, at the end of a chapter; and then yours, though the book's been started again)
 	const BIG = {bigtree: 'A great tree', campfire: 'A campfire', incense: 'The altar of incense', cairn: 'A heap of stones', torches: 'A torch', brazier: 'A brazier', cart: 'A cart', throneback: 'A throne', bronzesea: 'The bronze sea', pond: 'A pond', table: 'A table', feast: 'A feast', longtable: 'A long table', altarbig: 'A great altar', scaffold: 'Scaffolding', ashes: 'A heap of ashes', rubble: 'Rubble', sevenpillars: 'The house of seven pillars', sundial: 'A sundial', fountain: 'A fountain', coalaltar: 'The high throne', potter: 'The potter’s wheel', river: 'A river', trellis2: 'A vineyard walk', deadtree: 'A bare tree', figtree: 'A fig tree', bile: 'A field', sheepfold: 'A sheepfold', brokencolumn: 'A fallen column', telescope: 'A telescope', lampcentre: 'The lampstand and two olive trees', refiner: 'The refiner’s furnace', teachersseat: 'The teacher’s seat', hearth: 'A hearth', mangerbig: 'The stable', crane: 'A crane', judgeseat: 'The judgement seat', stage: 'Steps', loom: 'A loom', brokenbars: 'The broken bars', armourstand: 'A suit of armour', globe: 'A globe', cot: 'A bed', amphora: 'Great jars', rug: 'A rug and a low table', veil: 'The veil', cornercentre: 'The cornerstone', lightcentre: 'A great light', beacon: 'A beacon', rainbowthrone: 'The throne and the rainbow'};
-	const midOf = b => ROOMS[b].split('|')[6].split(' ')[0], wide = o => ({campfire: 1, rug: .7, cot: 1, beacon: 1.1, cairn: .9, incense: .6, torches: .8, brazier: .8, loom: 1.2, table: 1.1, telescope: 1.2, sundial: .8, hearth: 1, veil: 1.2})[o.mid] || (o.mid ? 1.6 : .55); // (how far out it goes)
-	const own = place => ownOf(place).map(x => ({...x, won: x.mid ? finished(place) : demo ? x.won : !!K().seen[x.key]}));
+	const midOf = b => ROOMS[b].split('|')[6].split(' ')[0], wide = o => GOODS[o.mid]?.[2] || ({campfire: 1, rug: .7, cot: 1, beacon: 1.1, cairn: .9, incense: .6, torches: .8, brazier: .8, loom: 1.2, table: 1.1, telescope: 1.2, sundial: .8, hearth: 1, veil: 1.2})[o.mid] || (o.mid ? 1.6 : .55); // (how far out it goes)
+	const own = place => ownOf(place).map(x => ({...x, won: !soldOff(x) && (place === 'shop' || (x.mid ? finished(place) : demo ? x.won : !!K().seen[x.key]))}));
 	function ownOf(place) {
 		if (place === 'hall') return feats();
+		if (place === 'shop') return boughtThings();
 		if (place === 'mine' || place.startsWith('my:')) return [];
 		if (!ROOMS[place]) { const w = WINGS[+place.slice(1)]; return [{key: place + ' all', thing: w[5], name: w[0], sub: 'All of it read', won: booksOf(+place.slice(1)).every(b => times(b)), wing: true}] }
 		return [...thingsOf(place).sort((x, y) => x.c - y.c || (x.v || 0) - (y.v || 0)).map(x => ({...x, sub: `${bookName(place)} ${x.c}${x.v ? ':' + x.v : ''}`, won: earned(x)})),
@@ -609,13 +722,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		['4a7a3c', 'Green pastures', '5 chapters on Sundays', p => p.did.sunday >= 5], ['8fa060', 'Olive', '14 days in a row', p => p.streak >= 14], ['4a4550', 'Ink', 'five chapters in a day', p => p.did.five], ['e0a840', 'Gold', '30 days in a row', p => p.streak >= 30],
 		['ffffff', 'White as snow', 'a chapter at Christmas', p => p.did.christmas], ['7ec8a0', 'Noonday', '3 chapters at noon', p => p.did.noon >= 3], ['e07848', 'Sunrise', 'a chapter on New Year’s Day', p => p.did.newyear], ['any', 'Every colour there is', '10 books finished', p => p.books >= 10]];
 	const paints = () => { numbers(); return PAINTS.map(([c, name, sub, test]) => ({key: 'c ' + c, c, name, sub, paint: true, won: !!test(mine)})) };
-	const colours = () => ['f4ecd8', 'd8c4a0', '8d8a86', ...PAINTS.map(x => x[0]).filter(c => demo ? demo === 'all' || hue(c) % 2 : L.seen['c ' + c])];
+	const colours = () => ['f4ecd8', 'd8c4a0', '8d8a86', ...PAINTS.map(x => x[0]).filter(c => demo ? demo === 'all' || hue(c) % 2 : L.seen['c ' + c]), ...bought('c')];
+	const bought = kind => Object.values(buys()).filter(x => x.i.startsWith(kind + '.')).map(x => x.i.slice(kind.length + 1));
 	// The materials you have, of a kind (w, f, s, edge)
 	function stock(kind) {
-		if (kind === 'mid') return new Set(['none', 'mosaic', 'star', ...Object.keys(MIDS_FROM).filter(k => finished(MIDS_FROM[k])), ...(allRead() ? ['city'] : [])]);
+		if (kind === 'mid') return new Set(['none', 'mosaic', 'star', ...Object.keys(MIDS_FROM).filter(k => finished(MIDS_FROM[k])), ...(allRead() ? ['city'] : []), ...bought('mid')]);
 		const xs = {w: ['stone', 'plaster', 'plank'], f: ['plank', 'rock', 'straw'], s: ['noon', 'dusk'], edge: ['none', 'pots', 'candles']}[kind];
 		for (const b of CANON) if (finished(b)) { const p = ROOMS[b].split('|'), [, ...edge] = p[6].split(' '); xs.push(...{w: [p[2].split('#')[0]], f: [p[3].split('#')[0]], s: [p[4].split('+')[0]], edge}[kind]) }
-		return new Set(xs);
+		return new Set([...xs, ...bought(kind)]);
 	}
 	// All you've earned and not yet been given: given now. The first time ever, for someone who's read a lot already,
 	// all that's just there, but for what chapter c of b has this moment earned
@@ -741,6 +855,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const d = {seen: {}, share: {}, times: {}, verses: {}, walls: {}, put: {}, rooms: Object.fromEntries(Object.entries(K().rooms).filter(([k]) => !isShut(k))), closed: CANON.filter(isShut), queue: [], bag: [...K().queue, ...K().bag]};
 		// (what stands in a room only you see: not sent)
 		for (const x of all_().flatMap(own)) { const p = K().put[x.key], here = p && exists(p.at) ? p.at : home(x.key); if (x.won && !isShut(here)) { d.seen[x.key] = x.level || 1; if (p) d.put[x.key] = p } }
+		// (what's from the shop: apart, for apps from before it: its things, and the rooms made of what it sells)
+		d.shop = {things: boughtThings().map(x => [x.key, K().put[x.key]]).filter(([, p]) => p && exists(p.at) && !isShut(p.at)), rooms: d.rooms}; if (allRead()) d.all = 1;
+		d.rooms = Object.fromEntries(Object.entries(d.rooms).map(([k, o]) => [k, Object.fromEntries(Object.entries(o).filter(([p, v]) => p !== 'tune' && !GOODS[`${p}.${String(v).split('#')[0]}`]))]));
 		d.bag = d.bag.filter(k => d.seen[k]); if (!lab) d.pets = pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0)).map(p => { const {cap, day} = how(p); return {id: p.id, nm: p.name || '', ...lookOf(p), fl: [+(p.f ?? 1).toFixed(2), p.fts || p.born, cap, day, Math.max(p.born, p.ate || 0, tally(p.id).last || 0)], born: p.born, sd: seedOf(p), lk: likes(p).map(xs => xs.filter(([k]) => !isShut(k)))} }); d.tz = new Date().getTimezoneOffset(); if (!lab) d.rip = pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)]);
 		const pins = new Set(Object.entries(K().walls).flatMap(([b, w]) => Object.values(w.pin).map(k => k.includes(' ') ? k : `${b} ${k}`)));
 		const mineOpen = cats().filter(c => !isShut('my:' + c.id)); d.cats = mineOpen.map(c => [c.id, c.name]); d.texts = {};
@@ -799,6 +916,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			for (const [id, ts, what] of d.fed) { const p = what && (Array.isArray(d.pets) ? d.pets : []).find(p => p?.id === id); if (p && ts > num_(p.fl?.[1])) { const [b, c, h, e] = what.split(' '); eatTheirs(p, {b, c: +c, h: h === '-' ? '' : h, e: 0, l: /[+=-]/.exec(e)?.[0] || '=', ts}) } } // (what you've fed it, and their app hasn't yet)
 			for (const k of ['share', 'times', 'verses']) d[k] ||= {};
 		}
+		if (d.shop) { d.rooms = d.shop.rooms || d.rooms; for (const [k, p] of Array.isArray(d.shop.things) ? d.shop.things : []) if (/^shop \S+ \S+$/.test(k) && p) d.put[k] = p }
 		leave({code, name, d, got: code === 'pretend' ? null : new Set()}, ns);
 		return true;
 	}
@@ -815,7 +933,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const at = guest, still_ = () => el && guest === at;
 		const again = () => { if (still_() && !carry && !going) enter(place_.key, null, true) };
 		loadTaped().then(rs => { if (!still_()) return; tapes(rs); if (taped.has(place_.key) || place_.key === 'hall') again() }).catch(e => console.warn('Recordings:', e));
-		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; const by = !lab && fedBy(ns); ns = ns.filter(x => x.room !== 'pet'); petNews(); if (by && !ns.length) again(); notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
+		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; const by = !lab && fedBy(ns); takeGifts(ns); ns = ns.filter(x => x.room !== 'pet' && x.room !== 'gift'); petNews(); if (by && !ns.length) again(); notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
 	}
 	const hasNotes = () => !!guest || !!demo || mineShown();
 	const notesIn = room => notes.filter(x => x.room === room), fresh_ = room => !guest && !demo ? notesIn(room).filter(x => !x.mine && x.ts > (L.read?.[room] || 0)).length : 0;
@@ -878,7 +996,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// ---- A place: its triangles (in F), doors, what you can look at, what you bump into, what's written ----
 	const hex = (h, s, l) => { const f = n => { const k = (n + h / 30 + 120) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))) }; return f(0) << 16 | f(8) << 8 | f(4) };
 	const dim = (c, k) => [16, 8, 0].reduce((o, s) => o | Math.min(255, (c >> s & 255) * k) << s, c & COATED);
-	const mat = (table, spec) => { const [n, c] = spec.split('#'), [d, m] = table[n]; return [c ? parseInt(c, 16) : d, m] };
+	const mat = (table, spec) => { const [n, c] = spec.split('#'), [d, m] = table[n] || Object.values(table)[2]; return [c ? parseInt(c, 16) : d, m] };
 	const wingOf = b => { let i = CANON.indexOf(b), w = 0; while (i >= WINGS[w][1]) i -= WINGS[w++][1]; return w };
 	const booksOf = w => { const a = WINGS.slice(0, w).reduce((n, x) => n + x[1], 0); return CANON.slice(a, a + WINGS[w][1]) };
 	const DW = .75, DH = 2.35; // (a door: half its width, its height)
@@ -894,7 +1012,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// and gold, and gold with jewels and a light round it; the thing itself bigger each time
 	// (a big thing: on the floor, as it is; the great tree smaller under a roof)
 	function onStand({thing, mid, level = 0, best}, h, roof) {
-		if (mid) return at(0, 0, 0, 0, roof && mid === 'bigtree' ? .6 : 1, () => MID[mid]());
+		if (mid) return at(0, 0, 0, 0, roof && mid === 'bigtree' ? .6 : 1, () => (MID[mid] || GOODS[mid][3])());
 		const [c, m, cap, cm] = [[0xb8aea0, MARBLE, AU, GOLD], [0x8a8176, BLOCK, 0x9c9184, BLOCK], [0x98a0ac, MARBLE, AG, GOLD], [WHITE, MARBLE, AU, GOLD], [AU, GOLD, AU, GOLD]][best ? 4 : level], w = 1 + Math.max(0, level - 1) * .08;
 		cyl(0, 0, 0, .52 * w, .46 * w, .1, dim(c, .8), m, 12); cyl(0, .1, 0, .4 * w, .4 * w, h - .16, c, m, 12); cyl(0, h - .06, 0, .46 * w, .46 * w, .06, cap, cm, 14);
 		if (level > 1) cyl(0, .1, 0, .46 * w, .42 * w, .06, cap, cm, 14);
@@ -902,12 +1020,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		at(0, h, 0, 0, .92 * (level ? .85 + level * .13 : 1), () => THINGS[thing]());
 	}
 	// The middle of the great hall's floor: a design in a colour (c), and what it's for if you can't walk on it (how wide)
-	const allRead = () => { const xs = own('hall'); return !!(xs.find(x => x.key === 'hall ot').won && xs.find(x => x.key === 'hall nt').won) };
+	const allRead = () => { const xs = ownOf('hall'), on = k => { const x = xs.find(x => x.key === k); return demo ? x.won : K().seen[k] }; return !!(guest?.d.all || on('hall ot') && on('hall nt')) };
 	const disc = (r, y, c, m, n = 32) => cyl(0, y, 0, 0, r, 0, c, m, n);
 	// (n petals or points round: from r0 out to r, w wide at k of the way; no wider than where they meet: over each other at the
 	// same height, they'd flicker)
 	const points = (n, r0, r, w, k, y, c, m, turn = 0) => { for (let i = 0; i < n; i++) { const t = turn + i * 2 * Math.PI / n, p = (d, s) => [Math.sin(t) * d + Math.cos(t) * s, y, Math.cos(t) * d - Math.sin(t) * s], h = r0 + (r - r0) * k; w = Math.min(w, h * Math.tan(Math.PI / n)); tri(p(r0, 0), p(h, w), p(r, 0), ink(c, m)); tri(p(r0, 0), p(r, 0), p(h, -w), ink(dim(c, .72), m)) } };
 	const MIDDLE = {
+		compass(c) { disc(4.4, .012, dim(c, .5), MARBLE); disc(4.15, .02, 0xeae2d2, MARBLE); disc(3.1, .028, dim(c, .75), MARBLE); disc(2.95, .036, 0xeae2d2, MARBLE); points(16, 2.95, 4.1, .16, .4, .044, dim(c, .8), MARBLE, Math.PI / 16); points(4, 0, 2.7, .5, .22, .044, dim(c, .7), MARBLE, Math.PI / 4); points(4, 0, 4, .6, .2, .052, c, MARBLE); disc(.5, .06, AU, GOLD, 16); disc(.3, .068, RED, MARBLE, 16) },
+		lotus(c) { disc(4.4, .012, 0x2a6a88, MARBLE); points(16, .8, 4.2, .75, .6, .02, 0x3f8f6a, MARBLE); points(12, .5, 3.4, .75, .6, .03, dim(c, .8), MARBLE, Math.PI / 12); points(12, .4, 2.6, .62, .6, .04, dim(c, 1.3), MARBLE); points(8, .2, 1.6, .5, .6, .05, 0xfaf0e6, MARBLE); disc(.5, .058, AU, GOLD, 16) },
 		mosaic(c) { disc(4.4, .012, c, TILE, 24) }, city(c) { MIDDLE.mosaic(c) },
 		star(c) { disc(4.4, .012, dim(c, .55), MARBLE); disc(4.15, .02, 0xeae2d2, MARBLE); points(8, 0, 3.2, .62, .3, .028, dim(c, .8), MARBLE, Math.PI / 8); points(8, 0, 4.1, .7, .28, .036, c, MARBLE); disc(.45, .044, AU, GOLD, 16) },
 		rays(c) { disc(4.4, .012, 0xeae2d2, MARBLE); points(16, 1.2, 4.3, .5, .92, .02, c, MARBLE); disc(1.5, .028, dim(c, .6), MARBLE); disc(1.3, .036, AU, GOLD) },
@@ -922,7 +1042,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function build(key) {
 		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 		const cat = catOf(key), wing = /^w\d$/.test(key) ? +key.slice(1) : -1, room = ROOMS[key] || cat && `|8 7.5 ${/hedge|stone/.test(LOOKS[hue(cat.id) % 6]) ? 3 : 4}|${LOOKS[hue(cat.id) % 6]}`, rnd = seeded(key);
-		const P = {key, doors: [], hots: [], solids: [], signs: [], walls: [], light: 1};
+		const P = {key, doors: [], insts: [], toys: [], hots: [], solids: [], signs: [], walls: [], light: 1};
 		let sides, rx, rz, H, wall, floor, sky, far = '', decor = [];
 		if (room) {
 			const [name, size, w, f, s, past, furn] = room.split('|'), [n, r, h] = size.split(' ');
@@ -938,7 +1058,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		wall = dec.w || wall; floor = dec.f || floor;
 		if (dec.edge) decor = dec.edge === 'none' ? [] : [dec.edge];
 		const [wc, wm] = mat(WALLS, wall), [fc, fm] = mat(FLOORS, floor), kind = wall.split('#')[0];
-		P.sky = SKIES[skyName]; P.roof = roof; if (roof) H = Math.max(H, DH + 1.15); // (under a roof: above the signs over the doors)
+		P.sky = SKIES[skyName] || SKIES.noon; P.roof = roof; if (roof) H = Math.max(H, DH + 1.15); // (under a roof: above the signs over the doors)
 		const accent = room ? hex(cat ? hue(cat.id) : hueOf(key), .55, .5) : AU;
 		// Walls, from the south one round: their middle, the way in (nx, nz), along (ax, az)
 		for (let i = 0; i < sides; i++) {
@@ -999,11 +1119,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			else if (roof) quad([-w.half, 0, 0], [w.half, 0, 0], [w.half, H, 0], [-w.half, H, 0], ink(wc, wm));
 			else box(0, 0, -.2, w.half * 2 + .3, H, .4, wc, wm);
 			if (kind === 'hedge' || kind === 'cloudwall') for (let i = 0; i < w.half * 2; i++) ball(-w.half + i + .5, H, -.4, .62, i % 2 ? wc : dim(wc, 1.12), SOFT, .3, .35, 6);
-			else if (kind === 'reed') { // (their tips, uneven, and here and there a cattail)
+			else if (kind === 'reed') { // (their tips, uneven)
 				if (!roof) for (let i = 0, n = w.half * 14; i < n; i++) {
 					const x = -w.half + (i + rnd()) / n * w.half * 2, z = -.05 - rnd() * .3, h = .2 + rnd() * .5, l = (rnd() - .5) * .3, k = ink([0x8f9a4c, 0xb8a868, 0x72863e][i % 3], SOFT);
 					tri([x - .035, H - .02, z], [x + .035, H - .02, z], [x + l, H + h, z], k);
-					if (i % 6 === 0) { rod([x, H, z], [x + l * .4, H + h + .12, z], .012, 0x8f9a4c, SOFT, .012, 3); rod([x + l * .4, H + h + .1, z], [x + l * .45, H + h + .36, z], .038, 0x5f3a20, SOFT, .038, 5) }
 				}
 			} else if (wm !== SOFT) { box(0, 0, 0, w.half * 2, .16, .1, dim(wc, .6), wm); if (roof) box(0, H - .22, 0, w.half * 2, .22, .16, dim(accent, .9), kind === 'gold' ? GOLD : PLAIN) }
 			if (roof && H >= 4.4) for (const t of key === 'hall' ? [-3.3, 3.3] : Array.from({length: Math.ceil((w.half * 2 - 1.9) / 2.4)}, (_, i) => -w.half + 1.1 + i * 2.4)) if (key === 'hall' || w.doors.every(d => Math.abs(d - t) > 1.4) && !(w === N_ && Math.abs(t) < 2.1)) { box(t, H - 1.65, 0, .62, 1.15, .1, dim(wc, .62), wm); box(t, H - 1.58, .02, .44, 1, .1, P.sky[1], GLOW) }
@@ -1043,7 +1162,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (sides === 12 && i % 3 !== 2) return;
 			const l = Math.hypot(x, z), k = (l - (sides === 4 ? 1.25 : 1)) / l, name = edge[(sides === 12 ? i / 3 | 0 : i) % edge.length];
 			if (fm !== WATER) shade(x * k, z * k, .6);
-			at(x * k, 0, z * k, Math.atan2(-x, -z), 1, () => EDGE[name](i, rnd, H)); P.solids.push([x * k, z * k, .55]);
+			at(x * k, 0, z * k, Math.atan2(-x, -z), 1, () => EDGE[name]?.(i, rnd, H)); P.solids.push([x * k, z * k, .55]);
 		});
 		const stand = (x, z, o, h, r) => { if (fm !== WATER) shade(x, z, wide(o) * (o.mid ? 1.15 : 1.3)); at(x, 0, z, r, 1, () => onStand(o, h, P.roof)); P.solids.push([x, z, wide(o)]) };
 		// (each where you put it; else its usual spot, clockwise from the way in, a quarter at a time: the ways to the doors
@@ -1053,8 +1172,11 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const add = (o, px, pz, r, h = .55) => {
 			const flat = o.thing === 'carpet';
 			if (flat) at(px, key === 'hall' ? .06 : 0, pz, r, 1, () => carpet(key)); // (over the hall's design)
+			else if (o.toy) P.toys.push({o, kind: o.toy, x: px, z: pz, ry: r, vx: 0, vz: 0, roll: 0}); // (moved about: drawn with the pets)
 			else { stand(px, pz, o, h, r); here_.push([px, pz, wide(o)]) }
-			say(px, flat ? 0 : o.mid ? .9 : h + .5, pz, flat ? .9 : o.mid ? wide(o) * .7 : .6, o.name, o.sub, o.c ? () => read(o.b, o.c, o.v) : null, 'Read it again', {key: o.key});
+			if (o.inst) P.insts.push([o.inst, px, pz]);
+			say(px, flat ? 0 : o.mid ? .9 : h + .5, pz, flat ? .9 : o.mid ? wide(o) * .7 : .6, o.name, o.inst ? tuneOf(key) ? `Playing: ${i18n.tr(TUNES[tuneOf(key)][0])}` : 'Quiet' : o.sub, o.c ? () => read(o.b, o.c, o.v) : o.inst && !guest ? openTunes : null, o.inst ? 'Choose a tune' : 'Read it again', {key: o.key});
+			if (o.toy) { const y = P.toys.at(-1), hot = y.hot = P.hots.at(-1); Object.assign(hot, {y: .25, r: .45}); if (o.toy === 'r') Object.assign(hot, {verb: 'Roll it', act: () => kick(y, Math.sin(yaw), -Math.cos(yaw), 5)}) }
 		};
 		for (const [k, at] of Object.entries(put)) if (at.at === key && !away.has(k)) { const o = byKey(k); if (o?.won) add(o, at.x, at.z, at.r) }
 		mineHere.forEach((o, i) => {
@@ -1218,13 +1340,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const still = matchMedia('(prefers-reduced-motion: reduce)');
 	const CSS_ = `#palace{position:fixed;inset:0;z-index:9;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;color:#fff;font:15px/1.35 var(--font)}
 #palace canvas{width:100%;height:100%;display:block;outline:0}#palace .veil{position:absolute;inset:0;background:#000;transition:opacity .18s;pointer-events:none}
-#palace .ttl{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 12px);text-shadow:0 1px 5px #000;pointer-events:none}#palace .ttl b{font-size:20px;display:block}@media(max-width:560px){#palace .btns{gap:5px;right:8px}#palace .btns button{padding-left:9px;padding-right:9px}#palace .ttl{top:calc(env(safe-area-inset-top) + 54px)}#palace .tape{top:calc(env(safe-area-inset-top) + 104px)!important}}
+#palace .ttl{position:absolute;left:16px;top:calc(env(safe-area-inset-top) + 12px);text-shadow:0 1px 5px #000;pointer-events:none}#palace .ttl b{font-size:20px;display:block}@media(max-width:560px){#palace .ttl{top:calc(env(safe-area-inset-top) + 54px)}#palace .tape{top:calc(env(safe-area-inset-top) + 104px)!important}}
 @media(orientation:landscape){#palace.side,.sheet-bg.side{--w:min(50vw,560px)}#palace.side canvas{margin-left:var(--w);width:calc(100% - var(--w))}#palace.side .dot,#palace.side .btns,#palace.side .card_,#palace.side .tip{display:none}.sheet-bg.side{right:auto;width:var(--w)}.sheet-bg.side .sheet{width:100%;height:100%;max-height:none;border-radius:0}}
 .pal-map .sheet{width:min(1100px,100%)}.pal-map .sheet-body{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 14px;align-items:stretch}.pal-map .sheet-body>.sec,.pal-map .sheet-body>.row{grid-column:1/-1}
-#palace .btns{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:8px}#palace button{border:0;border-radius:999px;background:#0008;color:#fff;padding:9px 15px;font:600 14px/1 var(--font)}
+#palace .btns{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:8px}#palace button{border:0;border-radius:999px;background:#0008;color:#fff;padding:9px 15px;font:600 14px/1 var(--font)}@media(max-width:560px){#palace .btns{gap:4px;right:8px}#palace .btns button{padding-left:7px;padding-right:7px}}
 #palace .dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fffc;box-shadow:0 0 3px #000;pointer-events:none}
 #palace .card_{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);max-width:min(440px,88vw);background:#0b0910cc;border-radius:16px;padding:11px 18px;text-align:center}#palace .card_[hidden]{display:none}#palace .card_ b{font-size:17px;display:block}#palace .card_ small{opacity:.8;display:block}#palace .card_ button{background:var(--accent);margin:8px 2px 0}#palace .card_ button~button{background:#fff3}#palace kbd{font:600 11px/1 system-ui;opacity:.7;border:1px solid #fff6;border-radius:4px;padding:1px 4px;margin-left:3px}#palace [data-b=new]:not([hidden]){display:flex;align-items:center;gap:5px}#palace [data-b=new] i{font-style:normal}#palace [hidden]{display:none}#palace .card_.slim{bottom:calc(env(safe-area-inset-bottom) + 8px);padding:6px 12px;display:flex;align-items:center;gap:8px;white-space:nowrap}#palace .card_.slim[hidden]{display:none}#palace .card_.slim small,#palace .card_.slim button{margin:0}#palace .card_.slim small{white-space:normal}
 #palace .card_{width:max-content;max-width:min(94vw,440px)}
+.purse{display:flex;align-items:baseline;gap:8px;margin:0 0 10px}.purse b{font-size:26px}.good{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.good>span{flex:1;min-width:0}.good b{display:block;font-size:15px}.good small{color:var(--dim);display:block;font-size:13px}.good img{width:72px;height:72px;flex:none;border-radius:10px;background:#8883}.good .ink{width:40px;height:40px;border-radius:50%;flex:none;border:1px solid var(--line)}.good .btn{flex:none;margin:0;padding:9px 13px;white-space:nowrap}.good .btn[disabled]{opacity:.55}.good .play,.good .sell{background:none;border:1px solid var(--line);color:var(--text)}.good .play{display:flex;align-items:center;gap:5px}.good .play svg{width:15px;height:15px}.good .fee{flex:none}.btn.ask{outline:3px solid var(--accent);outline-offset:1px}
 .sw button,.sw input{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);padding:0;margin-top:8px}.sw button.on{box-shadow:0 0 0 2px var(--accent)}
 #palace .say{position:absolute;left:0;top:0;max-width:min(300px,76vw);background:#fff;color:#2a1d10;border-radius:14px;padding:7px 12px;font-size:14px;line-height:1.3;box-shadow:0 2px 8px #0006;pointer-events:none}#palace .say[hidden]{display:none}.ink{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 2px;vertical-align:-1px}.petb .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.petb .bar i{display:block;height:100%;background:var(--accent)}.sl{display:grid;grid-template-columns:minmax(90px,1fr) 2fr 26px;gap:8px;align-items:center;font-size:13px;padding:2px 0}.sl input{width:100%}
 #palace .tape{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 58px);transform:translateX(-50%);background:#000a;border-radius:999px;padding:6px 14px;font-size:13px;white-space:nowrap}#palace .tape[hidden]{display:none}
@@ -1252,16 +1375,20 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, 4);
 		gl.enable(gl.DEPTH_TEST);
 	}
+	// The light of a sky (s), under a roof or not; dark: a room not read in yet
+	function lights(s, roof, dark) {
+		const lin = c => [16, 8, 0].map(k => ((c >> k & 255) / 255) ** 2), e = s[4] * Math.PI / 2 * .9, a = 2.3, {u, p} = pr, k = roof ? .45 : 1; gl.useProgram(p);
+		gl.uniform3f(u.sun, Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)); gl.uniform3fv(u.sunC, lin(s[2]).map(v => v * k * 1.15));
+		gl.uniform3fv(u.sky0, lin(s[0])); gl.uniform3fv(u.sky1, lin(s[1])); gl.uniform3fv(u.amb, lin(s[3]).map(v => v * 1.35 + .06)); gl.uniform1f(u.dk, dark ? 1 : 0); gl.uniform3fv(u.lamp, dark ? [.5, 1.75, .75] : [0, roof ? 2.9 : 3.2, .3]);
+	}
 	// Into a place, by the door from where you were (stay: it's only been made again)
 	function enter(key, from, stay) {
 		if (!exists(key)) key = 'hall';
 		const t0 = performance.now(), P = place_ = build(key);
 		gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.STATIC_DRAW);
 		P.ms = performance.now() - t0; tn = 0; if (P.room && !guest) room_ = key;
-		const s = P.sky, lin = c => [16, 8, 0].map(k => ((c >> k & 255) / 255) ** 2), e = s[4] * Math.PI / 2 * .9, a = 2.3;
-		const {u, p} = pr, k = P.roof ? .45 : 1; gl.useProgram(p);
-		gl.uniform3f(u.sun, Math.cos(e) * Math.sin(a), Math.sin(e), Math.cos(e) * Math.cos(a)); gl.uniform3fv(u.sunC, lin(s[2]).map(v => v * k * 1.15));
-		gl.uniform3fv(u.sky0, lin(s[0])); gl.uniform3fv(u.sky1, lin(s[1])); gl.uniform3fv(u.amb, lin(s[3]).map(v => v * 1.35 + .06)); gl.uniform1f(u.dk, P.dark ? 1 : 0); gl.uniform3fv(u.lamp, P.dark ? [.5, 1.75, .75] : [0, P.roof ? 2.9 : 3.2, .3]);
+		const s = P.sky;
+		lights(s, P.roof, P.dark);
 		if (!stay) {
 			const d = P.doors.find(d => d.to === from) || (key === 'hall' ? null : P.doors[0]);
 			if (d) { x = d.x + d.w.nx * 1.5; z = d.z + d.w.nz * 1.5; yaw = Math.atan2(d.w.nx, -d.w.nz) } else { x = 0; z = 5; yaw = 0 }
@@ -1269,6 +1396,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		}
 		q$('.ttl').innerHTML = `<b${P.raw ? ' translate="no"' : ''}>${esc(P.name)}</b>${esc(guest ? `${guest.name}’s palace` : P.sub)}`; gather(P, stay); q$('[data-b=deco]').hidden = !!guest; lockBtn();
 		target = null; hud(); write(P).catch(e => console.warn(e)); if (P.tapes) warm(key); wake();
+		const tune = P.insts.length ? tuneOf(key) : ''; music.in(tune ? {tune, band: P.insts.map(x => x[0]), at: P.insts.map(x => x.slice(1))} : null); muteBtn(); q$('[data-b=shop]').hidden = !!guest; q$('[data-b=gift]').hidden = !guest;
 	}
 	// Who sees the room you're in: friends who visit, or only you
 	// Looking round by turning the phone, on or off (a line through it)
@@ -1401,16 +1529,232 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function openBag() {
 		document.exitPointerLock?.();
 		const {queue, bag} = K(), xs = [...queue, ...bag].map(byKey).filter(x => x?.won);
-		const s = sheet('Put away', xs.length ? xs.map((x, i) => `<button class="saved-item" data-i="${i}"><b>${esc(i18n.tr(x.name))}${queue.includes(x.key) ? ' · ' + i18n.tr('new') : ''}</b><small>${esc(x.sub)}</small></button>`).join('') : '<p class="legend">Nothing here. Look at something in a room to put it away.</p>');
+		const s = sheet('Put away', (xs.length ? xs.map((x, i) => `<div class="good"><span><b>${esc(i18n.tr(x.name))}${queue.includes(x.key) ? ' · ' + i18n.tr('new') : ''}</b><small>${esc(x.sub)}</small></span><button class="btn sell" data-sell="${i}">Sell: ${money(worth(x))}</button><button class="btn" data-i="${i}">Get it out</button></div>`).join('') : '<p class="legend">Nothing here. Look at something in a room to put it away.</p>') + (() => { const ks = Object.entries(buys()).filter(([k, x]) => k.startsWith('sold:') && x.cost < 0).sort((a, b) => b[1].ts - a[1].ts).slice(0, 20), at = ks.map(([k, x]) => [ownOf(home(k.slice(5))).find(o => o.key === k.slice(5)), x, k]).filter(([o]) => o); return at.length ? `<div class="sec">Sold</div>${at.map(([o, x, k]) => `<div class="good"><span><b>${esc(i18n.tr(o.name))}</b><small>${esc(o.sub)}</small></span><button class="btn sell" data-back="${esc(k)}">Buy it back: ${money(-x.cost)}</button></div>`).join('')}` : '' })());
+		s.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => { const o = xs[+b.dataset.sell]; if (!sure(b, `Sell for ${money(worth(o))}?`)) return; sell(o); toast(`Sold: you have ${money(cash())}`); s.close(); hud(); openBag() });
+		s.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { const k = b.dataset.back, x = buys()[k]; if (-x.cost > cash()) return toast(`You need ${money(Math.ceil(-x.cost - cash()))} more`); if (!sure(b, `Buy: ${money(-x.cost)}`)) return; spend({id: k, i: 'sold', cost: 0}); K().bag.push(k.slice(5)); keep(); s.close(); hud(); openBag() });
 		s.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { s.close(); lift(xs[+b.dataset.i].key, true); hud(); wake() });
 	}
 	const letGo = () => { carry = null; enter(place_.key, null, true) }; // (as it was: where it stood, or still to be put down)
 
+	// ---- Music: the instruments in a room play its tune, sharing its four parts between them. Made here, nothing to download:
+	// each instrument's sound worked out once for every third pitch (the ones between by speed), then only played ----
+	const music = (() => {
+		const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', SR = 32000, hz = p => 440 * 2 ** ((p - 69) / 12);
+		const part = s => { const out = []; let t = 0; for (let i = 0; i < s.length; i += 2) { const d = A.indexOf(s[i + 1]) / 4, p = A.indexOf(s[i]); if (p) out.push([t, d, p + 36]); t += d } return out }; // ([start, length, pitch], in beats)
+		// Struck: [how much higher, how loud, how long it rings] of each of its tones; and the knock of it
+		const struck = (p, tones, secs, soft = 0) => {
+			const f = hz(p), n = SR * secs | 0, x = new Float32Array(n);
+			for (const [k, a, d] of tones) if (f * k < SR * .45) for (let i = 0, w = 2 * Math.PI * f * k / SR; i < n; i++) x[i] += a * Math.sin(w * i) * Math.exp(-i / SR / d);
+			if (soft) for (let i = 0, l = 0; i < 700; i++) { l += .3 * (Math.random() * 2 - 1 - l); x[i] += l * soft * (1 - i / 700) }
+			for (let i = 0; i < 50; i++) x[i] *= i / 50;
+			return x;
+		};
+		// Plucked: a burst going round a loop as long as its wave, softened each time
+		const plucked = (p, secs, ring, bright, pick, off = 0) => {
+			const f = hz(p) * 2 ** (off / 1200), n = SR * secs | 0, x = new Float32Array(n), per = SR / f - .5, N = Math.floor(per), c = (1 - per + N) / (1 + per - N), d = new Float32Array(N), g = Math.exp(-6.9 / (f * ring * Math.min(1.25, (330 / f) ** .5)));
+			let s = p * 7919 + off * 31 + 1, lp = 0, ap = 0, px = 0, last = 0;
+			for (let i = 0; i < N; i++) { s = Math.abs(s * 16807 + 11) % 2147483647; lp += bright * (s / 1073741823.5 - 1 - lp); d[i] = lp }
+			const e = Float32Array.from(d), k = Math.max(1, N * pick | 0); for (let i = 0; i < N; i++) d[i] = e[i] - e[(i + k) % N] * .85;
+			const m = d.reduce((a, b) => a + b, 0) / N; for (let i = 0; i < N; i++) d[i] -= m;
+			for (let i = 0, j = 0; i < n; i++) { const v = d[j], a = (v + last) * .5 * g, o = c * a + px - c * ap; last = v; px = a; ap = o; x[i] = v; d[j] = o; j = (j + 1) % N }
+			return x;
+		};
+		// Held: two seconds of it that go round without a seam (whole waves), two pipes a hair apart
+		const held = (p, tones, apart, air = 0) => {
+			const n = SR * 2, x = new Float32Array(n), f = Math.round(hz(p) * 2) / 2;
+			tones.forEach((a, h) => { for (const [df, g] of [[0, 1], [apart, .6]]) { const q = Math.round((f + df) * (h + 1) * 2) / 2; if (q < SR * .45) for (let i = 0, w = 2 * Math.PI * q / SR, o = h * 1.7 + df; i < n; i++) x[i] += a * g * Math.sin(w * i + o) } });
+			if (air) for (let i = 0, l = 0; i < n; i++) { l += .25 * (Math.random() * 2 - 1 - l); x[i] += l * air * Math.min(1, i / 800, (n - i) / 800) }
+			return x;
+		};
+		const SOUNDS = {
+			box: p => struck(p, [[1, 1, 1], [2.003, .22, .6], [3.01, .07, .3], [6.27, .1, .09]], 2.4), bells: p => struck(p, [[.5, .3, 1.8], [1, 1, 1.5], [1.19, .32, .9], [1.5, .2, .8], [2, .4, .7], [2.74, .16, .4], [4.07, .1, .2]], 3.6),
+			roneat: p => struck(p, [[1, 1, .34], [2.76, .26, .12], [5.4, .1, .05]], 1.1, .5), harp: p => plucked(p, 3.2, 3.6, .32, .28),
+			khim: p => { const a = plucked(p, 2.6, 2.6, .8, .12, -4), b = plucked(p, 2.6, 2.6, .8, .12, 5); return a.map((v, i) => v + b[i]) },
+			organ: p => held(p, [1, .55, .3, .22, .08, .1, .02, .05], .5), flute: p => held(p, [1, .28, .1, .03], .5, .07),
+		};
+		// [how soon it's there, how it fades, whether it's held, how loud, how much higher it plays, how much it leads: the tune is the first's, the bass the last's]
+		const HOW = {flute: [.09, .3, true, .22, 12, 7], box: [.002, .9, false, .2, 12, 6], bells: [.002, 1, false, .2, 0, 5], roneat: [.002, .4, false, .34, 0, 4], khim: [.002, .7, false, .4, 0, 3], harp: [.002, .7, false, .6, 0, 2], organ: [.08, .35, true, .24, 0, 1]};
+		const bufs = new Map();
+		function sound(k, p) {
+			const base = Math.round(p / 3) * 3, id = k + base;
+			if (!bufs.has(id)) { const x = SOUNDS[k](base), m = x.reduce((m, v) => Math.max(m, Math.abs(v)), 1e-6), b = new AudioBuffer({length: x.length, sampleRate: SR}); b.copyToChannel(x.map(v => v / m), 0); bufs.set(id, b) }
+			return [bufs.get(id), 2 ** ((p - base) / 12)];
+		}
+		// A verse as sounds, in seconds. pass 0: the tune over its bass; 1: all four parts; 2: fuller: the chords broken upward, the tune an octave up over itself
+		function score(tune, band, pass) {
+			const [, , , bpm, notes] = TUNES[tune], ps = notes.split('.').map(part), beats = Math.max(...ps.flat().map(([t, d]) => t + d)), q = 60 / bpm, out = [];
+			const ks = [...new Set(band)].sort((a, b) => HOW[b][5] - HOW[a][5]), time = b => { const r = Math.max(0, b - beats + 6); return (b + r * r * .035) * q }; // (slowing into the end)
+			ps.forEach((ns, i) => {
+				if (pass === 0 && (i === 1 || i === 2)) return;
+				const k = ks[Math.floor(i * ks.length / 4)], [, , hold, vol, up] = HOW[k];
+				if (hold && i) ns = ns.reduce((a, n) => { const l = a.at(-1); if (l && l[2] === n[2] && l[0] + l[1] === n[0] && l[1] + n[1] <= 4) l[1] += n[1]; else a.push([...n]); return a }, []); // (the same note again under the tune: it goes on)
+				ns.forEach(([t, d, p], j) => {
+					const at = time(t) + (hold ? 0 : (pass === 2 || t + d >= beats ? [.21, .14, .07, 0] : [.018, .012, .006, 0])[i]) + (Math.sin(j * 78.2 + i * 3.7) + 1) * .005;
+					const o = {k, at, len: time(t + d) - time(t), p: p + up, g: [1, .5, .5, .66][i] * vol * (1 + .12 * Math.sin(Math.PI * t / beats)), pan: [0, -.35, .35, -.1][i]};
+					out.push(o); if (pass === 2 && !i && p + up < 86) out.push({...o, at: at + .03, p: o.p + 12, g: o.g * .3, pan: .25});
+				});
+			});
+			return {notes: out.sort((x, y) => x.at - y.at), secs: time(beats)};
+		}
+		let ac = null, out, inn, job = 0, now = '', room = null, trying = null, level = -1, live = [];
+		function start() {
+			ac = new AudioContext({latencyHint: 'playback'}); out = new GainNode(ac, {gain: 0}); out.connect(ac.destination);
+			// (the room it's in: echoes going round and round between three walls, duller each time)
+			inn = new BiquadFilterNode(ac, {type: 'lowpass', frequency: 5200, Q: .4}); inn.connect(out);
+			const ds = [.0797, .1131, .1493].map((delayTime, i) => { const d = new DelayNode(ac, {delayTime, maxDelayTime: .2}), f = new BiquadFilterNode(ac, {type: 'lowpass', frequency: 2400, Q: 0}), p = new StereoPannerNode(ac, {pan: [-.7, .7, 0][i]}); inn.connect(d); d.connect(f); f.connect(p).connect(new GainNode(ac, {gain: .3})).connect(out); return [d, f] });
+			ds.forEach(([, f], i) => f.connect(new GainNode(ac, {gain: .68})).connect(ds[(i + 1) % 3][0]));
+		}
+		function strike(o, t0) {
+			const [on, off, hold] = HOW[o.k], [buffer, playbackRate] = sound(o.k, o.p), s = new AudioBufferSourceNode(ac, {buffer, playbackRate, loop: hold}), g = new GainNode(ac, {gain: 0}), at = Math.max(ac.currentTime, t0 + o.at), end = Math.max(at + on, hold ? at + o.len - .03 : at + Math.max(o.len, 1.1));
+			g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(o.g, at + on); g.gain.setValueAtTime(o.g, end); g.gain.setTargetAtTime(0, end, off / 3);
+			s.connect(g).connect(new StereoPannerNode(ac, {pan: o.pan})).connect(inn); s.start(at); s.stop(end + off * 2); live.push(s); s.onended = () => { live = live.filter(x => x !== s) };
+		}
+		const loud = v => { if (v === level) return; level = v; out.gain.cancelScheduledValues(ac.currentTime); out.gain.setTargetAtTime(v, ac.currentTime, v ? .35 : .12) };
+		// How loud: by how near you are; quiet under the cassette player and a pet talking
+		const how = () => trying ? .85 : tape.on || va.on ? .1 : room ? .32 + .5 / (1 + (Math.min(...room.at.map(([a, b]) => Math.hypot(a - x, b - z))) / 3.5) ** 2) : 0;
+		function turn_() {
+			const m = trying || (L.mute || document.hidden || !el ? null : room), k = m ? m.tune + ' ' + [...new Set(m.band)].sort() : '';
+			if (k === now) return;
+			now = k; const me = ++job, was = live; live = [];
+			if (ac && was.length) { loud(0); setTimeout(() => was.forEach(s => { try { s.stop() } catch (e) { /* it had */ } }), 450) }
+			if (!m) return void (ac && setTimeout(() => { if (me === job) ac.suspend() }, 700)); // (nothing playing: nothing running)
+			if (!ac) start(); ac.resume();
+			const verse = (pass, t0) => {
+				const s = score(m.tune, m.band, pass); let i = 0;
+				const tick = () => {
+					if (me !== job) return;
+					if (ac.state !== 'running') { t0 += .25; ac.resume(); return setTimeout(tick, 250) } // (phones play only after a tap)
+					loud(how());
+					while (i < s.notes.length && t0 + s.notes[i].at < ac.currentTime + 1.2) strike(s.notes[i++], t0);
+					if (i < s.notes.length || ac.currentTime < t0 + s.secs) return setTimeout(tick, 250);
+					verse((pass + 1) % 3, Math.max(ac.currentTime, t0 + s.secs) + (pass === 2 ? 9 : 2.5));
+				};
+				tick();
+			};
+			setTimeout(() => { if (me === job) verse(trying ? 1 : 0, ac.currentTime + .1) }, was.length ? 500 : 60);
+		}
+		document.addEventListener('visibilitychange', () => { if (document.hidden) trying = null; turn_() });
+		return {
+			in(m) { room = m; turn_() }, // (the room you're in: {tune, band: [instruments], at: [[x, z]]})
+			hear(m) { trying = m; turn_() }, get trying() { return trying }, turn: turn_, get on() { return now }, get ac() { return ac },
+			wake() { if (now && ac?.state === 'suspended') ac.resume() }, score, sound, SOUNDS, HOW,
+		};
+	})();
+
+	// ---- The shop: what you've earned (purse(): swipe.js) for instruments, tunes, furniture, colours and what rooms are made of.
+	// A thing you buy is one thing, in one place: another place, another of it. Kept in S.bought, on all your devices; where it
+	// stands, with the rest of the palace (key: "shop <which> <what>") ----
+	const buys = () => demo ? trial.bought ||= {} : S.bought ||= {}, spend = o => { buys()[o.id || newId()] = {...o, id: undefined, ts: Date.now()}; if (!demo) persist() };
+	const cash = () => demo ? 20000 - Object.values(buys()).reduce((n, x) => n + x.cost, 0) : purse().left;
+	const owns = id => id.startsWith('t.') && !priceOf(id) || Object.values(buys()).some(x => x.i === id);
+	const money = n => `$${Math.floor(n).toLocaleString('en')}`;
+	const boughtThings = () => (guest ? Object.keys(guest.d.put).filter(k => k.startsWith('shop ')) : Object.entries(buys()).filter(([, x]) => /^[ioy]\./.test(x.i)).map(([id, x]) => `shop ${id} ${x.i}`)).map(key => ({key, good: key.split(' ')[2]})).filter(x => GOODS[x.good]?.[3])
+		.map(x => ({...x, mid: x.good, name: GOODS[x.good][0], inst: x.good[0] === 'i' && x.good.slice(2), toy: x.good[0] === 'y' && GOODS[x.good][4], sub: x.good[0] === 'i' ? 'An instrument' : x.good[0] === 'y' ? 'A toy for your pet' : 'From the shop', won: 1}));
+	// What a thing's worth sold: half its price; what you've earned, by how much it took
+	const worth = o => o.good ? Math.floor(priceOf(o.good) / 2) : o.crown ? 100 : o.wing ? 300 : o.mid ? 60 : o.spot ? {2: 50, 3: 100, 7: 200}[o.key.at(-1)] : home(o.key) === 'hall' ? 40 * (o.level || 1) : 20;
+	const soldOff = o => { if (guest) return false; const x = buys()['sold:' + o.key]; return !!x && x.cost < 0 && (o.level || 1) <= (x.l || 1) }; // (a better one earned since: that's yours)
+	function sell(o) { spend({id: 'sold:' + o.key, i: 'sold', cost: -worth(o), l: o.level || 1}); unbag(o.key); delete K().put[o.key]; keep() }
+	// (what you've bought and is nowhere: put away. On another of your devices, that's all of it)
+	function restock() { if (guest) return; const {put, bag, queue} = K(); for (const {key} of own('shop')) if (!(put[key] && exists(put[key].at)) && !bag.includes(key) && !queue.includes(key) && carry?.key !== key) { delete put[key]; bag.push(key) } }
+	// What friends have given you: messages in 'gift', each counted once
+	function takeGifts(ns) {
+		const xs = ns.filter(x => x.room === 'gift' && !x.mine && !S.gifts?.[x.id] && +x.text > 0); if (!xs.length) return;
+		for (const x of xs) (S.gifts ||= {})[x.id] = {n: Math.min(1000, Math.floor(+x.text)), by: x.name, ts: x.ts};
+		persist(); toast(xs.length === 1 ? `${xs[0].name} gave you ${money(xs[0].text)}` : `Your friends gave you ${money(xs.reduce((n, x) => n + +x.text, 0))}`);
+	}
+	function openGift(code, name) {
+		document.exitPointerLock?.();
+		const s = sheet(`Give to ${esc(name)}`, '<p class="purse"></p><div class="chips"></div><p class="legend">It’s theirs the next time they’re in their palace.</p>'), show = () => { s.querySelector('.purse').textContent = `You have ${money(cash())}` };
+		s.querySelector('.chips').innerHTML = [10, 25, 50, 100, 250, 500, 1000].map(n => `<button class="chip" data-n="${n}">${money(n)}</button>`).join(''); show();
+		s.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => {
+			const n = +b.dataset.n; if (n > cash()) return toast('You haven’t that much');
+			if (!sure(b, `Give ${money(n)}?`) || s.busy) return; s.busy = true;
+			try { if (code !== 'pretend' && !demo) await social.send('gift', {code, n}); if (code !== 'pretend' || demo) spend({i: 'gift', cost: n}); toast(`You gave ${name} ${money(n)}`); show() } catch (e) { toast(e.offline ? 'It needs a connection' : e.message) } finally { s.busy = false }
+		});
+	}
+	// (a second tap to do it: the first says what it'll do)
+	function sure(b, ask) { if (b.dataset.sure) { const was = b.dataset.sure; delete b.dataset.sure; b.textContent = was; b.classList.remove('ask'); return true } const was = b.dataset.sure = b.textContent; b.textContent = ask; b.classList.add('ask'); setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = was; b.classList.remove('ask') } }, 3500); return false }
+	// A picture of something: drawn by the palace itself, once
+	const pics = new Map();
+	function picture(id) {
+		if (pics.has(id)) return pics.get(id);
+		const [k, v] = id.split('.'), W = 176, flat = k === 'f' || k === 'mid';
+		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+		if (k === 'w' || k === 'f') { const [c, m] = (k === 'w' ? WALLS : FLOORS)[v], q = ink(c, m); k === 'w' ? quad([-1.1, 0, 0], [1.1, 0, 0], [1.1, 2.2, 0], [-1.1, 2.2, 0], q) : quad([-1.8, 0, 1.8], [1.8, 0, 1.8], [1.8, 0, -1.8], [-1.8, 0, -1.8], q) }
+		else if (k === 'e') eggShape({k: v}, 0, 0); else if (k === 's') { quad([-60, 0, 30], [60, 0, 30], [60, 0, -60], [-60, 0, -60], ink(0x7a9a68, SOFT)); at(0, 0, 0, 0, 1, () => tree(2)); box(0, -90, 0, 220, 200, 220, 0, SKY) } else if (k === 'edge') EDGE[v](1, seeded(id), 3.6); else if (k === 'mid') MIDDLE[v](0xb08a50); else GOODS[id][3]();
+		const n = N / 4, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < N; i++) if (i % 4 < 3) { lo[i % 4] = Math.min(lo[i % 4], F[i]); hi[i % 4] = Math.max(hi[i % 4], F[i]) }
+		const mid = lo.map((a, i) => (a + hi[i]) / 2), r = Math.hypot(...lo.map((a, i) => hi[i] - a)) / 2, turn = 'ioyhe'.includes(k) || k === 'edge' ? .45 : 0, tip = flat ? .75 : k === 'w' || k === 's' ? 0 : .22, d = k === 'w' ? 1.9 : k === 'f' ? 2.7 : k === 's' ? 5 : r / Math.sin(.44);
+		const c = k === 's' ? [0, 1.7, 0] : mid, e = [c[0] - Math.sin(turn) * Math.cos(tip) * d, c[1] + Math.sin(tip) * d, c[2] + Math.cos(turn) * Math.cos(tip) * d];
+		const tx = gl.createTexture(), rb = gl.createRenderbuffer(), fb = gl.createFramebuffer(), px = new Uint8Array(W * W * 4), {u} = pr;
+		gl.bindTexture(gl.TEXTURE_2D, tx); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, W, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, W, W);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tx, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+		gl.viewport(0, 0, W, W); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.useProgram(pr.p);
+		lights(SKIES[k === 's' ? v : 'noon'], false, false); gl.uniform3fv(u.lamp, [e[0], e[1] + 1.2, e[2]]); gl.uniformMatrix4fv(u.V, false, viewOf(e, turn, -tip, .9, 1)); gl.uniform3fv(u.eye, e); gl.uniform4f(u.o, 1, SKIES[v]?.[5] || 0, 0, 1); gl.uniform4f(u.mv, 0, 0, 1, 0);
+		gl.bindVertexArray(cva); gl.bindBuffer(gl.ARRAY_BUFFER, cb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.STATIC_DRAW); gl.drawArrays(gl.TRIANGLES, 0, n); gl.readPixels(0, 0, W, W, gl.RGBA, gl.UNSIGNED_BYTE, px);
+		gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(tx); gl.deleteRenderbuffer(rb); gl.bindTexture(gl.TEXTURE_2D, tex); lights(place_.sky, place_.roof, place_.dark);
+		if (carry) { const c = carry; lift(c.key, c.moved); Object.assign(carry, {r: c.r}) } // (what's in your hands: its triangles again)
+		const cv = document.createElement('canvas'); cv.width = cv.height = W; const g = cv.getContext('2d'), im = g.createImageData(W, W); for (let y = 0; y < W; y++) im.data.set(px.subarray((W - 1 - y) * W * 4, (W - y) * W * 4), y * W * 4); g.putImageData(im, 0, 0);
+		pics.set(id, cv.toDataURL()); return pics.get(id);
+	}
+	const SHELVES = {i: 'Instruments', t: 'Tunes', o: 'Furniture', p: 'Pets', m: 'Walls, floors and light', c: 'Colours', give: 'Give', how: 'Earn'};
+	const EARN = [['A verse read, or read again another day', () => 1], ['A verse only listened to, the phone untouched for 3 minutes', () => '33¢'], ['A verse saved or highlighted', () => WORTH.hl], ['Someone’s correction or tagging reviewed', () => WORTH.review], ['A comment', () => WORTH.comment], ['A verse recorded', () => WORTH.recording], ['A verse flagged as needing correction', () => WORTH.need], ['A verse tagged', () => WORTH.tag], ['A verse corrected', () => WORTH.edit], ['A verse made in a new translation', () => WORTH.made]];
+	function openShop(tab = 'i') {
+		if (guest) return; document.exitPointerLock?.();
+		const s = sheet('Shop', '<p class="purse"></p><div class="chips tabs"></div><div class="goods"></div>', {onclose: () => { music.hear(null); wake() }}), $s = q => s.querySelector(q), body = $s('.goods');
+		const friends = () => S.auth && social.shared() ? friendsKept()?.friends || [] : [];
+		const heard = id => id[0] === 'i' ? {tune: 'grace', band: [id.slice(2)]} : {tune: id.slice(2), band: [own('shop').find(x => x.inst)?.inst || 'harp']};
+		const count = () => { $s('.purse').innerHTML = `<b>${money(cash())}</b><span>to spend</span>` };
+		const row = id => {
+			const [k] = id.split('.'), one = 'ioyhe'.includes(k), n = one ? Object.values(buys()).filter(x => x.i === id).length : 0, have = !one && owns(id), p = priceOf(id);
+			return `<div class="good">${k === 't' ? '' : k === 'c' ? `<i class="ink" style="background:${id === 'c.any' ? 'conic-gradient(red,#ff0,#0f0,#0ff,#00f,#f0f,red)' : '#' + id.slice(2)}"></i>` : `<img alt="" data-pic="${id}">`}<span><b>${nameOf(id)}</b><small>${k === 't' ? TUNES[id.slice(2)][1] : k === 'e' ? 'Something found in no other egg' : n ? `You have ${n}` : ''}</small></span>${k === 'i' || k === 't' ? `<button class="btn play" data-hear="${id}">${ICON.play}<span>Listen</span></button>` : ''}<button class="btn buy" data-buy="${id}"${have ? ' disabled' : ''}>${have ? 'Yours' : money(p)}</button></div>`;
+		};
+		const draw = () => {
+			count(); const ids = k => Object.keys(GOODS).filter(id => id.startsWith(k + '.')).map(row).join('');
+			$s('.tabs').innerHTML = Object.entries(SHELVES).map(([k, n]) => `<button class="chip${k === tab ? ' on' : ''}" data-tab="${k}">${n}</button>`).join('');
+			body.innerHTML = tab === 'i' ? '<p class="legend">Put one in a room and it fills it with music. Several in a room share the parts. For another room, buy another.</p>' + ids('i')
+				: tab === 't' ? '<p class="legend">Look at an instrument to choose what its room plays.</p>' + Object.keys(TUNES).map(k => row('t.' + k)).join('') + '<p class="legend">Old hymns in the public domain, from the Open Hymnal Project.</p>'
+				: tab === 'o' ? ids('o') : tab === 'p' ? `<div class="sec">Toys</div><p class="legend">In a room, for any pet that comes by.</p>${ids('y')}<div class="sec">Hats</div><p class="legend">Choose one when you look at your pet’s food.</p>${ids('h')}<div class="sec">Rare eggs</div>${ids('e')}` : tab === 'm' ? '<p class="legend">Buy it once, for any room: then choose it in Decorate.</p>' + ['w', 'f', 's', 'edge', 'mid'].map(k => `<div class="sec">${NAMES[k][0]}</div>${ids(k)}`).join('')
+				: tab === 'c' ? ids('c') : tab === 'give' ? (friends().length ? '<p class="legend">Give a friend some of what you’ve earned.</p>' + friends().map(f => `<button class="pal-row" data-give="${esc(f.code)}"><span>🎁</span><span translate="no">${esc(f.name)}</span></button>`).join('') : '<div class="empty">Add friends, and you can give them some of what you’ve earned.</div>')
+				: `${EARN.map(([n, v]) => `<div class="good"><span><b>${n}</b></span><b class="fee" translate="no">${typeof v() === 'number' ? money(v()) : v()}</b></div>`).join('')}<p class="legend">Each counts once for a verse; reading counts again each day you read it. You can sell what you’ve put away, too. It’s only for your palace: it isn’t real money.</p>`;
+			body.querySelectorAll('[data-hear]').forEach(b => b.onclick = () => { const on = b.classList.contains('on'); body.querySelectorAll('.play').forEach(x => { x.classList.remove('on'); x.innerHTML = `${ICON.play}<span>Listen</span>` }); if (on) return music.hear(null); b.classList.add('on'); b.innerHTML = `${ICON.pause}<span>Stop</span>`; music.hear(heard(b.dataset.hear)) });
+			body.querySelectorAll('[data-give]').forEach(b => b.onclick = () => { s.close(); openGift(b.dataset.give, b.lastElementChild.textContent) });
+			body.querySelectorAll('[data-buy]').forEach(b => b.onclick = () => {
+				const id = b.dataset.buy, p = priceOf(id), short = p - cash(); if (short > 0) return toast(`You need ${money(Math.ceil(short))} more`);
+				if (!sure(b, `Buy: ${money(p)}`)) return;
+				const had = new Set(Object.keys(buys())); spend({i: id, cost: p});
+				if (/^[ioy]\./.test(id)) { const key = own('shop').find(x => !had.has(x.key.split(' ')[1])).key; K().bag.push(key); keep(); s.close(); lift(key, true); hud(); return wake() }
+				if (id[0] === 'e') { layRare(id.slice(2)); s.close(); toast('Your egg’s in the great hall'); return place_.key === 'hall' ? redraw() : go('hall') }
+				if (id[0] === 'h') { const ps = pets().filter(p => p.born && !died(p)); if (ps.length === 1 && !ps[0].hat) wear(ps[0].id, id); else toast(ps.length ? 'Choose who wears it: look at a pet, and Feed it' : 'It’s there for when you have a pet'); return draw() }
+				toast(id[0] === 't' ? 'Look at an instrument to play it' : 'It’s in Decorate, for any room'); draw();
+			});
+			setTimeout(function pic() { const im = body.querySelector('[data-pic]'); if (!im || !el) return; im.src = picture(im.dataset.pic); im.removeAttribute('data-pic'); setTimeout(pic) }); // (one at a time)
+		};
+		$s('.tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; music.hear(null); draw(); s.querySelector('.sheet-body').scrollTop = 0 } };
+		s.classList.add('shop'); draw();
+	}
+	// What a room plays
+	const tuneOf = key => { const t = K().rooms[key]?.tune; return t === '' ? '' : TUNES[t] ? t : 'grace' };
+	function openTunes() {
+		document.exitPointerLock?.();
+		const key = place_.key, s = sheet('Music in this room', '<div></div>'), body = s.querySelector('.sheet-body');
+		const draw = () => {
+			const t = tuneOf(key); body.innerHTML = Object.entries(TUNES).filter(([k]) => owns('t.' + k)).map(([k, [n, by]]) => `<button class="saved-item${k === t ? ' on' : ''}" data-t="${k}"><b>${k === t ? '♪ ' : ''}${i18n.tr(n)}</b><small>${by}</small></button>`).join('') + `<button class="saved-item${t ? '' : ' on'}" data-t=""><b>${i18n.tr('Nothing')}</b><small>Quiet in this room</small></button><div class="row"><button class="btn" id="more">More tunes</button></div>`;
+			body.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { (K().rooms[key] ||= {}).tune = b.dataset.t; if (b.dataset.t && L.mute) { L.mute = false; save('swipe-palace', L) } keep(); redraw(); draw() });
+			body.querySelector('#more').onclick = () => { s.close(); openShop('t') };
+		};
+		draw();
+	}
+	function muteBtn() {
+		const b = q$('[data-b=mute]'); b.hidden = !place_.insts?.length; b.title = L.mute ? 'Music: it’s off' : 'Music: it’s on'; b.style.opacity = L.mute ? .6 : '';
+		b.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M9 18V6l10-2v12M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z${L.mute ? 'M3 3l18 18' : ''}"/></svg>`;
+		b.onclick = () => { L.mute = !L.mute; save('swipe-palace', L); muteBtn(); music.turn() };
+	}
+
 	// ---- Decorating a place ----
-	const NAMES = {w: ['Walls', {stone: 'Stone', sand: 'Sandstone', cedar: 'Cedar', linen: 'Linen', cloudwall: 'Cloud', plaster: 'Plaster', marble: 'Marble', plank: 'Wood', cloth: 'Curtains', hedge: 'Hedge', rock: 'Rock', reed: 'Reeds', ruin: 'Ruins', glazed: 'Glazed brick', gold: 'Gold', jewels: 'Jewels'}], f: ['Floor', {grass: 'Grass', sand: 'Sand', rock: 'Earth', plank: 'Wood', tile: 'Tiles', marble: 'Marble', straw: 'Straw', glass: 'Water', mosaic: 'Mosaic', cloudfloor: 'Cloud'}],
-		s: ['Light', {dawn: 'Dawn', noon: 'Noon', gold: 'Golden', dusk: 'Dusk', red: 'Red', night: 'Night', storm: 'Storm', aurora: 'Aurora'}],
-		edge: ['In the corners', {none: 'Nothing', flowers: 'Flowers', willows: 'Willows', columns: 'Columns', goldcolumns: 'Gold columns', banners: 'Banners', torches: 'Torches', candles: 'Candles', shelves: 'Shelves', pots: 'Pots', barrels: 'Barrels', rocks: 'Rocks', trellis: 'Roses', crystals: 'Crystals'}],
-		mid: ['In the middle', {none: 'Nothing', mosaic: 'Mosaic', star: 'A star', rays: 'The sun', cross: 'A cross', flower: 'A flower', rug: 'A round rug', pool: 'A pool', fountain: 'A fountain', city: 'The city'}]};
+	const NAMES = {w: ['Walls', {stone: 'Stone', sand: 'Sandstone', cedar: 'Cedar', linen: 'Linen', cloudwall: 'Cloud', plaster: 'Plaster', marble: 'Marble', plank: 'Wood', cloth: 'Curtains', hedge: 'Hedge', rock: 'Rock', reed: 'Reeds', brick: 'Brick', damask: 'Wallpaper', tilework: 'Honeycomb tiles', starry: 'Starry night', glass: 'Stained glass', ruin: 'Ruins', glazed: 'Glazed brick', gold: 'Gold', jewels: 'Jewels'}], f: ['Floor', {grass: 'Grass', sand: 'Sand', rock: 'Earth', plank: 'Wood', tile: 'Tiles', marble: 'Marble', straw: 'Straw', glass: 'Water', mosaic: 'Mosaic', cloudfloor: 'Cloud', checks: 'Little checks', parquet: 'Parquet', comb: 'Honeycomb', stars: 'Stars', lights: 'Coloured glass'}],
+		s: ['Light', {dawn: 'Dawn', noon: 'Noon', gold: 'Golden', dusk: 'Dusk', red: 'Red', night: 'Night', storm: 'Storm', aurora: 'Aurora', winter: 'Winter', rose: 'Rose', moon: 'Moonlight'}],
+		edge: ['In the corners', {none: 'Nothing', flowers: 'Flowers', willows: 'Willows', columns: 'Columns', goldcolumns: 'Gold columns', banners: 'Banners', torches: 'Torches', candles: 'Candles', shelves: 'Shelves', pots: 'Pots', barrels: 'Barrels', rocks: 'Rocks', trellis: 'Roses', crystals: 'Crystals', topiary: 'Clipped trees', bamboo: 'Bamboo', lamps: 'Hanging lamps'}],
+		mid: ['In the middle', {none: 'Nothing', mosaic: 'Mosaic', star: 'A star', rays: 'The sun', cross: 'A cross', flower: 'A flower', rug: 'A round rug', pool: 'A pool', fountain: 'A fountain', city: 'The city', compass: 'A compass', lotus: 'A lotus'}]};
 	function openDecor() {
 		document.exitPointerLock?.();
 		const key = place_.key, D = K().rooms[key] ||= {}, was = place_.was, now = k => D[k] || was[k] || 'none';
@@ -1422,14 +1766,15 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				const vs = Object.entries(wn in xs ? xs : {[wn]: 'As it came', ...xs}).filter(([v]) => (have.has(v) || v === n || v === wn)); // (what it came with, too, though you've not got it)
 				const paint = k !== 's' && k !== 'edge', cs = paint ? [...new Set([wc || base[wn][0].toString(16).padStart(6, '0'), ...colours()])] : [];
 				return `<div class="sec">${title}</div><div class="chips">${vs.map(([v, name]) => `<button class="chip${v === n ? ' on' : ''}" data-k="${k}" data-v="${v}">${name}</button>`).join('')}</div>`
-					+ (paint ? `<div class="chips sw">${cs.filter(x => x !== 'any').map(x => `<button data-k="${k}" data-c="${x}" class="${x === c ? 'on' : ''}" style="background:#${x}" title="${PAINTS.find(p => p[0] === x)?.[1] || ''}"></button>`).join('')}${cs.includes('any') ? `<input type="color" data-k="${k}" value="#${c || cs[0]}" title="Any colour">` : ''}</div>` : '');
-			}).join('') + '<p class="legend">Finish a book, and what its room is made of is yours for any room.</p><div class="row" style="margin-top:16px"><button class="btn" id="asWas">As it was</button></div>';
+					+ (paint ? `<div class="chips sw">${cs.filter(x => x !== 'any').map(x => `<button data-k="${k}" data-c="${x}" class="${x === c ? 'on' : ''}" style="background:#${x}" title="${PAINTS.find(p => p[0] === x)?.[1] || GOODS['c.' + x]?.[0] || ''}"></button>`).join('')}${cs.includes('any') ? `<input type="color" data-k="${k}" value="#${c || cs[0]}" title="Any colour">` : ''}</div>` : '');
+			}).join('') + '<p class="legend">Finish a book, and what its room is made of is yours for any room.</p><div class="row" style="margin-top:16px"><button class="btn" id="shop">More in the shop</button><button class="btn" id="asWas">As it was</button></div>';
 			const set = (k, v) => { if (v === was[k]) delete D[k]; else D[k] = v; done() }; // (what it came with: always there to go back to)
 			const done = () => { keep(); enter(key, null, true); const t = body.parentElement.scrollTop; draw(); body.parentElement.scrollTop = t };
 			body.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { const k = b.dataset.k, c = D[k]?.split('#')[1], [wn, wc] = (was[k] || 'none').split('#'); set(k, b.dataset.v === wn && (!c || c === wc) ? was[k] || 'none' : b.dataset.v + (c ? '#' + c : '')) });
 			body.querySelectorAll('[data-c]').forEach(b => b.onclick = () => set(b.dataset.k, now(b.dataset.k).split('#')[0] + '#' + b.dataset.c));
 			body.querySelectorAll('input').forEach(i => i.onchange = () => set(i.dataset.k, now(i.dataset.k).split('#')[0] + i.value));
-			body.querySelector('#asWas').onclick = () => { for (const k in D) delete D[k]; done() };
+			body.querySelector('#asWas').onclick = () => { for (const k in D) if (k !== 'tune') delete D[k]; done() };
+			body.querySelector('#shop').onclick = () => { s.close(); openShop('m') };
 		};
 		draw();
 	}
@@ -1437,7 +1782,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function explain() {
 		document.exitPointerLock?.();
 		const mouse = !matchMedia('(pointer: coarse)').matches, key = x => `<kbd>${x}</kbd>`;
-		const xs = mouse ? [[['W', 'A', 'S', 'D'].map(key).join(''), 'Walk'], [key('Shift'), 'Run'], ['🖱', 'Look around: move the mouse'], [key('E'), 'Use what you’re looking at (or click)'], [key('M'), 'The map: go to any room'], [key('C'), 'Decorate the room'], [key('I'), 'What you’ve put away'], [key('Esc'), 'Leave']]
+		const xs = mouse ? [[['W', 'A', 'S', 'D'].map(key).join(''), 'Walk'], [key('Shift'), 'Run'], ['🖱', 'Look around: move the mouse'], [key('E'), 'Use what you’re looking at (or click)'], [key('M'), 'The map: go to any room'], [key('C'), 'Decorate the room'], [key('I'), 'What you’ve put away'], [key('B'), 'The shop'], [key('Esc'), 'Leave']]
 			: [['◐', 'Walk: drag with your left thumb'], ['◑', 'Look around: drag with your right thumb'], ...(canTilt() ? [['📱', L.still ? 'Look around by turning the phone: it’s off' : 'Or turn the phone: you look the same way']] : []), ['●', 'Tap something to use it']];
 		const turn = canTilt() ? `<p class="legend">${iOS && !L.still ? '<span>Your iPhone will ask about motion: tap Allow.</span> ' : ''}<span>To turn this on or off: the phone button at the top.</span></p>` : '';
 		const s = sheet('Your Bible palace', `<p>Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like.</p><div class="pal-how">${xs.map(([k, t]) => `<span>${k}</span><span>${t}</span>`).join('')}</div><p class="legend">Walk through a doorway to go in. Open the Bible in a room to read that book.</p>${turn}<div class="row"><button class="btn">Walk in</button></div>`);
@@ -1486,7 +1831,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (!el) return;
 		const c = q$('.card_'), t = target, mouse = matchMedia('(any-pointer: fine)').matches, k = x => mouse ? ` <kbd>${x}</kbd>` : '';
 		c.hidden = !t && !carry; c.classList.toggle('slim', !carry && !!t?.pet);
-		const bs = carry ? [['Put it here' + k('E'), () => drop()], ['Turn' + k('R'), turnIt], [(carry.moved ? 'Its usual spot' : 'You choose') + k('X'), () => drop(true)], ['Put away' + k('Q'), () => stow(carry.key)]]
+		const bs = carry ? [['Put it here' + k('E'), () => drop()], ['Turn' + k('R'), turnIt], ...(carry.home === 'shop' ? [] : [[(carry.moved ? 'Its usual spot' : 'You choose') + k('X'), () => drop(true)]]), ['Put away' + k('Q'), () => stow(carry.key)]]
 			: t ? [...(t.act ? [[(t.verb === 'Play' && tape.on ? 'Stop' : t.verb) + k('E'), t.act]] : []), ...(t.alt ? [[t.alt[0] + k('G'), t.alt[1]]] : []), ...(t.key && !guest ? [['Move it' + k('G'), () => pickUp(t.key)], ['Put away' + k('Q'), () => stow(t.key)]] : [])] : [];
 		if (carry || t) { c.innerHTML = `<b${!carry && t.raw ? ' translate="no"' : ''}>${esc((carry || t).name)}</b><small>${carry ? 'Where would you like it? Take it to any room' : esc(t.sub || '')}</small>${bs.map(([l]) => `<button>${l}</button>`).join(' ')}`; c.querySelectorAll('button').forEach((b, i) => b.onclick = bs[i][1]) }
 		const n = K().queue.length + K().bag.length; q$('[data-b=new]').hidden = !n || !!carry || !!guest; q$('[data-b=new] i').textContent = n;
@@ -1520,6 +1865,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (!sheetOn && !document.hidden) step(dt);
 		// (frames coming late while you move: a smaller picture)
 		if (t < awake && gap < 200) { slow = gap > quality().every + 15 ? slow + 1 : Math.max(0, slow - .5); if (slow > 10 && scale > .5) { scale *= .84; slow = 0 } }
+		if (place_.toys.length) toys(t, Math.min(.1, gap / 1000));
 		if (beings.length) live(t, Math.min(.1, gap / 1000));
 		drawn = t; draw(t);
 		const h = carry ? null : look(); if (h !== target) { target = h; hud() }
@@ -1529,20 +1875,25 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		raf = on && busy ? -1 : 0; rest = on ? setTimeout(next, until(t, busy ? quality().every : t < stir ? 50 : 100)) : 0;
 	}
 	const fov = () => innerHeight > innerWidth ? 1.38 : 1.15; // (upright: more of the room above and below, and so to the sides)
+	// What the eye (at e, turned by yaw and pitch) sees: right, up, back; then the projection
+	function viewOf(e, yaw, pitch, wide, shape) {
+		const f = 1 / Math.tan(wide / 2), n = .08, r = 260, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), a = f / shape;
+		const R_ = [cy, 0, sy], U_ = [-sy * sp, cp, cy * sp], B_ = [-sy * cp, -sp, cy * cp], dot = v => -(v[0] * e[0] + v[1] * e[1] + v[2] * e[2]), A = (r + n) / (n - r), B = 2 * r * n / (n - r), V = [];
+		for (let i = 0; i < 3; i++) V.push(a * R_[i], f * U_[i], A * B_[i], -B_[i]);
+		V.push(a * dot(R_), f * dot(U_), A * dot(B_) + B, -dot(B_));
+		return V;
+	}
 	function draw(t) {
 		const cv = gl.canvas, d = Math.min(devicePixelRatio || 1, quality().sharp) * scale, W = Math.round((cv.clientWidth || innerWidth) * d), H = Math.round((cv.clientHeight || innerHeight) * d);
 		if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H }
 		gl.viewport(0, 0, W, H); gl.clear(gl.DEPTH_BUFFER_BIT);
-		const ey = 1.65 + (still.matches ? 0 : Math.sin(bob * 3.4) * .03), f = 1 / Math.tan(fov() / 2), n = .08, r = 260, cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), a = f * H / W;
-		// (view: right, up, back; then the projection)
-		const R_ = [cy, 0, sy], U_ = [-sy * sp, cp, cy * sp], B_ = [-sy * cp, -sp, cy * cp], e = [x, ey, z], dot = v => -(v[0] * e[0] + v[1] * e[1] + v[2] * e[2]), A = (r + n) / (n - r), B = 2 * r * n / (n - r), V = [];
-		for (let i = 0; i < 3; i++) V.push(a * R_[i], f * U_[i], A * B_[i], -B_[i]);
-		V.push(a * dot(R_), f * dot(U_), A * dot(B_) + B, -dot(B_));
+		const ey = 1.65 + (still.matches ? 0 : Math.sin(bob * 3.4) * .03);
+		const e = [x, ey, z], V = viewOf(e, yaw, pitch, fov(), W / H);
 		const {u} = pr, s = place_.sky;
 		gl.useProgram(pr.p); gl.uniformMatrix4fv(u.V, false, V); gl.uniform3fv(u.eye, e); gl.uniform4f(u.o, still.matches ? 1 : t / 1000 % 1000, s[5], place_.roof ? .004 : s[6], place_.light);
 		gl.uniform4f(u.mv, 0, 0, 1, 0); gl.bindVertexArray(vao); gl.drawArrays(gl.TRIANGLES, 0, place_.n);
 		if (carry) { aim(); gl.uniform4f(u.mv, carry.x, carry.z, Math.cos(carry.ry), Math.sin(carry.ry)); gl.uniform4f(u.o, t / 1000 % 1000, 0, 0, carry.ok ? 1.25 : .3); gl.bindVertexArray(cva); gl.drawArrays(gl.TRIANGLES, 0, carry.n) }
-		if (beings.length) { gl.uniform4f(u.o, still.matches ? 1 : t / 1000 % 1000, 0, place_.roof ? .004 : s[6], place_.dark ? 1 : place_.light); drawPets(t, u) }
+		if (beings.length || place_.toys.length) { gl.uniform4f(u.o, still.matches ? 1 : t / 1000 % 1000, 0, place_.roof ? .004 : s[6], place_.dark ? 1 : place_.light); drawPets(t, u) }
 		bubbles(t, V, W, H);
 		if (tn) { gl.useProgram(tp.p); gl.uniformMatrix4fv(tp.u.V, false, V); gl.uniform1f(tp.u.l, place_.dark ? .38 : .95); gl.bindVertexArray(tva); gl.drawArrays(gl.TRIANGLES, 0, tn) }
 	}
@@ -1557,7 +1908,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// [name, body, how many hours a full meal lasts it, what it says, size]
 	const PETS = {lamb: ['Lamb', 'beast', 24, 'Baa', 1.1, 7], goat: ['Goat', 'beast', 24, 'Meh', 1, 8], donkey: ['Donkey', 'beast', 36, 'Hee-haw', .85, 9], ox: ['Ox', 'beast', 30, 'Moo', .85, 8], deer: ['Deer', 'beast', 24, 'Eep', .9, 7], horse: ['Horse', 'beast', 24, 'Neigh', .8, 7],
 		lion: ['Lion', 'beast', 60, 'Rawr', 1, 10], eagle: ['Eagle', 'bird', 48, 'Kree', 1.1, 8], raven: ['Raven', 'bird', 18, 'Kraa', .95, 6], dove: ['Dove', 'bird', 18, 'Coo', .85, 5], lizard: ['Lizard', 'lizard', 72, 'Tss', 1.1, 14],
-		bear: ['Bear', 'beast', 40, 'Grr', 1.05, 12], leviathan: ['Leviathan', 'sea', 96, 'Hrrrm', 1.15, 14]};
+		bear: ['Bear', 'beast', 40, 'Grr', 1.05, 12], leviathan: ['Leviathan', 'sea', 96, 'Hrrrm', 1.15, 14],
+		camel: ['Camel', 'beast', 60, 'Mrrgh', .8, 16], leopard: ['Leopard', 'beast', 48, 'Rrraow', 1, 10], peacock: ['Peacock', 'bird', 30, 'May-ow', 1.05, 9], unicorn: ['Unicorn', 'beast', 36, 'Whinny', .82, 12], behemoth: ['Behemoth', 'beast', 96, 'Hroooom', 1.15, 16]}; // (these: only from the shop)
 	const NESTS = ['lamb donkey ox', 'lion horse raven bear', 'deer goat lizard leviathan', 'eagle lion deer leviathan', 'bear dove horse goat', 'donkey lamb dove', 'ox eagle lion', 'lizard horse eagle'].map(x => x.split(' ')); // (by wing)
 	const STAGES = [[0, 'Baby', 2], [10, 'Young', 3], [35, 'Grown', 4], [100, 'Majestic', 5]]; // (from how many chapters, chapters a day)
 	const TINTS = {y: 0xffd84d, o: 0xffa64d, r: 0xff5a52, p: 0xff8fd0, v: 0xa472ff, b: 0x6cc0ff, t: 0x2fd0c4, g: 0x6fe08a, n: 0xb5835a};
@@ -1579,12 +1931,18 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// An egg, if it's time for one: an animal of the part of the Bible you've read most since the last (one you haven't had, if there is one)
 	function lay() {
 		if (demo || guest || lab) return;
-		const xs = pets(), pc = bibleTotal(R()), due = pc < EGG1 ? 0 : 1 + Math.floor(pc / EGGS + 1e-9);
+		const xs = pets().filter(p => +p.id.slice(1) <= RARES), pc = bibleTotal(R()), due = pc < EGG1 ? 0 : 1 + Math.floor(pc / EGGS + 1e-9);
 		if (xs.length >= due || xs.some(p => !p.born)) return;
 		const now = wingsRead(), was = xs.at(-1)?.w || [], more = now.map((n, i) => n - (was[i] || 0)), w = more.indexOf(Math.max(...more));
 		setPet('e' + (xs.length + 1), {...egg(w, xs.map(p => p.k)), w: now});
 		return true;
 	}
+	// One from the shop: only that one's in it
+	const RARES = 50;
+	function layRare(k) { const free = Array.from({length: 99 - RARES}, (_, i) => 'e' + (RARES + 1 + i)).filter(id => !(PS().pets || {})[id]); if (free.length) setPet(free[Math.random() * free.length | 0], {k, got: clock(), hatch: clock() + (2 + Math.random() * 3) * 24 * HOUR}) }
+	// Hats: each on one pet at a time, given back when it dies
+	const hatsLeft = h => Object.values(buys()).filter(x => x.i === h).length - pets().filter(p => p.hat === h && !died(p)).length;
+	const wear = (id, h) => { setPet(id, {hat: h}); if (el) redraw(); joy(2200, id) };
 	function egg(w, had = []) {
 		const of = NESTS[w], fresh = of.filter(k => !had.includes(k)), ks = fresh.length ? fresh : of;
 		return {k: ks[Math.random() * ks.length | 0], got: clock(), hatch: clock() + (2 + Math.random() * 3) * 24 * HOUR};
@@ -1641,20 +1999,21 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 
 	// ---- How one looks: {k, n, c: its colours' amounts, e, t}: from its tally, or a friend's as sent ----
-	const COATS = ['clouds', 'marbled', 'stripes', 'patches', 'spots'], lookOf = (p, t = tally(p.id)) => ({k: p.k, sd: seedOf(p), ...(lab && lab.pt != null && {pt: lab.pt}), n: t.n, c: Object.entries(t.c).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => [k, +v.toFixed(2), +((t.s?.[k] || 0) / v).toFixed(2)]), t: t.t});
+	const COATS = ['clouds', 'marbled', 'stripes', 'patches', 'spots'], lookOf = (p, t = tally(p.id)) => ({k: p.k, ...(p.hat && {h: p.hat}), sd: seedOf(p), ...(lab && lab.pt != null && {pt: lab.pt}), n: t.n, c: Object.entries(t.c).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => [k, +v.toFixed(2), +((t.s?.[k] || 0) / v).toFixed(2)]), t: t.t});
 	const num = v => Math.max(0, Math.min(9999, +v || 0));
-	const theirPet = d => d && PETS[d.k] ? {k: d.k, sd: Math.max(0, Math.min(.9999, +d.sd || 0)), n: num(d.n), c: (Array.isArray(d.c) ? d.c : []).filter(x => PURE[x?.[0]] != null).slice(0, 4).map(([k, v, l]) => [k, num(v), Math.max(-1, Math.min(1, +l || 0))]), t: Object.fromEntries(Object.entries(d.t || {}).filter(([k]) => GROWS[k]).map(([k, v]) => [k, num(v)]))} : null;
+	const theirPet = d => d && PETS[d.k] ? {k: d.k, ...(/^h\.\w+$/.test(d.h) && GOODS[d.h] && {h: d.h}), sd: Math.max(0, Math.min(.9999, +d.sd || 0)), n: num(d.n), c: (Array.isArray(d.c) ? d.c : []).filter(x => PURE[x?.[0]] != null).slice(0, 4).map(([k, v, l]) => [k, num(v), Math.max(-1, Math.min(1, +l || 0))]), t: Object.fromEntries(Object.entries(d.t || {}).filter(([k]) => GROWS[k]).map(([k, v]) => [k, num(v)]))} : null;
 	const EGGC = [0xe8c890, 0xc8b8a0, 0xd8d090, 0xc8b0d8, 0xb8d0c0, 0xf0d8c0, 0xd8b0a0, 0xb0c8e0];
 	// (o: {t: seconds, walk: how far through a step, go: how fast 0 to 1, up: off the ground, low: lying down, dull})
 	function creature(L_, o = {}) {
+		if (L_.k === 'leopard') L_ = {...L_, pt: 4, c: [...L_.c.slice(0, 3), ['K', 5, 0]]}; // (its spots)
 		const [, body, , , size] = PETS[L_.k], young = Math.exp(-L_.n / 14), s = size * (.6 + .57 * (1 - Math.exp(-L_.n / 42))), sum = L_.c.reduce((n, [, v]) => n + v, 0), much = Math.min(1, sum / 11);
-		const base = {eagle: 0x6b4a2c, raven: 0x2c2e3c, dove: 0xeef0f4, lizard: 0x7f9a58, leviathan: 0x2f7a86}[L_.k] ?? BEASTS[L_.k][0], fade = c => o.dull ? mix(c, 0x77716a, .55) : c;
+		const base = {eagle: 0x6b4a2c, raven: 0x2c2e3c, dove: 0xeef0f4, peacock: 0x1a5cb0, lizard: 0x7f9a58, leviathan: 0x2f7a86}[L_.k] ?? BEASTS[L_.k][0], fade = c => o.dull ? mix(c, 0x77716a, .55) : c;
 		// (its coat: its own colour, and those it's been fed, by how much of each, in a pattern of its own: the shader's COAT;
 		// here only how light each part is)
 		const own_ = fade(base), cs = [1, .92, 1, .84].map(k => dim(own_, k) | COATED), of = c => [16, 8, 0].map(s => (c >> s & 255) / 255).map(v => v * v), cols = L_.c.map(([k, , l]) => of(fade(shade(k, l))));
 		if (L_.k === 'eagle') cs[2] = fade(0xe8dcc4) | COATED;
 		const lift = (o.up || 0) + (body === 'bird' ? o.low ? -.36 * s : (.12 + .05 * Math.sin((o.t || 0) * 2.2)) * s : 0), coat = {s, lift, sd: L_.sd || 0, pt: L_.pt ?? Math.floor(chance('coat' + (L_.sd || 0)) * COATS.length), w: [0, 1, 2, 3].map(i => L_.c[i] ? L_.c[i][1] / sum * much : 0), lum: of(own_).reduce((a, b) => a + b) + .01, c: [0, 1, 2, 3].flatMap(i => cols[i] || [0, 0, 0])};
-		const g = k => { const n = (L_.t[k] || 0) * ('RV'.includes(k) ? 4 : 1); return n < 2 ? 0 : Math.min(1, .15 + (n - 2) / 10) }, look_ = {cs, g, k: L_.k, flap: o.go || o.up > .02 ? Math.sin((o.t || 0) * 13) : Math.sin((o.t || 0) * 1.6) * .25 - .55, step: Math.sin(o.walk || 0) * (o.go || 0), young, t: o.t || 0, up: o.up > .01};
+		const g = k => { const n = (L_.t[k] || 0) * ('RV'.includes(k) ? 4 : 1); return n < 2 ? 0 : Math.min(1, .15 + (n - 2) / 10) }, look_ = {cs, g, k: L_.k, flap: o.go || o.up > .02 ? Math.sin((o.t || 0) * 13) : Math.sin((o.t || 0) * 1.6) * .25 - .55, step: Math.sin(o.walk || 0) * (o.go || 0), young, t: o.t || 0, up: o.up > .01, hat: L_.h};
 		cyl(0, .012, 0, .3 * s, .3 * s, 0, 0x201a16, PLAIN, 10); // (its shadow)
 		at(0, lift, 0, 0, s, () => {
 			if (body === 'beast') {
@@ -1666,6 +2025,17 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		});
 		return coat;
 	}
+	// What only the rare ones have
+	const RARE = {
+		camel(A, q) { ball(0, A.y + A.r * 1.15, -A.l * .1, A.r * .95, q.cs[1], SOFT, A.r * 1.05, A.l * .42, 7); ball(0, A.y + A.r * 1.9, -A.l * .1, A.r * .4, q.cs[3], SOFT, A.r * .4, undefined, 5) },
+		unicorn(A) { const [, y, z] = A.head, n = 5; for (let i = 0; i < n; i++) { const t = i / n, u = (i + 1) / n; rod([0, y - A.hr * .3 + t * .3, z + A.hr * .5 + t * .13], [0, y - A.hr * .3 + u * .3, z + A.hr * .5 + u * .13], .026 * (1 - t), i % 2 ? 0xfff4d8 : AU, GOLD, .026 * (1 - u), 6) } },
+		behemoth(A, q) { const w = Math.sin(q.t * .8) * .1; rods([[0, A.y + A.r * .4, -A.l * .9], [w * .4, A.y + .06, -A.l - .24], [w, A.y - .06, -A.l - .52], [w * 1.7, A.y - .02, -A.l - .82]], [.15, .13, .1, .05], [q.cs[0], q.cs[1], q.cs[3], q.cs[3]], PLAIN, 0, 6); for (const s of [-1, 1]) rods([[s * A.hr * .55, A.mouth[1] - .02, A.mouth[2] - .08], [s * A.hr * .75, A.mouth[1] + .06, A.mouth[2]]], .022, 0xf0e6cc, PLAIN, 0, 4) },
+		peacock(A, q) { // (its train: shut behind it, or, now and then, or when it's pleased, a fan)
+			const open = q.up ? 1 : Math.max(0, Math.min(1, Math.sin(q.t * .35) * 3 - 1)), n = 11, [, y, z] = A.rump;
+			for (let i = 0; i < n; i++) { const a = (i / (n - 1) - .5) * (.35 + 2.5 * open), l = .5 + .14 * open, up = .1 + .8 * open, P_ = k => [Math.sin(a) * l * k, y + Math.cos(a) * l * k * up + .02 * open, z - l * k * (1.05 - .85 * open) - .001 * i], c = P_(.55), e = P_(1), s = .035 + .012 * open; tri([0, y, z], [c[0] - s, c[1], c[2]], [c[0] + s, c[1], c[2]], ink(i % 2 ? 0x1f8a5a : 0x2a9a6a)); quad([c[0] - s, c[1], c[2]], [c[0] + s, c[1], c[2]], [e[0] + s * 1.3, e[1], e[2]], [e[0] - s * 1.3, e[1], e[2]], ink(i % 2 ? 0x1f8a5a : 0x2a9a6a)); ball(e[0], e[1], e[2] + .004, .05, 0xd0a030, GOLD, .06, .008, 6); ball(e[0], e[1], e[2] + .008, .027, 0x1a3ab0, GOLD, .034, .01, 5) }
+			for (const x of [-.02, 0, .02]) { rod([x, A.head[1], A.head[2]], [x * 2, A.head[1] + .09, A.head[2] - .02], .004, 0x1a5cb0, PLAIN, .004, 3); ball(x * 2, A.head[1] + .095, A.head[2] - .02, .013, 0x2aa0c0, GOLD, undefined, undefined, 4) }
+		},
+	};
 	// A lizard: low, its legs out to the sides, its tail swinging
 	function lizard(q) {
 		const [a, b, c, d] = q.cs, hr = .075 * (1 + .4 * q.young), w = Math.sin(q.t * 1.7) * .06 + q.step * .08, y = .13;
@@ -1694,6 +2064,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const flames = ([x, y, z], k, t) => { for (let i = 0; i < 4; i++) { const f = (t * 1.7 + i / 4) % 1, r = (.02 + .05 * f) * k * (1 - f * .5); ball(x + Math.sin(i * 9 + t * 5) * .03 * f, y + .07 * f * f, z + .3 * f * k, r, [0xfff0a0, 0xffb030, 0xff6a1c, 0xd8401c][f * 4 | 0], STILL, undefined, undefined, 4) } };
 	// What its food's animals have given it, each as big as there's been of them. A: where its parts are
 	function grown(A, q) {
+		RARE[q.k]?.(A, q);
+		if (GOODS[q.hat]) at(A.head[0], A.head[1] + A.hr * .3, A.head[2] - A.hr * .1, 0, A.hr * 1.15, GOODS[q.hat][3], -.1);
 		const {g, cs, k} = q, [, b, c, d] = cs, {hr, l, r, y} = A, [, hy, hz] = A.head, horned = ['O', 'G', 'D'].filter(x => g(x) && !({ox: 'O', goat: 'G', deer: 'D'}[k] === x)).sort((x, z) => g(z) - g(x))[0], bone = 0xd8c8a4, line_ = (ps, w, c, n = 4) => rods(ps, w, c, PLAIN, 0, n);
 		for (const s of [-1, 1]) {
 			const h = horned && g(horned), big = (.35 + .85 * h) * Math.min(1, hr / .11), at_ = ps => ps.map(([x, y, z]) => [s * (hr * .45 + x * big), hy + y * big - hr * .12, hz + z * big]);
@@ -1730,9 +2102,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (g('H') && k !== 'horse') { const e = .15 + .3 * g('H'), [, ty, tz] = A.rump, w = Math.sin(q.t * 1.6) * .04; line_([[0, ty, tz], [w * .5, ty + .02, tz - .08], [w, ty - e * .4, tz - .13 - e * .1], [w * 1.6, ty - e, tz - .1 - e * .2]], [.025, .045 + .02 * g('H'), .05 + .02 * g('H'), 0], d) }
 	}
 	function eggShape(p, t, shake) {
-		const w = WINGS.length && NESTS.findIndex(n => n.includes(p.k)), c = EGGC[w] ?? EGGC[0];
+		const w = WINGS.length && NESTS.findIndex(n => n.includes(p.k)), rare = {camel: 0xd8a868, leopard: 0xe0a83a, peacock: 0x1f7a9a, unicorn: 0xf4eefa, behemoth: 0x707a80}[p.k], c = rare ?? EGGC[w] ?? EGGC[0], big = p.k === 'behemoth' ? 1.35 : 1;
 		cyl(0, 0, 0, .3, .36, .1, 0x8a6a3c, PLANK, 9, true); ball(0, .07, 0, .3, 0x9a7a48, SOFT, .05, .3, 9); ring_(.07, .37, 0x7a5c30, PLANK, .05);
-		at(0, .1, 0, t * .1, 1, () => { const R = [[0, .07], [.05, .125], [.13, .155], [.22, .145], [.31, .105], [.375, .055], [.4, 0]]; R.slice(1).forEach(([y, r], i) => cyl(0, R[i][0], 0, R[i][1], r, y - R[i][0], i === 2 || i === 4 ? dim(c, .72) : c, PLAIN, 11, true)) }, 0, Math.sin(t * 17) * shake);
+		at(0, .1, 0, t * .1, big, () => { if (rare) for (let i = 0; i < 14; i++) { const a = i * 2.4, y = .06 + i * .022, r = Math.sqrt(Math.max(0, 1 - ((y - .15) / .27) ** 2)) * .153; ball(r * Math.cos(a), y, r * Math.sin(a), .022, p.k === 'leopard' ? 0x3a2414 : i % 2 ? AU : 0xffffff, GOLD, undefined, undefined, 5) } const R = [[0, .07], [.05, .125], [.13, .155], [.22, .145], [.31, .105], [.375, .055], [.4, 0]]; R.slice(1).forEach(([y, r], i) => cyl(0, R[i][0], 0, R[i][1], r, y - R[i][0], i === 2 || i === 4 ? rare ? AU : dim(c, .72) : c, rare ? GOLD : PLAIN, 11, true)) }, 0, Math.sin(t * 17) * shake);
 	}
 
 	// ---- With you: the one that comes along (in the hall: the others too, and an egg). beings: [{p, look, x, z, ry, egg, rest, hot}] ----
@@ -1862,6 +2234,28 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		for (const w of place_.walls) { const d = (o.x - w.cx) * w.nx + (o.z - w.cz) * w.nz; if (d < .7) { o.x += w.nx * (.7 - d); o.z += w.nz * (.7 - d) } }
 	}
 	let checked = 0;
+	// A toy sent rolling (dx, dz: which way)
+	const kick = (y, dx, dz, v) => { const l = Math.hypot(dx, dz) || 1; y.vx = dx / l * v; y.vz = dz / l * v; stir = performance.now() + 200; wake() };
+	// Pets at play: over to a toy now and then, and at it once there
+	function play(o, t) {
+		const y = place_.toys[Math.random() * place_.toys.length | 0], a = Math.random() * 6.3, d = y.kind === 'r' ? 0 : y.kind === 'l' ? .1 : .5;
+		o.toy = y; o.gx = y.x + Math.cos(a) * d; o.gz = y.z + Math.sin(a) * d; o.next = t + 9000;
+	}
+	function toys(t, dt) {
+		for (const y of place_.toys) {
+			const v = Math.hypot(y.vx, y.vz);
+			if (v > .05) { y.x += y.vx * dt; y.z += y.vz * dt; const px = y.x, pz = y.z; nudge(y, .18); const bx = y.x - px, bz = y.z - pz, b = Math.hypot(bx, bz); if (b > 1e-4) { const k = 2 * (y.vx * bx + y.vz * bz) / b / b; if (k < 0) { y.vx -= k * bx; y.vz -= k * bz; y.vx *= .7; y.vz *= .7 } } const f = Math.exp(-dt * .9); y.vx *= f; y.vz *= f; y.ry = Math.atan2(y.vx, y.vz); y.roll += v * dt / .16; y.hot.x = y.x; y.hot.z = y.z; stir = t + 200 }
+			else y.vx = y.vz = 0;
+			if (y.kind === 'r' && Math.hypot(y.x - x, y.z - z) < .5) kick(y, y.x - x, y.z - z, 2 + Math.hypot(vx, vz) * .6); // (you walk into it)
+		}
+		for (const o of beings) if (o.toy && !o.egg) {
+			const y = o.toy, d = Math.hypot(y.x - o.x, y.z - o.z); if (!place_.toys.includes(y) || t > o.next + 6000) { o.toy = null; continue }
+			if (y.kind === 'r') { o.gx = y.x; o.gz = y.z } if (d > (y.kind === 'r' ? .42 : 1.1) && !(Math.hypot(o.gx - o.x, o.gz - o.z) < .15)) continue;
+			if (y.kind === 'r') kick(y, y.x - o.x + (Math.random() - .5) * .3, y.z - o.z + (Math.random() - .5) * .3, 2.2 + Math.random() * 1.6); else o.joy = t + (y.kind === 'j' ? 2600 : 900);
+			if (!guest && !o.egg && clock() - (o.p.petted || 0) > HOUR) { setPet(o.p.id, {petted: clock()}); refresh(o) } // (good company, for a while)
+			if (y.kind !== 'r' || Math.random() < .3) { o.toy = null; o.next = t + 5000 + Math.random() * 8000 } else o.next = t + 3000;
+		}
+	}
 	function live(t, dt) {
 		if (!guest && t > checked) { checked = t + 5000; if (beings.some(o => !o.egg && died(o.p))) { if (!lab) toast(mourn()); return enter(place_.key, null, true) } for (const o of beings) if (!o.egg && o.hot.sub !== moodOf(o, how(o.p))) refresh(o) }
 		for (const o of beings) {
@@ -1871,8 +2265,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			const h = o.how, d = Math.hypot(o.x - x, o.z - z), fast = Math.hypot(vx, vz), [, , , near, busy, ] = temper(o.p), you = o.mode === 'you', far = near + (h?.shy ? 3 : 1.4);
 			if (h?.weak) continue;
 			if (you && (d > 13 || !isFinite(d))) { [o.x, o.z] = forward(2.6, 1.8); nudge(o) }
-			if (you && (d > far || fast > 1 && d > far - .8)) { [o.gx, o.gz] = forward(.6, near + (h?.shy ? 2 : .4)); o.next = t + 3000 }
-			else if (t > o.next && !still.matches && !o.say) { // (about it, or where it likes to be; the friendlier, the oftener over to you)
+			if (you && !(o.toy && d < 7) && (d > far || fast > 1 && d > far - .8)) { [o.gx, o.gz] = forward(.6, near + (h?.shy ? 2 : .4)); o.next = t + 3000 }
+			else if (t > o.next && !still.matches && !o.say && place_.toys.length && !o.toy && Math.random() < .55) play(o, t);
+			else if (t > o.next && !still.matches && !o.say && !o.toy) { // (about it, or where it likes to be; the friendlier, the oftener over to you)
 				const a = Math.random() * 6.3, to = !you && d < 7 && !h?.shy && Math.random() < .9 / near; [o.gx, o.gz] = to ? forward(Math.random() - .5, near) : [(you ? o.x : o.hx) + Math.cos(a) * 1.6, (you ? o.z : o.hz) + Math.sin(a) * 1.6];
 				if (!to && Math.hypot(o.gx - x, o.gz - z) < 1.3) { o.gx = o.x; o.gz = o.z } o.next = t + (4000 + Math.random() * 11000) / busy;
 			}
@@ -1897,6 +2292,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			});
 			return [o, from, N / 4 - from, coat];
 		});
+		for (const o of place_.toys) { const from = N / 4, r = o.kind === 'r' ? GOODS[o.o.good][2] * .5 : 0; at(0, y + r, 0, 0, 1, () => at(0, -r * Math.cos(o.roll), -r * Math.sin(o.roll), 0, 1, GOODS[o.o.good][3], o.roll)); parts.push([o, from, N / 4 - from, null]) }
 		gl.bindVertexArray(pva); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.DYNAMIC_DRAW);
 		for (const [o, from, n, coat] of parts) {
 			gl.uniform4f(u.mv, o.x, o.z, Math.cos(o.ry), Math.sin(o.ry));
@@ -1972,7 +2368,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// of it (12 of them: all it has). Made here, not recorded: [wave, its pitch at the start, middle and end, how long, a
 	// quaver (how fast, how much), breath, the throat's pitch, how many at most]; higher when it's small
 	const VOICES = {lamb: ['sawtooth', 330, 380, 300, .55, 9, .09, .05, 1100, 2], goat: ['sawtooth', 300, 420, 330, .6, 13, .14, .08, 1400, 2], donkey: ['sawtooth', 620, 380, 190, .42, 5, .04, .35, 900, 5], ox: ['sawtooth', 105, 135, 90, 1.1, 4, .02, .04, 420, 1], deer: ['triangle', 700, 900, 640, .22, 7, .03, .1, 1500, 2], horse: ['sawtooth', 900, 700, 320, 1, 16, .12, .2, 1300, 1],
-		lion: ['sawtooth', 85, 120, 60, 1.2, 24, .16, .5, 380, 2], bear: ['sawtooth', 75, 95, 60, .8, 30, .2, .45, 320, 3], eagle: ['triangle', 2300, 2700, 1700, .38, 26, .06, .12, 2400, 4], raven: ['square', 480, 430, 330, .3, 40, .2, .5, 1200, 4], dove: ['sine', 430, 560, 420, .5, 20, .03, .06, 600, 4], lizard: ['sine', 90, 80, 60, .6, 3, 0, 1, 4200, 2], leviathan: ['sawtooth', 48, 82, 38, 1.9, 6, .05, .35, 260, 2]};
+		lion: ['sawtooth', 85, 120, 60, 1.2, 24, .16, .5, 380, 2], bear: ['sawtooth', 75, 95, 60, .8, 30, .2, .45, 320, 3], eagle: ['triangle', 2300, 2700, 1700, .38, 26, .06, .12, 2400, 4], raven: ['square', 480, 430, 330, .3, 40, .2, .5, 1200, 4], dove: ['sine', 430, 560, 420, .5, 20, .03, .06, 600, 4], lizard: ['sine', 90, 80, 60, .6, 3, 0, 1, 4200, 2], leviathan: ['sawtooth', 48, 82, 38, 1.9, 6, .05, .35, 260, 2],
+		camel: ['sawtooth', 160, 120, 95, 1.3, 11, .12, .2, 500, 2], leopard: ['sawtooth', 130, 190, 90, .5, 28, .2, .5, 620, 4], peacock: ['sawtooth', 620, 980, 560, .55, 6, .03, .08, 1600, 3], unicorn: ['triangle', 1150, 900, 520, 1, 15, .1, .12, 1700, 1], behemoth: ['sawtooth', 42, 60, 34, 2.1, 9, .08, .3, 200, 2]};
 	let ac = null;
 	function sound(p, t = tally(p.id)) {
 		const e = Math.min(1, t.e / 12), V = VOICES[p.k]; if (!t.e || !V || tape.on) return;
@@ -2003,9 +2400,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const draw = () => {
 			if (!el || !get()) return;
 			const p = get(), fs = food();
-			body.innerHTML = chapterList(fs) + '<div class="row"><button class="btn" id="nm">Rename</button>' + (with_(id)?.mode === 'you' ? '' : '<button class="btn" id="br">Bring it along</button>') + '</div>';
+			const hats = Object.keys(GOODS).filter(h => h.startsWith('h.') && (p.hat === h || hatsLeft(h) > 0));
+			body.innerHTML = chapterList(fs) + `<div class="sec">Its hat</div><div class="chips">${hats.length ? ['', ...hats].map(h => `<button class="chip${(p.hat || '') === h ? ' on' : ''}" data-hat="${h}">${h ? GOODS[h][0] : 'None'}</button>`).join('') : ''}<button class="chip" data-hats>Hats in the shop</button></div>` + '<div class="row"><button class="btn" id="nm">Rename</button>' + (with_(id)?.mode === 'you' ? '' : '<button class="btn" id="br">Bring it along</button>') + '</div>';
 			if (body.querySelector('#br')) body.querySelector('#br').onclick = () => { s.close(); bring(p) };
 			body.querySelector('#nm').onclick = () => { s.close(); nameIt(p) };
+			body.querySelectorAll('[data-hat]').forEach(b => b.onclick = () => { wear(id, b.dataset.hat); draw() });
+			body.querySelector('[data-hats]').onclick = () => { s.close(); openShop('p') };
 			body.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { const x = fs.find(x => `${x.b} ${x.c} ${x.ts}` === b.dataset.f); if (feed(p, x)) navigator.vibrate?.(20); const m = body.parentElement.scrollTop; draw(); body.parentElement.scrollTop = m });
 		};
 		s.redraw = draw; const tick = setInterval(() => wake(), 400); draw();
@@ -2055,7 +2455,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 
 	function close() {
 		if (!el) return;
-		hush(); beings = []; lab = null;
+		hush(); beings = []; lab = null; music.in(null);
 		tape.stop(); document.exitPointerLock?.(); cancelAnimationFrame(raf); clearTimeout(rest); raf = rest = 0; keys.clear(); stick.id = null; stick.x = stick.y = edge = 0;
 		gl.getExtension('WEBGL_lose_context')?.loseContext(); el.remove(); el = place_ = target = carry = guest = null; notes = []; taped.clear(); going = false;
 		$('#palaceBtn').classList.toggle('lit', L.queue.length > 0);
@@ -2068,12 +2468,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (guest) demo = null;
 		if (!demo && !guest && !L.since && readTotal() > 200) given(); // (all you'd read before there was a palace)
 		shares.clear(); counts.clear(); mine = null;
-		if (!guest) for (const q of ['queue', 'bag']) K()[q] = K()[q].filter(byKey);
+		if (!guest) { for (const q of ['queue', 'bag']) K()[q] = K()[q].filter(k => byKey(k)?.won); restock() }
 		const fresh = !key && K().queue[0]; // (something new: to its room, in your hands)
 		key ||= fresh ? home(fresh) : exists(room_) ? room_ : 'hall';
 		if (!$('#palCss')) document.head.insertAdjacentHTML('beforeend', `<style id="palCss">${CSS_}</style>`);
 		el = document.createElement('div'); el.id = 'palace';
-		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="say" translate="no" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}${LOCAL || opts.lab ? '<button data-b="lab" title="Pet lab">🧪 Lab</button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="lock" title="Who sees this room" hidden></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="tilt" hidden></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
+		el.innerHTML = `<canvas tabindex="0"></canvas><div class="dot"></div><div class="ttl"></div><div class="tape" hidden></div><div class="card_" hidden></div><div class="say" translate="no" hidden></div><div class="stk"><i></i></div><div class="tip">WASD to walk · mouse to look · click, E or F to use · Shift to run · M for the map · C to decorate · I for what’s put away · Esc to leave</div><div class="veil"></div><div class="btns">${/^(localhost|127\.)/.test(location.hostname) ? '<button data-b="demo"></button>' : ''}${LOCAL || opts.lab ? '<button data-b="lab" title="Pet lab">🧪 Lab</button>' : ''}<button data-b="new" hidden title="What you’ve put away"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 9h18v11H3zM3 9l3-5h12l3 5M9 13h6"/></svg><i></i></button><button data-b="lock" title="Who sees this room" hidden></button><button data-b="deco" title="Decorate"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="display:block"><path d="M4 4h14v6H4zM18 7h3v6h-10v3M9 16h4v5H9z"/></svg></button><button data-b="tilt" hidden></button><button data-b="mute" hidden></button><button data-b="gift" title="Give them something" hidden>🎁</button><button data-b="shop" title="Shop"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M5 8h14l1 12H4zM9 11V7a3 3 0 0 1 6 0v4"/></svg></button><button data-b="friends" title="Friends"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:block"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17" cy="9" r="2.5"/><path d="M16.5 14.5a5 5 0 0 1 5 5.5"/></svg></button><button data-b="map">Map</button><button data-b="x" title="Close">✕</button></div>`;
 		document.body.append(el);
 		const cv = q$('canvas');
 		scale = 1; slow = 0;
@@ -2083,19 +2483,20 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		setup(); bind(cv); tilt(true); tiltBtn();
 		if (fresh) liftNew();
 		enter(key); q$('.veil').style.opacity = 0;
-		arrive(); publish(); if (opts.lab) openLab();
+		arrive(); publish(); if (opts.lab || opts.shop) openLab(); if (opts.shop) { document.querySelector('.sheet-bg')?.close?.(); openShop() }
+		if (!demo && !guest) pastDeeds().catch(e => console.warn('What you’d done before:', e));
 		if (!mineShown()) petNews(); // (else once it's known what friends have fed them)
 		if (lay() || pets().some(p => !p.born && clock() >= p.hatch)) { if (!guest && !demo) { toast(pets().some(p => !p.born && clock() >= p.hatch) ? 'Your egg’s hatching, in the great hall' : 'There’s an egg for you in the great hall'); if (place_.key === 'hall') enter('hall', null, true) } }
 		// (the first time: how to get about; before turning the phone was told of: that, once)
 		const first = !L.told, turns = !L.toldTilt && canTilt() && !L.still; if (first) L.told = 1; if (canTilt()) L.toldTilt = 1; save('swipe-palace', L);
-		if (first) explain(); else if (turns) aboutTilt();
+		if (opts.shop) { /* (it's the shop they came for) */ } else if (first) explain(); else if (turns) aboutTilt();
 	}
 	function bind(cv) {
 		const locked = () => document.pointerLockElement === cv, use = h => { if (document.querySelector('.sheet-bg')) return; if (carry) drop(); else if (h?.act) h.act() };
 		const mode = q$('[data-b=demo]'), label = () => { if (mode) mode.textContent = {all: 'Demo: everything', half: 'Demo: half'}[demo] || 'Yours' };
 		label(); if (mode) mode.onclick = () => { demo = demo === 'all' ? 'half' : demo === 'half' ? null : 'all'; label(); if (guest) return leave(null); carry = null; notes = []; arrive(); enter(place_.key, null, true); cv.focus() };
 		if (q$('[data-b=lab]')) q$('[data-b=lab]').onclick = openLab;
-		q$('[data-b=map]').onclick = openMap; q$('[data-b=friends]').onclick = () => { document.exitPointerLock?.(); openFriends() }; q$('[data-b=deco]').onclick = openDecor; q$('[data-b=new]').onclick = openBag; q$('[data-b=x]').onclick = close;
+		q$('[data-b=map]').onclick = openMap; q$('[data-b=friends]').onclick = () => { document.exitPointerLock?.(); openFriends() }; q$('[data-b=deco]').onclick = openDecor; q$('[data-b=shop]').onclick = () => openShop(); q$('[data-b=gift]').onclick = () => openGift(guest.code, guest.name); q$('[data-b=new]').onclick = openBag; q$('[data-b=x]').onclick = close;
 		// As in tnesh. A mouse turns you as it moves, captured or not (not: held at the screen's edge it goes on turning);
 		// a click captures it, then uses what's in the middle. Touch: the left side is a stick, wherever you put your thumb;
 		// the right side looks, and a quick tap there uses what's tapped
@@ -2113,7 +2514,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			else if (p?.id === e.pointerId) { turn(e.clientX - p.x, e.clientY - p.y, .0105); p.x = e.clientX; p.y = e.clientY }
 		};
 		cv.onpointerup = cv.onpointercancel = e => {
-			if (touch(e) && e.type === 'pointerup') askTilt();
+			music.wake(); if (touch(e) && e.type === 'pointerup') askTilt();
 			if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; st.style.display = 'none' }
 			else if (p?.id === e.pointerId) {
 				const q = p; p = null;
@@ -2169,13 +2570,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (k === 'KeyM') return openMap();
 		if (guest && ['KeyC', 'KeyI', 'KeyQ', 'KeyG'].includes(k)) return; // (theirs)
 		if (k === 'KeyC') return openDecor();
+		if (k === 'KeyB') return openShop();
 		if (k === 'KeyI') return carry ? undefined : openBag();
 		if (k === 'KeyQ' && (carry || target?.key)) return stow((carry || target).key);
 		if (e.target.closest?.('#palace button')) return;
-		grab(); // (any key captures the mouse)
+		grab(); music.wake(); // (any key captures the mouse)
 		if (['KeyE', 'KeyF', 'Enter'].includes(k) && !e.repeat) { e.preventDefault(); return carry ? drop() : target?.act?.() }
 		if (carry && k === 'KeyR') return turnIt();
-		if (carry && k === 'KeyX') return drop(true);
+		if (carry && carry.home !== 'shop' && k === 'KeyX') return drop(true);
 		if (target?.alt && k === 'KeyG') return target.alt[1]();
 		if (target?.key && k === 'KeyG') return pickUp(target.key);
 		if (/^(Key[WASD]|Shift(Left|Right)|Arrow\w+)$/.test(k)) { keys.add(k); e.preventDefault(); wake() }
@@ -2185,5 +2587,5 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	document.addEventListener('visibilitychange', () => { keys.clear(); wake() });
 	// (once a sheet over it closes: drawn again)
 	new MutationObserver(() => el && wake()).observe(document.body, {childList: true});
-	return {publish, texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2]), ...Object.values(PETS).flatMap(p => [p[0], p[3]]), ...STAGES.map(s => s[1])], pet: () => ({beings, lab, food: food(), how: yours() && how(yours()), voiced: sound.n || 0, theirs: guest ? theirPets() : [], feedTheirs: n => { const d = theirPets().find(d => d.nm === n), o = beings.find(b => b.p.id === d.id) || {p: d, look: theirPet(d), hot: {name: n}}; feedTheirs(o, d) }}), openLab, openPet, labSet: f => { f(lab, tapes); enter(place_.key, null, true) }, open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
+	return {publish, texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2]), ...Object.values(PETS).flatMap(p => [p[0], p[3]]), ...STAGES.map(s => s[1]), ...Object.values(GOODS).map(g => g[0]), ...Object.values(TUNES).flatMap(t => t.slice(0, 2)), ...Object.values(SHELVES), ...EARN.map(e => e[0])], music, shop: {open: openShop, picture, GOODS, TUNES, owns, cash, buys, tuneOf}, pet: () => ({beings, lab, food: food(), how: yours() && how(yours()), voiced: sound.n || 0, theirs: guest ? theirPets() : [], feedTheirs: n => { const d = theirPets().find(d => d.nm === n), o = beings.find(b => b.p.id === d.id) || {p: d, look: theirPet(d), hot: {name: n}}; feedTheirs(o, d) }}), openLab, openPet, labSet: f => { f(lab, tapes); enter(place_.key, null, true) }, open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
 })();
