@@ -643,18 +643,19 @@ function fileIn(id, x, on) {
 }
 function saveToo(x) { if (!savedRead()[likeKey(x)]) { remember(x, ownTrack('read')); setLike(x, true); persist() } }
 const newer = (a = {}, z = {}) => { const t = x => typeof x === 'number' ? Math.abs(x) : x?.ts || 0, o = {...a}; for (const k in z) if (!(k in o) || t(z[k]) > t(o[k])) o[k] = z[k]; return o };
-// Which it's under (hold Like, Your categories; or tap what's said when it's saved)
-function openCats(x, done) {
-	const s = sheet('Save under', '<div class="cats"></div>', {onclose: () => done?.()}), body = s.querySelector('.cats');
+// Which it's under (tap what's said when it's saved)
+function openCats(x, done) { catsIn(sheet('Save under', '<div class="cats"></div>', {onclose: () => done?.()}).querySelector('.cats'), x, true) }
+// Your categories, to tap, and a new one (in that sheet, or with its likes and views; changed: once it's under another, or not)
+function catsIn(body, x, named, changed) {
 	const draw = () => {
 		const xs = cats();
-		body.innerHTML = `<p class="legend" translate="no">${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</p>${xs.length ? `<div class="chips">${xs.map(c => `<button class="chip${inCat(c.id, x) ? ' on' : ''}" data-id="${c.id}" translate="no">${esc(c.name)}</button>`).join('')}</div>` : ''}
+		body.innerHTML = `${named ? `<p class="legend" translate="no">${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</p>` : ''}${xs.length ? `<div class="chips">${xs.map(c => `<button class="chip${inCat(c.id, x) ? ' on' : ''}" data-id="${c.id}" translate="no">${esc(c.name)}</button>`).join('')}</div>` : ''}
 			<div class="row" style="margin-top:12px"><input type="text" maxlength="40" placeholder="A new category: Healing, Promises…"><button class="btn">Add</button></div><p class="legend">Each category is a room in your Bible palace, with its verses on the walls.</p>`;
 		body.querySelectorAll('.chip').forEach(b => b.onclick = () => { fileIn(b.dataset.id, x, !inCat(b.dataset.id, x)); draw(); seen() });
 		const i = body.querySelector('input'), add = () => { const id = newCat(i.value); if (!id) return i.focus(); fileIn(id, x, true); draw(); seen() };
 		body.querySelector('.btn').onclick = add; i.onkeydown = e => { if (e.key === 'Enter') add() };
 	};
-	const seen = () => { const el = deck.querySelector('.card:last-child'); if (current?.kind === 'passage' && el?.querySelector('.lk')) fillCounts(el, current) };
+	const seen = () => { const el = deck.querySelector('.card:last-child'); if (current?.kind === 'passage' && el?.querySelector('.lk')) fillCounts(el, current); changed?.() };
 	draw();
 }
 const savedToast = card => toast('Saved. Put it in a category ›', () => openCats(card));
@@ -1970,13 +1971,12 @@ async function fillCounts(el, card) {
 async function openViews(card) {
 	const {b, c, v1, v2} = card, t = Math.min(...versesOf(b, c).filter(v => v >= v1 && v <= v2).map(v => timesRead(b, c, v)), Infinity), ref = refText(b, c, v1, v2);
 	const s = sheet(`Likes and views · ${esc(bookName(b))} ${c}`, `<div class="set">
-		<h4><span>Who likes it</span> · <span translate="no">${ref}</span></h4><div class="rows" id="lwho"><p class="legend">Loading…</p></div>
-		<div class="row"><button class="btn" id="lcat">Your categories</button></div>
+		<h4>Your categories</h4><div class="cats" id="lcat"></div>
 		<h4>Views</h4><p id="vn" hidden></p>
-		<p><b translate="no">${ref}</b> · ${t && t < Infinity ? `<span>You’ve read it</span> <b>${t === 1 ? 'once' : `${t} times`}</b>` : '<span>You haven’t read it yet</span>'}</p>
-		<h4>Your friends who’ve been in this chapter</h4><div class="rows" id="vwho"><p class="legend">Loading…</p></div></div>`);
+		${t && t < Infinity ? `<p><b translate="no">${ref}</b> · <span>You’ve read it</span> <b>${t === 1 ? 'once' : `${t} times`}</b></p>` : ''}
+		<h4>Your friends who’ve been in this chapter</h4><div class="rows" id="vwho"><p class="legend">Loading…</p></div>
+		<h4><span>Who likes it</span> · <span translate="no">${ref}</span></h4><div class="rows" id="lwho"><p class="legend">Loading…</p></div></div>`);
 	const $s = x => s.querySelector(x), note = x => `<p class="legend">${x}</p>`;
-	$s('#lcat').onclick = () => { s.close(); openCats(card) };
 	const get = async q => { const r = await net(`${server()}/v1/${q}`, {headers: authed()}); if (!r.ok) throw new Error(r.status); return r.json() };
 	const day = d => !d ? 'before views were counted' : d === today() ? 'today' : d === today(1) ? 'yesterday' : new Date(d + 'T12:00').toLocaleDateString();
 	const row = (f, more) => `<div class="trrow">${f.picture ? `<img class="me" src="${esc(f.picture)}" alt="" referrerpolicy="no-referrer">` : `<span class="av" style="background:hsl(${hue(f.name || '')} 55% 48%)">${esc((f.name || '?')[0].toUpperCase())}</span>`}<span class="nm"><b${f.mine ? '' : ' translate="no"'}>${f.mine ? 'You' : esc(f.name || 'Anonymous')}</b><small>${more}</small></span></div>`;
@@ -1996,6 +1996,7 @@ async function openViews(card) {
 		try { $s('#vwho').innerHTML = (await get(`viewers?b=${b}&c=${c}`)).map(f => row(f, day(f.day))).join('') || note('None of your friends yet') }
 		catch (e) { $s('#vwho').innerHTML = note(`Couldn’t load them${e.offline ? ': no connection' : ''}`) }
 	};
+	catsIn($s('#lcat'), card, false, () => liking.then(likes)); // (put in one: liked too)
 	await Promise.all([likes(), seen()]);
 }
 // The commentaries with notes on this passage: [{path, name, notes}]

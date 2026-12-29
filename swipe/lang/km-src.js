@@ -232,7 +232,7 @@ i18n.add({
 	'Rename': 'ប្តូរឈ្មោះ', 'Delete the room': 'លុបបន្ទប់', 'Hide it from friends': 'លាក់ពីមិត្តភក្តិ', 'Let friends see it': 'ឲ្យមិត្តភក្តិមើលឃើញ', 'Friends who visit see this room': 'មិត្តភក្តិដែលមកលេងមើលឃើញបន្ទប់នេះ', 'Only you see this room': 'មានតែអ្នកទេដែលមើលឃើញបន្ទប់នេះ',
 	'Delete this room? Its verses stay saved; what you wrote for it goes.': 'លុបបន្ទប់នេះ? ខរបស់វានៅតែរក្សាទុក ប៉ុន្តែអ្វីដែលអ្នកបានសរសេរសម្រាប់វានឹងត្រូវលុប។', 'To put a verse here: find it above, or hold Like while you’re reading it.': 'ដើម្បីដាក់ខមួយនៅទីនេះ៖ ស្វែងរកវានៅខាងលើ ឬចុចឲ្យជាប់លើ ចូលចិត្ត ពេលអ្នកកំពុងអានវា។',
 	// A chapter's views
-	'You’ve read it': 'អ្នកបានអានវា', 'You haven’t read it yet': 'អ្នកមិនទាន់បានអានវាទេ', 'once': 'ម្តង', '{n} times': '{n} ដង', 'None of your friends yet': 'មិនទាន់មានមិត្តភក្តិណាម្នាក់ទេ', 'before views were counted': 'មុនពេលចាប់ផ្តើមរាប់',
+	'You’ve read it': 'អ្នកបានអានវា', 'once': 'ម្តង', '{n} times': '{n} ដង', 'None of your friends yet': 'មិនទាន់មានមិត្តភក្តិណាម្នាក់ទេ', 'before views were counted': 'មុនពេលចាប់ផ្តើមរាប់',
 	'view of this chapter': 'ដងដែលគេមើលជំពូកនេះ', 'views of this chapter': 'ដងដែលគេមើលជំពូកនេះ', 'Your friends who’ve been in this chapter': 'មិត្តភក្តិដែលបានមើលជំពូកនេះ',
 	// Searching
 	'John 3:16, or words to find': 'យ៉ូហាន 3:16 ឬពាក្យដែលចង់រក', 'No verse has that.': 'គ្មានខណាមានពាក្យនេះទេ។', '{n} verse': '{n} ខ', '{n} verses': '{n} ខ', '{n}+ verses': 'ជាង {n} ខ', 'not in a row, but with all those words': 'មិនជាប់គ្នា ប៉ុន្តែមានពាក្យទាំងអស់នោះ',
