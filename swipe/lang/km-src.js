@@ -65,7 +65,6 @@ i18n.add({
 	'Filed under {x}. Listen plays it in place of the phone’s voice. Only on this device until the app has a comments server.': 'ដាក់ក្រោម {x}។ ស្តាប់ នឹងចាក់វាជំនួសសំឡេងទូរស័ព្ទ។ មាននៅលើឧបករណ៍នេះតែប៉ុណ្ណោះ រហូតដល់កម្មវិធីមានម៉ាស៊ីនមេមតិ។',
 	'You’ve recorded {n} verse': 'អ្នកបានថត {n} ខ', 'You’ve recorded {n} verses': 'អ្នកបានថត {n} ខ', 'others, {n}': 'អ្នកដទៃ {n}',
 	'✓ this one (again replaces it)': '✓ ខនេះ (ថតម្តងទៀតនឹងជំនួសវា)', 'You': 'អ្នក',
-	
 	'All recorded': 'ថតទាំងអស់ហើយ', 'That’s all of them': 'នោះហើយជាទាំងអស់', 'Start again': 'ចាប់ផ្តើមម្តងទៀត', 'Look again': 'មើលម្តងទៀត',
 	'You went through all {n} verses still to record.': 'អ្នកបានឆ្លងកាត់ខទាំង {n} ដែលនៅត្រូវថត។',
 	'Every verse of {x} has your voice. Thank you!': 'គ្រប់ខនៃ {x} មានសំឡេងរបស់អ្នក។ សូមអរគុណ!',
@@ -205,7 +204,6 @@ i18n.add({
 	'The app': 'កម្មវិធី', 'Update now': 'ធ្វើបច្ចុប្បន្នភាពឥឡូវ', 'Updating…': 'កំពុងធ្វើបច្ចុប្បន្នភាព…', 'Version': 'កំណែ', 'Couldn’t download it all: try again in a few minutes': 'មិនអាចទាញយកបានទាំងអស់៖ សូមព្យាយាមម្តងទៀតក្នុងពេលបន្តិចទៀត',
 	'Wrong name or password': 'ឈ្មោះ ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវ', 'That name is taken': 'ឈ្មោះនេះមានគេប្រើហើយ', 'Too many tries: wait an hour': 'ព្យាយាមច្រើនដងពេក៖ សូមរង់ចាំមួយម៉ោង', 'A name is 2 to 40 letters': 'ឈ្មោះត្រូវមានពី ២ ទៅ ៤០ តួ', 'Are you offline?': 'តើអ្នកគ្មានអ៊ីនធឺណិតមែនទេ?',
 	'Create account': 'បង្កើតគណនី', 'Name and password': 'ឈ្មោះ និងពាក្យសម្ងាត់', 'Password': 'ពាក្យសម្ងាត់', 'A password is 8 or more letters': 'ពាក្យសម្ងាត់ត្រូវមានយ៉ាងតិច ៨ តួ',
-
 	// ---- The Bible palace ----
 	// Round the palace
 	'Your Bible palace': 'វាំងព្រះគម្ពីររបស់អ្នក', 'Your palace': 'វាំងរបស់អ្នក', 'The great hall': 'សាលធំ', '{x}’s palace': 'វាំងរបស់ {x}', 'Map': 'ផែនទី', 'Decorate': 'តុបតែង', 'Decorate · {x}': 'តុបតែង · {x}', 'What you’ve put away': 'អ្វីដែលអ្នកបានទុក',
@@ -220,7 +218,7 @@ i18n.add({
 	'Close Swipe completely and open it again. In the palace, when it asks about motion, tap Allow.': 'បិទ Swipe ទាំងស្រុង រួចបើកវាម្តងទៀត។ នៅក្នុងវាំង ពេលវាសួរអំពីចលនា សូមចុច Allow។',
 	'In your browser: open this site’s settings (the icon beside the address), then allow Motion sensors. Then come back and try again.': 'ក្នុងកម្មវិធីរុករក៖ បើកការកំណត់របស់គេហទំព័រនេះ (រូបតំណាងក្បែរអាសយដ្ឋាន) រួចអនុញ្ញាត Motion sensors។ បន្ទាប់មកត្រឡប់មកវិញ ហើយព្យាយាមម្តងទៀត។',
 	'The phone button at the top turns it on or off.': 'ប៊ូតុងទូរសព្ទនៅខាងលើ បើក ឬបិទវា។', 'Turn it on': 'បើកវា', 'Turn it off': 'បិទវា', 'OK': 'យល់ព្រម', 'Tap something to use it': 'ប៉ះវត្ថុមួយ ដើម្បីប្រើវា', 'Walk in': 'ដើរចូល',
-	'Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like. Every verse you read or translate gives you {n} seconds here, and every verse you listen to {m}, added when you finish a chapter.': 'គម្ពីរនីមួយៗមានបន្ទប់មួយ។ អានជំពូកឲ្យចប់ នោះអ្នកនឹងទទួលបានវត្ថុ ដែលអ្នកអាចដាក់នៅកន្លែងណាដែលអ្នកចង់។ រាល់ខដែលអ្នកអាន ឬបកប្រែ ឲ្យអ្នក {n} វិនាទីនៅទីនេះ ហើយរាល់ខដែលអ្នកស្ដាប់ ឲ្យ {m} វិនាទី បន្ថែមពេលអ្នកបញ្ចប់មួយជំពូក។', 'Walk through a doorway to go in. Open the Bible in a room to read that book.': 'ដើរកាត់ទ្វារដើម្បីចូល។ បើកព្រះគម្ពីរនៅក្នុងបន្ទប់ ដើម្បីអានគម្ពីរនោះ។',
+	'Each book of the Bible has a room. Finish chapters, and what you’ve earned is given to you to put where you like.': 'គម្ពីរនីមួយៗមានបន្ទប់មួយ។ អានជំពូកឲ្យចប់ នោះអ្នកនឹងទទួលបានវត្ថុ ដែលអ្នកអាចដាក់នៅកន្លែងណាដែលអ្នកចង់។', 'Walk through a doorway to go in. Open the Bible in a room to read that book.': 'ដើរកាត់ទ្វារដើម្បីចូល។ បើកព្រះគម្ពីរនៅក្នុងបន្ទប់ ដើម្បីអានគម្ពីរនោះ។',
 	// Putting things where you like
 	'Put it here': 'ដាក់នៅទីនេះ', 'Turn': 'បង្វិល', 'Put away': 'យកទៅទុក', 'Move it': 'ផ្លាស់ទីវា', 'Where would you like it? Take it to any room': 'តើអ្នកចង់ដាក់វានៅឯណា? យកវាទៅបន្ទប់ណាក៏បាន', 'There’s no room for it there': 'គ្មានកន្លែងសម្រាប់វានៅទីនោះទេ', 'new': 'ថ្មី',
 	'Nothing here. Look at something in a room to put it away.': 'គ្មានអ្វីនៅទីនេះទេ។ មើលទៅវត្ថុមួយក្នុងបន្ទប់ ដើម្បីទុកវា។',
@@ -370,8 +368,6 @@ i18n.add({
 	'A verse flagged as needing correction': 'ខមួយដែលបានដាក់សញ្ញាថាត្រូវការកែ', 'A verse tagged': 'ខមួយដែលបានដាក់ស្លាក', 'A verse corrected': 'ខមួយដែលបានកែ', 'A verse made in a new translation': 'ខមួយដែលបានបង្កើតក្នុងការបកប្រែថ្មី',
 	'Each counts once for a verse; reading counts again each day you read it. You can sell what you’ve put away, too. It’s only for your palace: it isn’t real money.': 'មួយៗរាប់ម្ដងសម្រាប់ខមួយ។ ការអានរាប់ម្ដងទៀតរាល់ថ្ងៃដែលអ្នកអាន។ អ្នកក៏អាចលក់របស់ដែលបានទុកដែរ។ វាសម្រាប់តែវិមានរបស់អ្នក៖ មិនមែនប្រាក់ពិតទេ។',
 	'Style': 'របៀបលេង', 'Tune': 'បទ', 'As written': 'តាមដើម', 'Gentle': 'ទន់ភ្លន់', 'Dance': 'រាំ', 'Swing': 'ស្វ៊ីង', 'Grand': 'អធិកអធម', 'Just the tune': 'តែបទប៉ុណ្ណោះ', 'Slowest': 'យឺតបំផុត', 'Slow': 'យឺត', 'Usual': 'ធម្មតា', 'Quick': 'លឿន', 'Quickest': 'លឿនបំផុត',
-	'Every verse you read or translate gives you {n} seconds in the palace, yours or a friend’s, and every verse you listen to {m}, added when you finish a chapter. Unused time is gone 24 hours later.': 'រាល់ខដែលអ្នកអាន ឬបកប្រែ ឲ្យអ្នក {n} វិនាទីក្នុងវិមាន របស់អ្នក ឬរបស់មិត្ត ហើយរាល់ខដែលអ្នកស្ដាប់ ឲ្យ {m} វិនាទី បន្ថែមពេលអ្នកបញ្ចប់មួយជំពូក។ ម៉ោងដែលមិនបានប្រើ នឹងបាត់ ២៤ ម៉ោងក្រោយមក។', '{n} seconds left in the palace': 'នៅសល់ {n} វិនាទីក្នុងវិមាន',
-	'Finish a chapter to go in': 'អានឲ្យចប់មួយជំពូក ដើម្បីចូល', 'waiting for you: finish a chapter to add it': 'កំពុងរង់ចាំអ្នក៖ អានឲ្យចប់មួយជំពូក ដើម្បីបន្ថែមវា',
 	'Review and proofread': 'ពិនិត្យ និងអានកែ',
 	'Sign in to see the corrections people suggest for your translations, and to proofread verses: good as they are, or needing changes.': 'ចូលគណនី ដើម្បីមើលការកែដែលអ្នកដទៃស្នើសម្រាប់ការបកប្រែរបស់អ្នក និងដើម្បីអានកែខគម្ពីរ៖ ល្អហើយ ឬត្រូវការកែ។',
 	'Not translated yet': 'មិនទាន់បានបកប្រែ',
@@ -380,8 +376,6 @@ i18n.add({
 	'Needs changes': 'ត្រូវការកែ',
 	'Good': 'ល្អ',
 	'You’ve been through all of it': 'អ្នកបានពិនិត្យវាទាំងអស់ហើយ',
-	
-	
 	'Flag': 'ដាក់សញ្ញា',
 	'Notes': 'កំណត់ចំណាំ',
 	'You’ve been through every verse of {x}. Thank you!': 'អ្នកបានអានគ្រប់ខនៃ {x}។ អរគុណ!',
