@@ -72,7 +72,14 @@ const S = Object.assign({
 }, load(KEY, {}));
 for (const k in S.hl) if (typeof S.hl[k] === 'string') S.hl[k] = {y: S.hl[k]}; // (highlights from before colours: yellow)
 S.device ||= (crypto.randomUUID?.() || Math.random().toString(36).slice(2) + Date.now().toString(36));
-const persist = () => save(KEY, S);
+// Saved. (Swipe open twice, a tab and the installed app: what the other's saved since is taken in first, not written over)
+const rawS = () => { try { return localStorage.getItem(KEY) } catch (e) { return null } };
+let savedS = rawS();
+function persist() {
+	const now = rawS();
+	if (now && now !== savedS) { const was = savedS; savedS = now; try { takeIn(JSON.parse(now), JSON.parse(was || '{}')) } catch (e) { console.warn('The other window’s:', e) } }
+	save(KEY, S); savedS = rawS();
+}
 const glosses = () => document.documentElement.classList.toggle('gloss', !!S.gloss); // (Settings: each Hebrew and Greek word's gloss under it)
 glosses();
 if (!S.canon) { S.order = 'canon'; S.canon = 1 } // (Bible order became the default: chronological was everyone's before)
@@ -1333,12 +1340,12 @@ const PUBLIC = 'Everything you post here (comments, recordings, corrections, tag
 function signIn() {
 	return new Promise(res => {
 		let done = false;
-		const s = sheet('Sign in', `<p class="legend">Sign in to comment, record and correct. Your name shows on what you post; an email never does (a friend who knows yours can ask to add you).</p><div class="gbtn"></div><div class="named"></div><p class="legend pd">${PUBLIC}</p>`, {onclose: () => done || res(false)});
+		const s = sheet('Sign in', `<p class="legend">Sign in to comment, record and correct. Your name shows on what you post; an email never does (a friend who knows yours can ask to add you).</p>${readTotal() ? '' : '<p class="legend"><b>Read here before?</b> <span>Nothing’s been read in this browser. If you read in another one, or in the installed app, sign in there too, with the same account: it’s all added together.</span></p>'}<div class="gbtn"></div><div class="named"></div><p class="legend pd">${PUBLIC}</p>`, {onclose: () => done || res(false)});
 		const box = s.querySelector('.gbtn');
 		const login = async (path, x) => {
 			const j = await account(path, x);
 			S.auth = {token: j.token, ...j.user}; persist(); social.reset(); here.check(); sync().then(fillViews);
-			done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
+			navigator.storage?.persist?.().catch(() => {}); done = true; s.close(); toast(`Signed in as ${j.user.name}`); res(true);
 		};
 		signIn.done = ({credential}) => login('login', {credential}).catch(e => toast('Couldn’t sign in: ' + e.message)); // (Google calls it: set up once, it's this sheet's)
 		(async () => {
@@ -2213,9 +2220,37 @@ function mergeTrack(L, R) {
 	Object.assign(L, {read, pos, liked, gone, since, readAt, again: max(...[L, R].map(x => Object.fromEntries(Object.entries(x.again || {}).filter(([k]) => ok(x, byBook(k)))))), days: max(L.days, R.days, d => d >= today(60))});
 }
 const readTotal = () => Object.values(trackOf('read').read || {}).reduce((n, b) => n + Object.values(b).reduce((m, r) => m + expand(r).length, 0), 0);
+const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard', 'bought', 'gifts', 'idle', 'kept']; // (pets to heard: the palace's pets; then its shop's: purse())
+// D (the server's, or another window's), taken into this device's
+function merge(D) {
+	startedOver(D);
+	for (const t of ['read', 'tag']) if (D[t]) mergeTrack(ownTrack(t), D[t]);
+	for (const [k, read] of Object.entries(D.tagRead || {})) { const x = {read: (S.tagRead ||= {})[k] || {}}; mergeTrack(x, {read}); S.tagRead[k] = x.read }
+	for (const k of NEWER) S[k] = newer(S[k], D[k]);
+	for (const [k, vs] of Object.entries(D.deeds || {})) (S.deeds ||= {})[k] = ranges(new Set([...expand(S.deeds[k]), ...expand(vs)]));
+	linkTag();
+}
+// Signed in here for the first time: what was done here before it was an account's (or in another) isn't undone by what was
+// started over in it, nor the other way round: both kept, whole
+function joined(D) {
+	const both = (a, z) => { const o = {...a}; for (const k in z || {}) o[k] = Math.max(o[k] || 0, z[k]); return o };
+	S.wiped = both(S.wiped, D.wiped); D.wiped = {...S.wiped};
+	for (const t of ['read', 'tag']) { const L = ownTrack(t), R = D[t]; if (R) { L.since = both(L.since, R.since); R.since = {...L.since} } }
+}
+// What another window of Swipe on this device saved (x; was: as this one last saw it): its reading and the rest merged, and
+// whatever else it changed that this one hasn't
+function takeIn(x, was) {
+	const at = t => (x.track || 'read') === t ? x : x.tracks?.[t];
+	merge({...x, read: at('read'), tag: at('tag')});
+	const done = new Set([...TRACK, ...NEWER, 'track', 'tracks', 'tagRead', 'deeds', 'wiped', 'view', 'device']);
+	for (const k of new Set([...Object.keys(x), ...Object.keys(was)])) if (!done.has(k)) {
+		const a = JSON.stringify(was[k]), z = JSON.stringify(x[k]);
+		if (a !== z && JSON.stringify(S[k]) === a) x[k] === undefined ? delete S[k] : S[k] = x[k];
+		else if (a !== z && /^(edits|hl)$/.test(k)) S[k] = {...x[k], ...S[k]};
+	}
+}
 const sync = (() => {
 	let busy = null;
-	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard', 'bought', 'gifts', 'idle', 'kept']; // (pets to heard: the palace's pets; then its shop's: purse())
 	const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => a < z ? -1 : a > z)) : v); // (the same, in any order)
 	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}, deeds: S.deeds || {}, wiped: S.wiped || {}, ...Object.fromEntries(NEWER.map(k => [k, S[k] || {}]))}); // (tagging's progress: by translation)
 	// S.synced: what the server had when last asked or sent (ts), and this device's then (h: its hash): the same, nothing's sent
@@ -2243,12 +2278,8 @@ const sync = (() => {
 			if (r.status === 401) return signOut();
 			if (!r.ok) return;
 			const {data, ts} = await r.json(), was = canon(mine()), n = readTotal();
-			startedOver(data || {});
-			for (const t of ['read', 'tag']) if (data?.[t]) mergeTrack(ownTrack(t), data[t]);
-			for (const [k, read] of Object.entries(data?.tagRead || {})) { const x = {read: S.tagRead[k] || {}}; mergeTrack(x, {read}); S.tagRead[k] = x.read }
-			for (const k of NEWER) S[k] = newer(S[k], data?.[k]);
-			for (const [k, vs] of Object.entries(data?.deeds || {})) (S.deeds ||= {})[k] = ranges(new Set([...expand(S.deeds[k]), ...expand(vs)]));
-			linkTag();
+			if (kept.who !== who && data) joined(data);
+			merge(data || {});
 			const now = mine(), changed = canon(now) !== was;
 			if (changed) {
 				persist();
@@ -2259,6 +2290,7 @@ const sync = (() => {
 		}
 	}
 	const run = theirs => !S.auth || !server() ? Promise.resolve() : busy ? busy.then(() => run(theirs)) : (busy = go(theirs).catch(() => {}).finally(() => { busy = null }));
+	document.addEventListener('visibilitychange', () => { if (!document.hidden && rawS() !== savedS) persist() }); // (back: what another window saved)
 	document.addEventListener('visibilitychange', () => document.hidden && run()); // (leaving the app: what you read here; what you read elsewhere: here.check)
 	return run;
 })();

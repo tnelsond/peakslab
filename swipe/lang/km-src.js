@@ -561,5 +561,7 @@ i18n.add({
 	'Delete your edit?': 'លុបការកែរបស់អ្នកឬ?',
 	'Today': 'ថ្ងៃនេះ',
 	'This month': 'ខែនេះ',
-	'All time': 'គ្រប់ពេល'
+	'All time': 'គ្រប់ពេល',
+	'Read here before?': 'ធ្លាប់អាននៅទីនេះឬ?',
+	'Nothing’s been read in this browser. If you read in another one, or in the installed app, sign in there too, with the same account: it’s all added together.': 'មិនទាន់មានអ្វីបានអានក្នុងកម្មវិធីរុករកនេះទេ។ បើអ្នកធ្លាប់អានក្នុងកម្មវិធីរុករកផ្សេង ឬក្នុងកម្មវិធីដែលបានដំឡើង សូមចូលគណនីដដែលនៅទីនោះដែរ៖ ទាំងអស់នឹងបញ្ចូលគ្នា។'
 });
