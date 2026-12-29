@@ -548,12 +548,9 @@ i18n.add({
 	'Start an open translation': 'ចាប់ផ្ដើមការបកប្រែបើកចំហ',
 	'+ Start an open translation': '+ ចាប់ផ្ដើមការបកប្រែបើកចំហ',
 	'One you and others can edit, from scratch or from a Bible that’s here already. The rest are closed.': 'ការបកប្រែដែលអ្នក និងអ្នកដទៃអាចកែបាន ចាប់ពីដំបូង ឬពីព្រះគម្ពីរដែលមានស្រាប់។ ក្រៅពីនេះបិទមិនឲ្យកែ។',
-	'This translation is closed. To change it, make an open translation: from its text, or from scratch.': 'ការបកប្រែនេះបិទមិនឲ្យកែ។ ដើម្បីកែ សូមបង្កើតការបកប្រែបើកចំហ៖ ពីអត្ថបទរបស់វា ឬចាប់ពីដំបូង។',
-	'Make an open translation': 'បង្កើតការបកប្រែបើកចំហ',
 	'Start': 'ចាប់ផ្ដើម',
 	'From scratch': 'ចាប់ពីដំបូង',
 	'From a Bible’s text': 'ពីអត្ថបទព្រះគម្ពីរ',
-	'Your corrections': 'ការកែរបស់អ្នក',
-	'Made in Bibles that are closed now. Moved into this one, if you turn them on.': 'បានធ្វើក្នុងព្រះគម្ពីរដែលឥឡូវបិទមិនឲ្យកែ។ បើអ្នកបើក វានឹងផ្លាស់មកក្នុងការបកប្រែនេះ។',
-	'Pick the Bible to start from': 'ជ្រើសព្រះគម្ពីរដែលត្រូវចាប់ផ្ដើមពីវា'
+	'Pick the Bible to start from': 'ជ្រើសព្រះគម្ពីរដែលត្រូវចាប់ផ្ដើមពីវា',
+	'Edited': 'បានកែ'
 });

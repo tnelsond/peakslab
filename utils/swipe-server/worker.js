@@ -71,9 +71,8 @@
 //                                     most approved shown; base: the translation it's made from (its file, the app's)
 //                                     (refs: the translations to go by; full: it starts as base's own text, else from scratch, numbered as base; who: who can edit it: 'anyone', 'friends' or 'invite';
 //                                     can: you can; people: who you've invited to yours, their friend codes)
-//   POST /v1/collab  {title, lang, base, full, refs, who, people, bring} (signed in) -> {id}: one started (id: its language, "-co", and 6 letters: km-co3f9a2b);
-//                                     with its id: yours, changed. bring: ["km-ulb"]: your corrections to those (closed: only an open
-//                                     translation, one of these, can be edited), and flags in them, moved into it
+//   POST /v1/collab  {title, lang, base, full, refs, who, people} (signed in) -> {id}: one started (id: its language, "-co", and 6 letters: km-co3f9a2b);
+//                                     with its id: yours, changed. Only these, open, can be edited (/v1/edit)
 //   GET  /v1/config -> {google: the Google client id, or null, names: true if a name and password will do too, reset: true if a forgotten one can be reset by email}
 //   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
 //   POST /v1/signup {name, pw, email} -> the same: an account without Google (pw: 32 bytes the app makes of the password, which never leaves it)
@@ -579,15 +578,14 @@ export default {
 				for (const c of (Array.isArray(p.people) ? p.people : []).slice(0, 100)) { const x = await friend(db, user.id, c); if (x && x !== user.id) invited.push(x) }
 				const invite = id => [db.prepare('DELETE FROM collab_people WHERE collab = ?').bind(id), ...invited.map(x => db.prepare('INSERT OR IGNORE INTO collab_people (collab, who) VALUES (?, ?)').bind(id, x))];
 				// (title: name is always who's sending)
-				const bring = id => (Array.isArray(p.bring) ? p.bring : []).filter(t => trOk(t) && !OPEN.test(t)).slice(0, 20).flatMap(t => ['edits', 'needs'].map(T => db.prepare(`UPDATE ${T} SET tr = ?1 WHERE tr = ?2 AND device = ?3 AND NOT EXISTS (SELECT 1 FROM ${T} o WHERE o.tr = ?1 AND o.device = ?3 AND o.b = ${T}.b AND o.c = ${T}.c AND o.v = ${T}.v)`).bind(id, t, user.id)));
 				if (p.id) { // (yours, changed)
 					if (!await db.prepare('SELECT 1 FROM collabs WHERE id = ? AND owner = ?').bind(String(p.id), user.id).first()) return bad(req, 'Not yours to change', 403);
-					await db.batch([db.prepare('UPDATE collabs SET name = ?, base = ?, refs = ?, who = ? WHERE id = ?').bind(name, p.base, js, who, String(p.id)), ...invite(String(p.id)), ...bring(String(p.id))]);
+					await db.batch([db.prepare('UPDATE collabs SET name = ?, base = ?, refs = ?, who = ? WHERE id = ?').bind(name, p.base, js, who, String(p.id)), ...invite(String(p.id))]);
 					return json(req, {id: String(p.id)});
 				}
 				if ((await db.prepare('SELECT COUNT(*) AS n FROM collabs WHERE owner = ? AND ts > ?').bind(user.id, now - 864e5).first()).n >= 5) return bad(req, 'Enough for today', 429);
 				const id = `${lang}-co${[...crypto.getRandomValues(new Uint8Array(6))].map(x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('')}`;
-				await db.batch([db.prepare('INSERT INTO collabs (id, name, lang, base, full, refs, who, owner, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, name, lang, p.base, p.full ? 1 : 0, js, who, user.id, now), ...invite(id), ...bring(id)]);
+				await db.batch([db.prepare('INSERT INTO collabs (id, name, lang, base, full, refs, who, owner, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, name, lang, p.base, p.full ? 1 : 0, js, who, user.id, now), ...invite(id)]);
 				return json(req, {id});
 			}
 			if (url.pathname === '/v1/follow') {

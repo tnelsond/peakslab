@@ -283,7 +283,7 @@ function verseHtml(text, lang = 'en', marks, strongs, cut) {
 const spoken = text => (text || '').replace(/[{}]/g, '');
 // A verse as you have it: your correction (Edit) in its place, if you made one
 const editKey = (path, b, c, v) => `${noteKey(path)} ${b} ${c}:${v}`;
-const verseIn = (t, ch, b, c, v) => { const e = S.edits[editKey(t.path, b, c, v)], x = ch.get(v); return e == null ? x : {...x, text: e, strongs: null, html: verseHtml(e, langOf(t.path)), edited: true} };
+const verseIn = (t, ch, b, c, v) => { const e = S.edits[editKey(t.path, b, c, v)], x = ch.get(v); return e == null || !mayEdit(t.path) ? x : {...x, text: e, strongs: null, html: verseHtml(e, langOf(t.path)), edited: true} };
 // Highlights: the words you highlighted, in a translation, by colour: S.hl["km-ulb gen 1:1"] = {y: "2-4", g: "9"} (the words' numbers)
 const HL = ['y', 'o', 'r', 'p', 'v', 'b', 't', 'g', 'n']; // (yellow, orange, red, pink, purple, blue, teal, green, brown: index.html has them, and the palace; x: the eraser)
 let hlMode = false; // (🖍 on: a touch on a word highlights it, no holding)
@@ -839,7 +839,7 @@ function changeCard(i) {
 // 1:1": the wording you found good}); then tagged (S.view 'tag'). S.stage: the one you're at
 const stage = () => S.view === 'tag' ? 4 : S.stage || 1, revNew = () => stage() === 1;
 const stageOf = e => e.needs ? 2 : 3;
-const ownEdits = () => Object.entries(S.edits).map(([k, text]) => { const m = /^(\S+) (\S+) (\d+):(\d+)$/.exec(k); return m && S.checked?.[k] !== text && {tr: m[1], b: m[2], c: +m[3], v: +m[4], text, own: true} }).filter(Boolean);
+const ownEdits = () => Object.entries(S.edits).map(([k, text]) => { const m = /^(\S+) (\S+) (\d+):(\d+)$/.exec(k); return m && mayEdit(m[1]) && S.checked?.[k] !== text && {tr: m[1], b: m[2], c: +m[3], v: +m[4], text, own: true} }).filter(Boolean);
 let proofs = [];
 const drafts = new Map(); // (what's written in a card and not sent: kept till it is)
 const proofText = () => activeTexts().find(t => t.path !== ORIGINAL) || activeTexts()[0];
@@ -1186,12 +1186,18 @@ const social = {
 		return {likes: likes.reduce((n, l) => n + l.n, 0), liked: likes.some(l => l.mine && l.v1 === card.v1 && l.v2 === card.v2),
 			comments: said.filter(m => !m.re).map(m => ({...m, replies: repliesTo(d, 'c' + m.id)})), notes: d.notes || {}, offline: d.offline,
 			views: d.seen, // (its chapter's)
-			recordings: (d.recordings || []).filter(over), edits: (d.edits || []).filter(e => e.v >= card.v1 && e.v <= card.v2 && !e.mine),
+			recordings: (d.recordings || []).filter(over), edits: editsIn(d, card),
 			needs: needsIn(d, card).filter(x => activeTexts().some(t => noteKey(t.path) === x.tr))};
 	},
 };
 // Verses flagged as needing correction: a passage's, everyone's; those of a private Bible (and all, with no server) are only on this device
 const needsIn = (d, {b, c, v1, v2}) => [...d.needs || [], ...local.needs()].filter(x => x.b === b && x.c === c && x.v >= v1 && x.v <= v2);
+// A passage's edits, in the open translations you've on (yours not sent yet, too). In one begun from scratch a verse's first text isn't an edit: only another of it
+function editsIn(d, {b, c, v1, v2}) {
+	const all = [...d.edits || []].filter(e => e.text);
+	for (const e of ownEdits()) if (e.b === b && e.c === c && !all.some(x => x.mine && x.tr === e.tr && x.v === e.v)) all.push(e);
+	return all.filter(e => e.v >= v1 && e.v <= v2 && activeTexts().some(t => noteKey(t.path) === e.tr) && (S.collabs?.[e.tr]?.full !== false || all.some(x => x !== e && x.tr === e.tr && x.v === e.v)));
+}
 const repliesTo = (d, re) => (d.comments || []).filter(m => m.re === re).sort((x, y) => x.ts - y.ts);
 // What's said of a verse's translation: its flags, and the comments on it, each with its replies
 const talkOf = (d, b, c, v, tr) => ({needs: needsIn(d, {b, c, v1: v, v2: v}).filter(n => n.tr === tr).map(n => ({...n, replies: n.id ? repliesTo(d, 'n' + n.id) : []})),
@@ -1503,7 +1509,7 @@ async function passageEl(card) {
 			<button class="rec" title="Record it (read it aloud)"${card.rec ? ' hidden' : ''}>${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
 			<button class="hlb" title="Highlight words, in colours">${ICON.marker}<span>Highlight</span></button>
-			<button class="edt" title="Correct it, or say it needs correcting">${ICON.pencil}<span>Edit</span><small class="nb fl"></small></button>
+			<button class="edt"${activeTexts().some(t => t.books.has(card.b) && mayEdit(t.path)) ? '' : ' hidden'} title="Correct it, or say it needs correcting">${ICON.pencil}<span>Edit</span><small class="nb fl"></small></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
 		${card.rec || card.review ? `<div class="stamp yes">${card.rec ? 'Skip' : 'Later ♥'}</div><div class="stamp no">${card.rec ? 'Skip' : 'Forget'}</div>` : trailStamps()}`;
@@ -1616,7 +1622,7 @@ async function tagEl(card) {
 			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
 			${built ? `<div class="ed-who">✓ <b>${esc(label(path))}</b> is tagged already: its words come linked to the ${heb ? 'Hebrew' : 'Greek'} by its own Strong’s numbers. Nothing to tag here. To tag, read a translation without them (Settings → Bibles).</div>` : ''}
 			<div class="tg-verse scroll"></div>
-			<div class="tg-tools"><button class="edtag" title="Correct it, or say it needs correcting">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${TNOTES}${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
+			<div class="tg-tools">${mayEdit(path) ? '<button class="edtag" title="Correct it, or say it needs correcting">✎ Edit</button>' : ''}<button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${TNOTES}${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
 			${R ? await refsHtml(b, c, v, path) : ''}
 			<div class="tg-orig scroll" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
@@ -1679,7 +1685,7 @@ async function tagEl(card) {
 		['pointercancel', 'pointerleave', 'pointermove'].forEach(k => ch.addEventListener(k, e => { if (k !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 3) stop() }));
 		ch.addEventListener('contextmenu', e => e.preventDefault());
 	});
-	el.querySelector('.edtag').onclick = () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: path}, path);
+	el.querySelector('.edtag')?.addEventListener('click', () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: path}, path));
 	chips.forEach(ch => ch.onclick = () => { if (held) { held = false; return } if (!editing() && !built) return; cutting = false; sel = sel === +ch.dataset.i ? null : +ch.dataset.i; paint() });
 	vEl.addEventListener('click', e => {
 		const w = e.target.closest('[data-w]'); if (!w || !editing()) return;
@@ -1800,7 +1806,7 @@ const bindSeg = el => el.querySelectorAll('.seg button').forEach(x => x.onclick 
 // Review's card, laid out as Read's: a correction (what's changed marked, what it was below), a flagged verse (and why), or one
 // to proofread (or, if the translation hasn't it yet, to write); your other translations under it
 async function reviewEl(card) {
-	const {b, c, v, path, kind} = card, t = texts.get(path), P = kind === 'proof', W = kind === 'write', may = mayEdit(path) || !S.collabs?.[path], x = verseIn(t, t.books.has(b) ? await t.chapter(b, c) : new Map(), b, c, v), k = editKey(path, b, c, v), el = document.createElement('div');
+	const {b, c, v, path, kind} = card, t = texts.get(path), P = kind === 'proof', W = kind === 'write', may = mayEdit(path), x = verseIn(t, t.books.has(b) ? await t.chapter(b, c) : new Map(), b, c, v), k = editKey(path, b, c, v), el = document.createElement('div');
 	const M = card.missing = P && !x?.text, line = (l, html, i = 1, s = '', p = path) => `<span class="tr t${i}"${p ? ` data-p="${esc(p)}"` : ''}${/[\u0590-\u05ff]/.test(s) ? ' dir="rtl"' : ''}>${i ? '' : `<span class="vn">${v}</span>`}${i || activeTexts().length > 1 || S.collabs?.[path] ? `<span class="tl">${esc(l)}</span>` : ''}${html}</span>`;
 	const d = await social.chapter(b, c, W || kind === 'need').catch(() => ({})), tr = noteKey(path), talk = talkOf(d, b, c, v, tr), needs = kind === 'need' && !talk.needs.length ? card.needs : kind === 'edit' || W ? [] : talk.needs;
 	let lines, meta = '', under = '', btns;
@@ -1817,12 +1823,14 @@ async function reviewEl(card) {
 		under = `<div class="edit"><textarea rows="5" maxlength="4000" placeholder="Write about this verse…"></textarea></div>` + cs.filter(m => m !== own).map(m => `<div class="note"><div class="c-main"><b translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}</small>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}<div class="c-text plain" translate="no">${esc(m.text)}</div>${replyBtn('c' + m.id, m)}</div>${threadHtml('c' + m.id, m.replies)}</div>`).join('');
 		btns = [['yes', ICON.check, own ? 'Save' : 'Post'], ['cms', ICON.bubble, 'Comments', 'Comments and commentaries']];
 	} else {
-		lines = M && !mayEdit(path) ? line(label(path), '<span class="missing">Not translated yet</span>', 0) : M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>' : line(label(path), wordsHtml(path, x, b, c, v, card.bad = wrongIn(x?.text || '', langOf(path), needs.flatMap(n => n.marks || []))), 0, x?.text);
+		lines = M && !may ? line(label(path), '<span class="missing">Not translated yet</span>', 0) : M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>' : line(label(path), wordsHtml(path, x, b, c, v, card.bad = wrongIn(x?.text || '', langOf(path), needs.flatMap(n => n.marks || []))), 0, x?.text);
 		const good = P && d.checks?.find(y => y.tr === card.tr && y.v === v)?.n;
 		meta = M ? '<span>Not translated yet</span>' : good ? `<span>✓ ${good === 1 ? '1 person says it’s good' : `${good} people say it’s good`}</span>` : '';
 		if (needs.length) lines = lines.replace('<span class="vn">', `<span class="flagmark" title="Flagged">${ICON.flag}</span><span class="vn">`);
+		const ne = editsIn(d, {b, c, v1: v, v2: v}).filter(e => e.tr === tr).length;
+		if (ne) { lines = lines.replace('<span class="vn">', `<span class="flagmark" title="Edited">${ICON.pencil}</span><span class="vn">`); E[2] = `${ne} edit${ne === 1 ? '' : 's'}` }
 		lines += T;
-		btns = M ? [...(mayEdit(path) ? [['yes', ICON.check, 'Save']] : []), N] : P ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], ...(may ? [E] : []), C, N] : [...(may ? [E] : []), C, N];
+		btns = M ? [...(may ? [['yes', ICON.check, 'Save']] : []), N] : P ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], ...(may ? [E] : []), C, N] : [...(may ? [E] : []), C, N];
 	}
 	lines += (await othersOf(b, c, v, path)).map(([t, s, x], i) => line(label(t.path), wordsHtml(t.path, x, b, c, v), i + 1, s, t.path)).join('');
 	el.className = 'card revcard' + (card.seen ? ' was-read' : '');
@@ -1931,11 +1939,19 @@ async function fillCounts(el, card) {
 	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
 	// (a flagged verse: a flag before it, in the translation it's in; tapped: why)
-	el.querySelectorAll('.flagged').forEach(x => x.remove());
+	el.querySelectorAll('.flagged:not(.editmark)').forEach(x => x.remove());
 	for (const n of s.needs) {
 		const line = [...el.querySelectorAll(`.verse[data-v="${n.v}"] .tr`)].find(x => noteKey(x.dataset.p) === n.tr);
-		if (!line || line.querySelector('.flagged')) continue;
+		if (!line || line.querySelector('.flagged:not(.editmark)')) continue;
 		const f = document.createElement('button'); f.className = 'flagged'; f.title = 'Needs correction'; f.innerHTML = ICON.flag;
+		f.onclick = () => openEdit(card, line.dataset.p); line.prepend(f);
+	}
+	// (an edited one: a pencil; tapped: its edits)
+	el.querySelectorAll('.editmark').forEach(x => x.remove());
+	for (const n of s.edits) {
+		const line = [...el.querySelectorAll(`.verse[data-v="${n.v}"] .tr`)].find(x => noteKey(x.dataset.p) === n.tr);
+		if (!line || line.querySelector('.editmark')) continue;
+		const f = document.createElement('button'); f.className = 'flagged editmark'; f.title = 'Edited'; f.innerHTML = ICON.pencil;
 		f.onclick = () => openEdit(card, line.dataset.p); line.prepend(f);
 	}
 	el.querySelector('.edt .fl').innerHTML = s.needs.length ? `${ICON.flag}${s.needs.length}` : '';
@@ -3363,9 +3379,10 @@ async function openRecord(card, want) {
 // with a comments server it goes there too, with everyone's, for the translators (/v1/edits?tr=…) ----
 async function openEdit(card, want, done) { // (done: once something's changed)
 	if (card?.kind !== 'passage') return;
-	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b)), vs = versesOf(b, c).filter(v => v >= card.v1 && v <= card.v2);
-	let tr = (ts.find(t => t.path === (want || card.tr)) || ts.find(t => mayEdit(t.path)) || ts[0]).path;
-	const s = sheet(`Edit · ${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {foot: '<div class="compose"><span class="legend">{Braces}: words the translators added</span><button class="post">Save</button></div>'});
+	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b) && (mayEdit(t.path) || t.path === want)), vs = versesOf(b, c).filter(v => v >= card.v1 && v <= card.v2); // (want: one that's closed, too: its flags)
+	if (!ts.length) return;
+	let tr = (ts.find(t => t.path === (want || card.tr)) || ts[0]).path;
+	const s = sheet(`${mayEdit(tr) ? 'Edit · ' : ''}${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {foot: '<div class="compose"><span class="legend">{Braces}: words the translators added</span><button class="post">Save</button></div>'});
 	const body = s.querySelector('.sheet-body');
 	let d = await social.chapter(b, c, true);
 	// Under each verse: who's said it needs correcting, and a button to say so (what's typed above stays)
@@ -3404,7 +3421,7 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 	};
 	const draw = async () => {
 		const t = texts.get(tr), ch = await t.chapter(b, c), k = noteKey(tr), may = mayEdit(tr), x = S.collabs?.[tr], refs = new Map(S.collabs?.[tr] ? await Promise.all(vs.map(async v => [v, await othersOf(b, c, v, tr)])) : []);
-		body.innerHTML = (ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${esc(x.path)}">${esc(label(x.path))}</button>`).join('')}</div>` : '') + (may ? '' : `<div class="closed"><p>${x ? esc(whoText(x)) : 'This translation is closed. To change it, make an open translation: from its text, or from scratch.'}</p>${x ? '' : '<button class="btn opn">Make an open translation</button>'}</div>`) + TNOTES + vs.map(v => {
+		body.innerHTML = (ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${esc(x.path)}">${esc(label(x.path))}</button>`).join('')}</div>` : '') + (may || !x ? '' : `<p class="legend">${esc(whoText(x))}</p>`) + TNOTES + vs.map(v => {
 			const o = ch.get(v), mine = S.edits[editKey(tr, b, c, v)];
 			const others = (d.edits || []).filter(e => e.tr === k && e.v === v && !e.mine).sort((x, y) => (y.up - y.down) - (x.up - x.down) || y.ts - x.ts);
 			return `<div class="edit" data-v="${v}"><div class="sec">${esc(label(tr))}${vs.length > 1 ? ` · ${v}` : ''}${mine != null ? ' · ✎ yours' : ''}</div>
@@ -3417,7 +3434,6 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 			</div>`;
 		}).join('');
 		body.querySelector('.tn').onclick = () => openTnotes(card); s.querySelector('.post').hidden = !may;
-		const opn = body.querySelector('.opn'); if (opn) opn.onclick = async () => { const y = await startCollab(tr); if (!y) return; s.close(); S.trs = [y.id, ...S.trs]; await apply(true) };
 		body.querySelectorAll('.votes').forEach(votes);
 		body.querySelectorAll('.trp').forEach(x => x.onclick = () => { tr = x.dataset.p; draw() });
 		body.querySelectorAll('.edit').forEach(x => {
@@ -3851,30 +3867,22 @@ async function pickBibles(el, list, {own, one, changed = () => {}} = {}) { // (o
 }
 // Its form, for its owner: its name, (a new one's) language, its references, who can edit it. go(what's in it) when it's sent
 function collabForm(title, x, langs, go, onclose) {
-	const base = x.base ? [x.base] : [], bring = new Set(); let full = !!x.full, guess = '';
-	const fixes = {}; // {"km-ulb": the verses of it you've corrected}: here (not sent, maybe), and on the server
-	for (const e in S.edits) { const [k, ...at] = e.split(' '); if (!/-co[a-z0-9]{6}$/.test(k) && !isMine(k)) (fixes[k] ||= new Set()).add(at.join(' ')) }
-	const sent = {};
+	const base = x.base ? [x.base] : []; let full = !!x.full, guess = '';
 	const refs = [...(x.refs || [])], people = new Set(x.people || []); let who = x.who || 'anyone';
 	const s = sheet(title, `<div class="set">
 		${langs ? '<p class="legend">Translated verse by verse (Create: Translate), each other’s approved there; the most approved show.</p>' : ''}
 		<h4>The translation’s name</h4><div class="row"><input type="text" id="cn" name="translation-title" autocomplete="off" maxlength="60" value="${esc(x.name || '')}" placeholder="e.g. Tampuan New Testament"></div>
 		${langs ? `<h4>The language it’s in</h4><div class="row"><input type="text" id="cl" list="cls" autocomplete="off" placeholder="A language, or its code (km, en, tpu)"><datalist id="cls">${langs.map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join('')}</datalist></div>` : ''}
 		${langs ? '<h4>Start</h4><div class="chips"><button class="chip fl" data-v="">From scratch</button><button class="chip fl" data-v="1">From a Bible’s text</button></div><div id="base"></div>' : ''}
-		<div id="brg"></div>
 		<h4>Reference translations</h4><p class="legend">Shown under each verse, to translate from. Anyone can choose others for themselves.</p><div id="refs"></div>
 		<h4>Who can edit it</h4><div class="chips">${[['anyone', 'Anyone'], ['friends', 'My friends'], ['invite', 'Only who I invite']].map(([k, l]) => `<button class="chip wh" data-k="${k}">${l}</button>`).join('')}</div><div class="rows" id="ppl"></div>
 		<p class="legend">Everyone can still read it, flag verses and comment.</p>
 		<div class="row" style="margin-top:14px"><button class="btn" id="cgo">${langs ? 'Start it' : 'Save'}</button></div></div>`, {onclose});
 	pickBibles(s.querySelector('#refs'), refs);
-	// (the text it starts as; and what you'd corrected in Bibles that are closed, to move into this one)
-	const based = () => { const p = full && base[0], k = p && noteKey(p), cl = s.querySelector('#cl'); if (cl && p && (!cl.value || cl.value === guess)) cl.value = guess = langOf(p); bring.clear(); if (fixes[k]) bring.add(k); drawFixes() };
-	const drawFixes = () => { const ks = Object.keys(fixes); s.querySelector('#brg').innerHTML = ks.length ? `<h4>Your corrections</h4><p class="legend">Made in Bibles that are closed now. Moved into this one, if you turn them on.</p><div class="rows">${ks.map(k => `<div class="trrow nt${bring.has(k) ? ' on' : ''}" data-k="${esc(k)}"><span class="nm"><b translate="no">${esc(label(k))}</b><small>${fixes[k].size.toLocaleString()} verse${fixes[k].size === 1 ? '' : 's'}</small></span><span class="tog"></span></div>`).join('')}</div>` : '' };
+	const based = () => { const cl = s.querySelector('#cl'); if (full && base[0] && (!cl.value || cl.value === guess)) cl.value = guess = langOf(base[0]) }; // (the text it starts as: its language, too)
 	const start = () => { s.querySelectorAll('.fl').forEach(c => c.classList.toggle('on', !!c.dataset.v === full)); const el = s.querySelector('#base'); if (full) pickBibles(el, base, {one: true, changed: based}); else el.innerHTML = ''; based() };
 	s.querySelectorAll('.fl').forEach(c => c.onclick = () => { full = !!c.dataset.v; start() });
-	s.querySelector('#brg').onclick = e => { const k = e.target.closest('.trrow')?.dataset.k; if (!k) return; bring.has(k) ? bring.delete(k) : bring.add(k); drawFixes() };
 	if (langs) start();
-	net(`${server()}/v1/deeds`, {headers: authed()}).then(r => r.ok ? r.json() : []).then(xs => { for (const [kind, tr, b, c, vs] of xs) if (kind === 'edit' && !/-co[a-z0-9]{6}$/.test(tr)) for (const v of vs.split(',')) { (fixes[tr] ||= new Set()).add(`${b} ${c}:${v}`); (sent[tr] ||= new Set()).add(`${b} ${c}:${v}`) } langs ? based() : drawFixes() }).catch(() => {});
 	let fs = friendsKept()?.friends;
 	const draw = () => {
 		s.querySelectorAll('.wh').forEach(c => c.classList.toggle('on', c.dataset.k === who));
@@ -3890,37 +3898,19 @@ function collabForm(title, x, langs, go, onclose) {
 		if (!name || !/^[a-z]{2,4}$/.test(lang) || (full ? !base.length : !refs.length)) return toast(!name ? 'Give it a name' : full && !base.length ? 'Pick the Bible to start from' : !full && !refs.length ? 'Pick a Bible to translate from' : 'Which language? Its 2–4 letter code (km, en, tpu)');
 		b.disabled = true;
 		try {
-			const from = full ? base[0] : refs[0], r = await net(`${server()}/v1/collab`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({id: x.id, title: name, lang, refs, base: from, full, who, people: [...people], bring: [...bring]})}), j = await r.json();
+			const from = full ? base[0] : refs[0], r = await net(`${server()}/v1/collab`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({id: x.id, title: name, lang, refs, base: from, full, who, people: [...people]})}), j = await r.json();
 			if (!r.ok) throw new Error(j.error || r.status);
-			moveFixes(bring, j.id, full, sent);
 			go({id: j.id, name, lang, base: from, full, refs, who, people: [...people], by: S.auth.name, mine: true, can: true}); s.close();
 		} catch (e) { b.disabled = false; toast('Couldn’t save it: ' + (e.offline ? 'no connection' : e.message)) }
 	};
 }
-// What you've corrected here, too: into id (and, if it began as the same text, what you've proofread is proofread in it)
-function moveFixes(ks, id, full, sent) { // (sent: those the server had, and has moved; the others are sent now)
-	const mine = [];
-	for (const k of ks) {
-		for (const e of Object.keys(S.edits)) if (e.startsWith(k + ' ')) {
-			const at = e.slice(k.length + 1), [b, c, v] = at.split(/[ :]/), text = S.edits[id + ' ' + at] ??= S.edits[e]; delete S.edits[e];
-			if (!sent[k]?.has(at)) mine.push({b, c: +c, v: +v, tr: id, text, name: S.auth.name});
-		}
-		for (const d of Object.keys(S.deeds || {})) {
-			const [w, tr, ...at] = d.split(' '); if (tr !== k) continue;
-			const to = (kind, vs) => { const n = [kind, id, ...at].join(' '); S.deeds[n] = ranges(new Set([...expand(S.deeds[n]), ...expand(vs)])) };
-			if (w === 'edit' || w === 'need') { to(w, S.deeds[d]); delete S.deeds[d] } else if (full && (w === 'proof' || w === 'review')) to('proof', S.deeds[d]);
-		}
-	}
-	if (ks.size) social.reset();
-	(async () => { for (const x of mine) await social.post('edit', x) })().catch(() => {});
-}
 // One started: -> it, or null
-async function startCollab(from) { // (from: a Bible's text to start as)
+async function startCollab() {
 	if (!server()) { toast('Translating together needs the comments server'); return null }
 	if (!S.auth && !await ready()) return null;
 	const ab = (await engine.files).abbr || {}, langs = Object.keys(ab).map(l => [ab[l][0], l[0].toUpperCase() + l.slice(1).replace(/-/g, ' ')]).filter(([c]) => c);
 	let done = null;
-	return new Promise(res => collabForm('Start an open translation', from ? {base: from, full: true} : {}, langs, x => { done = x; S.collabs = {...S.collabs, [x.id]: collabKept(x)}; persist() }, () => res(done)));
+	return new Promise(res => collabForm('Start an open translation', {}, langs, x => { done = x; S.collabs = {...S.collabs, [x.id]: collabKept(x)}; persist() }, () => res(done)));
 }
 // One's page: its owner's to change; for anyone else, whose it is, who can edit it, and their own references
 function openCollab(id, done) {
