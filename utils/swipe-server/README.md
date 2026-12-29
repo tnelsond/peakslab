@@ -79,6 +79,7 @@ your email; publish it (In production) so anyone can sign in. Put the client id 
 - `POST /v1/edit {b, c, v, tr, text, name, d}` (empty `text`: taken back)
 - `POST /v1/need {b, c, v, tr, why, name, d}`: a verse flagged, that it needs correcting (`off: true`: taken back);
   `POST /v1/check {b, c, v, tr, d}`: proofread, and good as it is (`GET /v1/chapter`'s `checks: [{tr, v, n}]`: how many said so);
+  `GET /v1/done?what=edits&tr=km-ulb` (or `tag`, `comment`): which verses anyone's done, for progress made together;
   `GET /v1/needs?tr=km-ulb`: a translation's, not corrected since (`[{tr, b, c, v, why, name, ts, mine}]`)
 - `POST /v1/views {views: [[b, c], ...], d}`: chapters looked at; `GET /v1/chapter` has how many times: `seen`
 - Friends (signed in): `POST /v1/progress {progress}`, `POST /v1/follow {code, off}`, `GET /v1/friends` → `{me, friends: [{code, name, picture, progress, ts}]}`. Adding a code makes friends both ways; removing, too.

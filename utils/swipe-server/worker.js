@@ -9,6 +9,8 @@
 //   GET  /v1/books -> {gen: 120, ...}: likes by book
 //   GET  /v1/audio/KEY: a recording (KEY: "km-ulb/gen/1/1/verse-....webm", filed under its translation)
 //   GET  /v1/recordings?tr=km-ulb, /v1/edits?tr=km-ulb: a translation's, all of them (to take them out; edits with up, down: approvals)
+//   GET  /v1/done?what=edits (or tag, comment)&tr=km-ulb -> [[kind, b, c, "1,2,5"]]: which verses anyone's reviewed (good, flag, fix), tagged (tag), or
+//                                     commented on in its language (comment): progress made together
 //   GET  /v1/recorded?tr=km-ulb&d= -> [[b, c, v1, v2, mine, n]]: which verses have a recording, yours or not, and how many (for Record mode)
 //   GET  /v1/review?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, text, name, ts, up, down}]: others' corrections you haven't judged yet
 //   POST /v1/review  {edit, ok, d} (signed in): a correction approved (ok: true) or not; ok: null: your vote taken back
@@ -81,7 +83,7 @@
 
 // The pages allowed to use it (the app's address); '*' for any
 const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
-const LIMIT = {comments: 20, recordings: 120, edits: 200, tags: 600, notes: 30, checks: 1200, per: 3600e3}; // At most these an hour from a device (and from an address)
+const LIMIT = {comments: 120, recordings: 120, edits: 200, tags: 600, notes: 30, checks: 1200, per: 3600e3}; // At most these an hour from a device (and from an address)
 const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
 // Verses flagged (n), till someone's corrected it since (and more haven't turned that down than approved it)
 const NEEDS = `SELECT tr, b, c, v, why, name, ts, device = ?1 AS mine FROM needs n WHERE hidden = 0 AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.tr = n.tr AND e.b = n.b AND e.c = n.c AND e.v = n.v
@@ -427,6 +429,16 @@ export default {
 					: await db.prepare('SELECT b, c, v1, v2, name, audio, master, dur, ts FROM recordings WHERE tr = ? AND hidden = 0 ORDER BY b, c, v1, ts DESC').bind(tr).all();
 				return json(req, r.results);
 			}
+			if (req.method === 'GET' && url.pathname === '/v1/done') { // Which verses anyone's done
+				const tr = url.searchParams.get('tr'), what = url.searchParams.get('what');
+				if (!trOk(tr)) return bad(req, 'Which translation?');
+				const q = (k, from, v = 'v') => `SELECT '${k}' AS k, b, c, group_concat(DISTINCT ${v}) AS vs FROM ${from} GROUP BY b, c`;
+				const sql = {edits: [q('good', 'checks WHERE tr = ?1'), q('flag', 'needs WHERE tr = ?1 AND hidden = 0'), q('fix', "edits WHERE tr = ?1 AND hidden = 0 AND text <> ''")].join(' UNION ALL '),
+					tag: q('tag', "tags WHERE tr = ?1 AND links <> '{}'"), comment: q('comment', "comments WHERE substr(tr, 1, length(?1)) = ?1 AND hidden = 0 AND text <> ''", 'v1')}[what];
+				if (!sql) return bad(req, 'Done what?');
+				const r = await db.prepare(sql).bind(what === 'comment' ? tr.split('-')[0] + '-' : tr).all();
+				return json(req, r.results.map(x => [x.k, x.b, x.c, String(x.vs)]));
+			}
 			if (req.method === 'GET' && url.pathname === '/v1/recorded') { // Which verses of a translation have a recording (yours or not)
 				const tr = url.searchParams.get('tr');
 				if (!trOk(tr)) return bad(req, 'Which translation?');
@@ -597,7 +609,7 @@ export default {
 			if (url.pathname === '/v1/comment') {
 				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', text = String(p.text || '').trim(), voiced = p.audio != null;
 				if (!passage(p) || !trOk(p.tr)) return bad(req, 'Which passage, in which translation?');
-				if ((!text && !voiced) || text.length > 1000) return bad(req, 'A comment is 1 to 1000 characters');
+				if ((!text && !voiced) || text.length > 4000) return bad(req, 'A comment is 1 to 4000 characters');
 				if (await over(db, 'comments', d, ip, now, LIMIT.comments)) return bad(req, 'Too many comments for now: try again later', 429);
 				const keys = voiced ? await store(env, p, 'comment', now) : [null, null];
 				if (!keys) return bad(req, 'A recording is tnefar, webm, ogg or mp4 audio, at most 1 MB');
@@ -610,7 +622,7 @@ export default {
 				const id = +p.comment, text = String(p.text || '').trim(), x = Number.isInteger(id) && await db.prepare('SELECT device, text, audio FROM comments WHERE id = ? AND hidden = 0').bind(id).first();
 				if (!x) return bad(req, 'It’s gone', 404);
 				if (x.device !== d) return bad(req, 'Only yours', 403);
-				if ((!text && !x.audio) || text.length > 1000) return bad(req, 'A comment is 1 to 1000 characters');
+				if ((!text && !x.audio) || text.length > 4000) return bad(req, 'A comment is 1 to 4000 characters');
 				if (await db.prepare('SELECT COUNT(*) AS n FROM comment_edits WHERE comment = ? AND ts > ?').bind(id, now - LIMIT.per).first('n') >= LIMIT.comments) return bad(req, 'Too many changes for now: try again later', 429);
 				if (text !== x.text) await db.batch([db.prepare('INSERT INTO comment_edits (comment, was, ts) VALUES (?, ?, ?)').bind(id, x.text, now), db.prepare('UPDATE comments SET text = ? WHERE id = ?').bind(text, id)]);
 				return json(req, {ok: true});

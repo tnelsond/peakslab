@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS checks ( -- a verse proofread, and good as it is
 	PRIMARY KEY (b, c, tr, v, device)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS checks_device ON checks (device, ts);
+CREATE INDEX IF NOT EXISTS checks_tr ON checks (tr, b, c, v);
 CREATE TABLE IF NOT EXISTS edit_votes ( -- a correction approved (ok 1) or not (0), by someone else
 	edit INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (edit, device)
