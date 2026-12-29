@@ -805,7 +805,9 @@ function progressOf(done, books = CANON.filter(has)) {
 }
 // ---- Creating: translating, tagging, recording, writing commentary; each by yourself or together (S.solo: {tag: true}). All of it
 // is public; it's whose work counts, in what's done and what comes next: yours, or anyone's (everyones: "gen 1" -> {verse: how}) ----
-const solo = kind => S.solo?.[kind] ?? (kind === 'record' ? S.recGoal === 'all' : true);
+// Till you choose: translating (tagging's its last stage) is together, with everyone who has that translation; commentary's by yourself
+const solo = kind => S.solo?.[kind] ?? (kind === 'record' ? S.recGoal === 'all' : kind === 'comment');
+const together = () => !!CREATE[S.view] && !solo(S.view) && social.shared() && !isMine(proofText()?.path || S.trs[0]);
 let everyones = new Map();
 async function loadEveryones(kind) {
 	everyones = new Map();
@@ -946,7 +948,7 @@ function openCreate(bt) {
 	const m = document.createElement('div'), r = bt.getBoundingClientRect();
 	m.id = 'create';
 	m.innerHTML = `<div class="menu" style="top:${r.bottom + 6}px">${Object.entries(CREATE).map(([k, [i, l, d]]) => `<div class="cr${S.view === k ? ' on' : ''}" data-k="${k}"><button class="go">${ICON[i]}<span><b>${l}</b><small>${d}</small></span></button><button class="whose" title="Whose work counts"></button></div>`).join('')}
-		<p>Everything you make is public. <b>By myself</b>: your progress is what you’ve done. <b>Together</b>: it’s what anyone has done.</p></div>`;
+		<p>Everything you make is public. <b>By myself</b>: your progress is what you’ve done. <b>Together</b>: it’s what everyone with that translation has done.</p></div>`;
 	m.onclick = e => { if (e.target === m) m.remove() };
 	m.querySelectorAll('.cr').forEach(x => {
 		const k = x.dataset.k, w = x.querySelector('.whose'), draw = () => { w.textContent = solo(k) ? 'By myself' : 'Together'; w.classList.toggle('both', !solo(k)) };
@@ -3463,7 +3465,7 @@ function openGoto(b0 = null, c0 = null, here = null) {
 		if (!b) { // The books
 			const bs = refOf(q.value, T.books)?.c ? [] : bookMatch(q.value, T.books);
 			if (q.value.trim() && !bs.length) return box.innerHTML = ''; // (words, not a book)
-			box.innerHTML = `<p class="legend"><a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a> · ${R ? `${T.doing} ${esc(label(T.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} The ring is how much you’ve ${T.word}.</p>
+			box.innerHTML = `<p class="legend"><a href="#" class="to-prog">${(t ? r * 100 / t : 0).toFixed(1)}% ${T.word}</a> · ${R ? `${T.doing} ${esc(label(T.tr))}, in Bible order.` : S.order === 'canon' ? 'In Bible order.' : 'In about the order things happened (and the letters were written).'} ${together() ? `The ring is how much everyone has ${T.word}.` : `The ring is how much you’ve ${T.word}.`}</p>
 				<div class="shelf">${bs.map(x => `<button data-b="${x}" class="${x === jb ? 'here' : ''} ${T.count(x) >= totalVerses(x) ? 'done' : ''}">${avatar(x)}${esc(bookName(x))}${x === jb ? '<small class="now">Your journey</small>' : ''}</button>`).join('')}</div>`;
 			box.querySelectorAll('.shelf button').forEach(bt => bt.onclick = () => { b = bt.dataset.b; q.value = ''; find(); draw() });
 			box.querySelector('.to-prog').onclick = e => { e.preventDefault(); s.close(); openProgress() };
@@ -3471,14 +3473,14 @@ function openGoto(b0 = null, c0 = null, here = null) {
 			const pc = R ? null : posOf(b)[0], n = T.count(b), all = totalVerses(b);
 			box.innerHTML = `<p class="legend">${bookName(b) !== BOOK[b].en ? `${esc(BOOK[b].en)} · ` : ''}${all ? Math.floor(n * 100 / all) : 0}% ${T.word} · ${n.toLocaleString()} of ${all.toLocaleString()} verses · <a href="#" class="go">Read on where you were</a></p>
 				<div class="chapters" style="${themeVars(b)}">${chaptersOf(b).map(x => { const f = T.chap(b, x); return `<button data-c="${x}" class="${x === here ? 'here' : ''} ${x === pc && n < all ? 'at' : ''} ${f >= 1 ? 'done' : ''}" style="--f:${f * 100}%">${x}</button>` }).join('')}</div>
-				<p class="legend">Filled: how much of each chapter you’ve ${T.word}.${pc ? ' Outlined: where you were.' : ''} Tap one for its verses.</p>`;
+				<p class="legend">Filled: how much of each chapter ${together() ? 'everyone has' : 'you’ve'} ${T.word}.${pc ? ' Outlined: where you were.' : ''} Tap one for its verses.</p>`;
 			box.querySelectorAll('.chapters button').forEach(bt => bt.onclick = () => { c = +bt.dataset.c; draw() });
 			box.querySelector('.go').onclick = e => { e.preventDefault(); s.close(); pick(b) };
 		} else { // Its verses
 			const how = T.of?.(b, c), read = new Set(versesOf(b, c).filter(v => how ? how[v] : T.has(b, c, v)));
 			box.innerHTML = `<p class="legend"><a href="#" class="go">Read from the start of chapter ${c}</a></p>
 				<div class="chapters" style="${themeVars(b)}">${versesOf(b, c).map(v => `<button data-v="${v}" class="${read.has(v) ? 'done' : ''} ${how?.[v] || ''}" style="--f:0%">${v}</button>`).join('')}</div>
-				<p class="legend${how ? ' hows' : ''}">${how ? '<span class="good">Good</span><span class="flag">Flagged</span><span class="fix">Corrected</span>' : `Filled: the verses you’ve ${T.word}.`}</p>`;
+				<p class="legend${how ? ' hows' : ''}">${how ? '<span class="good">Good</span><span class="flag">Flagged</span><span class="fix">Corrected</span>' : `Filled: the verses ${together() ? 'everyone has' : 'you’ve'} ${T.word}.`}</p>`;
 			box.querySelectorAll('.chapters button').forEach(bt => bt.onclick = () => { s.close(); pick(b, c, +bt.dataset.v) });
 			box.querySelector('.go').onclick = e => { e.preventDefault(); s.close(); pick(b, c) };
 		}
@@ -3507,7 +3509,7 @@ function openProgress() {
 	const row = b => { const [c, v] = posOf(b), n = T.count(b), p = Math.floor(n * 100 / (totalVerses(b) || 1));
 		return `<button class="prow ${b === jb ? 'here' : ''}" data-b="${b}" style="${themeVars(b)}">${avatar(b)}<span>${esc(bookName(b))}${bookName(b) !== BOOK[b].en ? ` <small>${esc(BOOK[b].en)}</small>` : ''}</span>
 			<small>${fin(b) ? `✓ ${T.word}` : n ? (R ? `${p}%` : `${p}% · at ${c}:${v}`) : b === jb ? 'up next' : ''}</small><span class="strip">${chaptersOf(b).map(c => `<i style="--f:${T.chap(b, c)}" title="${c}"></i>`).join('')}</span></button>` };
-	const s = sheet(R ? `${T.yours} · ${esc(label(T.tr))}` : 'Your progress', `
+	const s = sheet(together() ? `Everyone’s progress · ${esc(label(T.tr || S.trs[0]))}` : R ? `${T.yours} · ${esc(label(T.tr))}` : 'Your progress', `
 		<div class="prog-top"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="36" fill="none" stroke="var(--line)" stroke-width="9"/><circle cx="42" cy="42" r="36" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-dasharray="${all * 2.262} 226.2" transform="rotate(-90 42 42)"/></svg>
 			<div><div class="big">${all.toFixed(1)}%</div><div class="sm">of the Bible ${T.word}: ${r.toLocaleString()} of ${t.toLocaleString()} verses<br>${done} of ${seq.length} books finished${R ? '' : ` · ${saved} passage${saved === 1 ? '' : 's'} saved`}</div></div></div>
 		<div class="split"><div><b>${part(seq.filter(b => !nt.has(b)))}%</b><small>Old Testament</small></div><div><b>${part(seq.filter(b => nt.has(b)))}%</b><small>New Testament</small></div></div>
@@ -3950,6 +3952,7 @@ async function apply(reload) {
 	document.documentElement.style.setProperty('--size', S.size + 'px');
 	if (reload) { await loadTexts() }
 	keepOffline().catch(() => {});
+	if (reload && CREATE[S.view]) return setView(S.view, true); // (what's been done in the translation that's first now)
 	const c = current && has(current.b) ? current : passageCard(journeyBook(), 'Your journey');
 	show(c, 'in-book');
 }
