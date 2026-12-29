@@ -1514,9 +1514,9 @@ async function passageEl(card) {
 		el.classList.toggle('hling', hlMode); el.querySelector('.hlb').classList.toggle('on', hlMode);
 		el.querySelectorAll('.sw').forEach(x => x.classList.toggle('on', x.dataset.c === S.hlColor));
 	};
-	el.querySelector('.hlb').onclick = () => { hlMode = !hlMode; hlSet(); if (hlMode) toast('Touch a word, or drag over words, to highlight them') };
+	el.querySelector('.hlb').onclick = () => { hlMode = !hlMode; hlSet(); fitText(el, card); if (hlMode) toast('Touch words, or drag over them') };
 	el.querySelectorAll('.sw').forEach(x => x.onclick = () => { S.hlColor = x.dataset.c; persist(); hlSet() });
-	el.querySelector('.hlbar .done').onclick = () => { hlMode = false; hlSet() };
+	el.querySelector('.hlbar .done').onclick = () => { hlMode = false; hlSet(); fitText(el, card) };
 	hlSet();
 	holdable(el.querySelector('.lk'), () => S.liked[likeKey(card)] ? unsave(card) : saveHere(), () => openCats(card));
 	holdable(el.querySelector('.tts'), () => speech.toggle(), () => openListen(card));
@@ -1884,8 +1884,21 @@ function drawProgress(el, card) {
 // One verse a screen (likes, comments, commentaries and suggestions are about just it), as big as fits:
 // from large type down to 13px, then it scrolls. (A saved range from before is shown whole, the same way.)
 function fit(el, card) {
+	fitText(el, card);
+	// The chapter bar: from below the head to above the buttons on the right, filled to this verse
+	const bar = el.querySelector('.chbar'), head = el.querySelector('.head')?.getBoundingClientRect().bottom, rail = el.querySelector('.rail')?.getBoundingClientRect().top;
+	if (bar && head && rail) {
+		const vs = versesOf(card.b, card.c), f = vs.length ? vs.filter(v => v <= card.v2).length / vs.length : 0;
+		Object.assign(bar.style, {top: head + 14 + 'px', bottom: el.getBoundingClientRect().bottom - rail + 16 + 'px'});
+		bar.style.setProperty('--f', f * 100 + '%');
+		bar.querySelector('small').textContent = `${card.v2}/${vs.at(-1) ?? ''}`;
+	}
+	done(el, card);
+}
+function fitText(el, card) {
 	const body = el.querySelector('.card-body');
 	const over = () => body.scrollHeight > body.clientHeight + 1;
+	body.classList.remove('scroll');
 	const head = el.querySelector('.head')?.getBoundingClientRect().bottom; // (the text between the head and the caption)
 	if (head) body.style.top = head + 10 + 'px';
 	const cap = el.querySelector('.caption').getBoundingClientRect().top; // (the text ends above the caption, however tall it is)
@@ -1894,15 +1907,6 @@ function fit(el, card) {
 	body.style.fontSize = px + 'px';
 	while (over() && px > 13) body.style.fontSize = --px + 'px';
 	if (over()) body.classList.add('scroll');
-	// The chapter bar: from below the head to above the buttons on the right, filled to this verse
-	const bar = el.querySelector('.chbar'), rail = el.querySelector('.rail')?.getBoundingClientRect().top;
-	if (bar && head && rail) {
-		const vs = versesOf(card.b, card.c), f = vs.length ? vs.filter(v => v <= card.v2).length / vs.length : 0;
-		Object.assign(bar.style, {top: head + 14 + 'px', bottom: el.getBoundingClientRect().bottom - rail + 16 + 'px'});
-		bar.style.setProperty('--f', f * 100 + '%');
-		bar.querySelector('small').textContent = `${card.v2}/${vs.at(-1) ?? ''}`;
-	}
-	done(el, card);
 }
 // The passage's range known: its reference, how long it is (for attention), its counts
 function done(el, card) {

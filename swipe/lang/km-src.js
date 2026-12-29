@@ -168,7 +168,7 @@ i18n.add({
 	'Sign in first': 'សូមចូលគណនីជាមុនសិន',
 	// Highlighting
 	'Highlight': 'គូសពណ៌', 'Highlight words, in colours': 'គូសពណ៌លើពាក្យ', 'Eraser': 'ជ័រលុប', 'This colour': 'ពណ៌នេះ',
-	'Touch a word, or drag over words, to highlight them': 'ប៉ះពាក្យ ឬអូសលើពាក្យ ដើម្បីគូសពណ៌',
+	'Touch words, or drag over them': 'ប៉ះពាក្យ ឬអូសលើពាក្យ ដើម្បីគូសពណ៌',
 	// What a friend has posted
 	'What they’ve posted': 'អ្វីដែលគេបានផ្សាយ', 'What you’ve posted': 'អ្វីដែលអ្នកបានផ្សាយ', 'All': 'ទាំងអស់',
 	'Comment': 'មតិ', 'Correction': 'ការកែ', 'Corrections': 'ការកែ',
