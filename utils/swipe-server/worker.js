@@ -66,10 +66,14 @@
 //   POST /v1/tagreview {tag, ok} (signed in): a friend's tagging approved or not; a change to yours taken (yours becomes it) or not
 //   GET  /v1/viewers?b=gen&c=1 (signed in) -> [{name, picture, day}]: which of your friends have been in it (day: when
 //                                     they last did, theirs; null: read before views were counted)
-//   GET  /v1/collabs -> [{id, name, lang, base, by, ts, verses, mine}]: the translations made together (the newest
+//   GET  /v1/collabs -> [{id, name, lang, base, full, refs, who, by, ts, verses, mine, can, people}]: the translations made together (the newest
 //                                     first): each verse anyone's translation of it, as a correction (POST /v1/edit, tr: its id), the
 //                                     most approved shown; base: the translation it's made from (its file, the app's)
-//   POST /v1/collab  {name, lang, base} (signed in) -> {id}: one started (id: its language, "-co", and 6 letters: km-co3f9a2b)
+//                                     (refs: the translations to go by; full: it starts as base's own text, else from scratch, numbered as base; who: who can edit it: 'anyone', 'friends' or 'invite';
+//                                     can: you can; people: who you've invited to yours, their friend codes)
+//   POST /v1/collab  {title, lang, base, full, refs, who, people, bring} (signed in) -> {id}: one started (id: its language, "-co", and 6 letters: km-co3f9a2b);
+//                                     with its id: yours, changed. bring: ["km-ulb"]: your corrections to those (closed: only an open
+//                                     translation, one of these, can be edited), and flags in them, moved into it
 //   GET  /v1/config -> {google: the Google client id, or null, names: true if a name and password will do too, reset: true if a forgotten one can be reset by email}
 //   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
 //   POST /v1/signup {name, pw, email} -> the same: an account without Google (pw: 32 bytes the app makes of the password, which never leaves it)
@@ -112,6 +116,11 @@ const device = d => typeof d === 'string' && /^[\w-]{8,64}$/.test(d) ? d : null;
 // One passage: a known book, a chapter, a range of verses
 const passage = p => BOOKS.has(p.b) && int(p.c) && int(p.v1) && int(p.v2) && p.v1 <= p.v2;
 // A translation: its file's name ("km-ulb")
+// May d change a translation? (one made together: who its owner lets; ?1: the person, x: the collab)
+const CAN = "(x.who = 'anyone' OR x.owner = ?1 OR x.who = 'friends' AND EXISTS (SELECT 1 FROM follows WHERE who = x.owner AND whom = ?1) OR x.who = 'invite' AND EXISTS (SELECT 1 FROM collab_people WHERE collab = x.id AND who = ?1))";
+const OPEN = /^[a-z]{2,4}-co[a-z0-9]{6}$/;
+const mayEdit = async (db, tr, d) => !OPEN.test(tr) || (await db.prepare(`SELECT ${CAN} AS ok FROM collabs x WHERE x.id = ?2`).bind(d, tr).first())?.ok !== 0;
+const NOT_YOURS = 'Only who its owner lets can edit this translation';
 const trOk = t => typeof t === 'string' && /^[a-z]{2,4}-[\w-]{1,30}$/.test(t);
 const KEY = /^[a-z]{2,4}-[\w-]{1,30}\/[0-9a-z]{3}\/\d{1,3}\/[\d-]{1,7}\/(verse|comment)-\d+-[0-9a-f]{8}\.(webm|ogg|m4a|tnefar)$/;
 const EXT = {'audio/webm': 'webm', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'application/x-tnefar': 'tnefar'};
@@ -401,10 +410,11 @@ export default {
 				return json(req, r.results);
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/collabs') { // The translations made together
-				const r = await db.prepare(`SELECT x.id, x.name, x.lang, x.base, x.ts, u.name AS by, x.owner = ? AS mine,
+				const r = await db.prepare(`SELECT x.id, x.name, x.lang, x.base, x.full, x.refs, x.who, x.ts, u.name AS by, x.owner = ?1 AS mine, ${CAN} AS can,
+					CASE WHEN x.owner = ?1 THEN (SELECT group_concat(g.code) FROM collab_people y JOIN progress g ON g.id = y.who WHERE y.collab = x.id) END AS people,
 					(SELECT COUNT(DISTINCT b || ' ' || c || ':' || v) FROM edits WHERE tr = x.id AND hidden = 0) AS verses
 					FROM collabs x LEFT JOIN users u ON u.id = x.owner ORDER BY x.ts DESC LIMIT 300`).bind(user?.id || '').all();
-				return json(req, r.results.map(x => ({...x, mine: !!x.mine})));
+				return json(req, r.results.map(x => ({...x, mine: !!x.mine, can: !!x.can, full: !!x.full, refs: x.refs ? JSON.parse(x.refs) : [x.base], people: x.people ? x.people.split(',') : []})));
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/books') { // Likes by book: {gen: 120, ...} (what's liked more comes up more)
 				const r = await db.prepare('SELECT b, COUNT(*) AS n FROM passage_likes GROUP BY b').all();
@@ -563,11 +573,21 @@ export default {
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/collab') { // A translation made together, started
-				const name = String(p.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), lang = String(p.lang || ''), base = String(p.base || '');
-				if (!user || !name || !/^[a-z]{2,4}$/.test(lang) || !/^[\w\/.-]{1,120}$/.test(base)) return bad(req, 'Which translation?');
+				const name = String(p.title || p.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), lang = String(p.lang || ''), refs = Array.isArray(p.refs) ? p.refs : [p.base], who = p.who || 'anyone', js = JSON.stringify(refs);
+				if (!user || !name || !/^[a-z]{2,4}$/.test(lang) || refs.length > 12 || ![p.base, ...refs].every(x => typeof x === 'string' && /^[\w\/.-]{1,120}$/.test(x)) || !['anyone', 'friends', 'invite'].includes(who)) return bad(req, 'Which translation?');
+				const invited = [];
+				for (const c of (Array.isArray(p.people) ? p.people : []).slice(0, 100)) { const x = await friend(db, user.id, c); if (x && x !== user.id) invited.push(x) }
+				const invite = id => [db.prepare('DELETE FROM collab_people WHERE collab = ?').bind(id), ...invited.map(x => db.prepare('INSERT OR IGNORE INTO collab_people (collab, who) VALUES (?, ?)').bind(id, x))];
+				// (title: name is always who's sending)
+				const bring = id => (Array.isArray(p.bring) ? p.bring : []).filter(t => trOk(t) && !OPEN.test(t)).slice(0, 20).flatMap(t => ['edits', 'needs'].map(T => db.prepare(`UPDATE ${T} SET tr = ?1 WHERE tr = ?2 AND device = ?3 AND NOT EXISTS (SELECT 1 FROM ${T} o WHERE o.tr = ?1 AND o.device = ?3 AND o.b = ${T}.b AND o.c = ${T}.c AND o.v = ${T}.v)`).bind(id, t, user.id)));
+				if (p.id) { // (yours, changed)
+					if (!await db.prepare('SELECT 1 FROM collabs WHERE id = ? AND owner = ?').bind(String(p.id), user.id).first()) return bad(req, 'Not yours to change', 403);
+					await db.batch([db.prepare('UPDATE collabs SET name = ?, base = ?, refs = ?, who = ? WHERE id = ?').bind(name, p.base, js, who, String(p.id)), ...invite(String(p.id)), ...bring(String(p.id))]);
+					return json(req, {id: String(p.id)});
+				}
 				if ((await db.prepare('SELECT COUNT(*) AS n FROM collabs WHERE owner = ? AND ts > ?').bind(user.id, now - 864e5).first()).n >= 5) return bad(req, 'Enough for today', 429);
 				const id = `${lang}-co${[...crypto.getRandomValues(new Uint8Array(6))].map(x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('')}`;
-				await db.prepare('INSERT INTO collabs (id, name, lang, base, owner, ts) VALUES (?, ?, ?, ?, ?, ?)').bind(id, name, lang, base, user.id, now).run();
+				await db.batch([db.prepare('INSERT INTO collabs (id, name, lang, base, full, refs, who, owner, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, name, lang, p.base, p.full ? 1 : 0, js, who, user.id, now), ...invite(id), ...bring(id)]);
 				return json(req, {id});
 			}
 			if (url.pathname === '/v1/follow') {
@@ -657,6 +677,8 @@ export default {
 				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', text = String(p.text || '').trim();
 				if (!BOOKS.has(p.b) || !int(p.c) || !int(p.v) || !trOk(p.tr)) return bad(req, 'Which verse?');
 				if (text.length > 3000) return bad(req, 'A verse is at most 3000 characters');
+				if (text && !OPEN.test(p.tr)) return bad(req, 'That translation is closed: make an open one from it to edit', 403);
+				if (text && !await mayEdit(db, p.tr, d)) return bad(req, NOT_YOURS, 403);
 				if (await over(db, 'edits', d, ip, now, LIMIT.edits)) return bad(req, 'Too many corrections for now: try again later', 429);
 				await db.prepare('DELETE FROM edits WHERE tr = ? AND b = ? AND c = ? AND v = ? AND device = ?').bind(p.tr, p.b, p.c, p.v, d).run();
 				if (text) await db.prepare('INSERT INTO edits (tr, b, c, v, text, name, device, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(p.tr, p.b, p.c, p.v, text, name, d, ip, now).run();
@@ -685,6 +707,7 @@ export default {
 			if (url.pathname === '/v1/tag') { // Your tagging of a verse, or your change to another's
 				const links = p.links && typeof p.links === 'object' ? p.links : {}, js = JSON.stringify(links);
 				if (!BOOKS.has(p.b) || !int(p.c) || !int(p.v) || !trOk(p.tr)) return bad(req, 'Which verse?');
+				if (!await mayEdit(db, p.tr, d)) return bad(req, NOT_YOURS, 403);
 				if (js.length > 4000 || Object.entries(links).some(([k, ws]) => !/^(\d{1,3}|cut)$/.test(k) || !Array.isArray(ws) || ws.some(w => !Number.isInteger(w) || w < 0 || w > (k === 'cut' ? 9999 : 999)))) return bad(req, 'Which words?');
 				if (await over(db, 'tags', d, ip, now, LIMIT.tags)) return bad(req, 'Too many for now: try again later', 429);
 				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', none = !Object.keys(links).some(k => k !== 'cut');
@@ -714,9 +737,10 @@ export default {
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/review') { // A correction approved, or not (again: changed)
-				const id = +p.edit, x = Number.isInteger(id) && await db.prepare('SELECT device FROM edits WHERE id = ?').bind(id).first();
+				const id = +p.edit, x = Number.isInteger(id) && await db.prepare('SELECT device, tr FROM edits WHERE id = ?').bind(id).first();
 				if (!x) return bad(req, 'It’s gone', 404);
 				if (x.device === d) return bad(req, 'Not your own');
+				if (!await mayEdit(db, x.tr, d)) return bad(req, NOT_YOURS, 403);
 				if (p.ok === null) await db.prepare('DELETE FROM edit_votes WHERE edit = ? AND device = ?').bind(id, d).run();
 				else await db.prepare('INSERT OR REPLACE INTO edit_votes (edit, device, ok, ts) VALUES (?, ?, ?, ?)').bind(id, d, p.ok ? 1 : 0, now).run();
 				return json(req, {ok: true});
