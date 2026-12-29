@@ -50,6 +50,7 @@
 //   POST /v1/note    {code, room, text} (signed in) -> {id}: a message in a friend's palace (or yours, without a code): room
 //                                     'guests' (the guestbook: its text can be empty), a book's board, or 'pet' (a chapter fed to theirs)
 //   POST /v1/gift    {code, n} (signed in): n of your palace dollars to a friend (1 to 1000; 5000 a day): a note in their palace, in 'gift', only they get.
+//                                     Or {code, item}: a thing ({i: "i.harp"}) or a pet ({pet: {k, ...}}) of the app's own making: its text, as JSON
 //                                     (The app counts them, and takes these off yours)
 //   GET  /v1/activity?code=CODE (signed in; yours or a friend's) -> [{kind, id, tr, b, c, v1, v2, text, audio, dur, ts}]: what they've
 //                                     posted, the newest first (kind: comment, recording, tag or edit; at most 300)
@@ -552,11 +553,13 @@ export default {
 				if (!user) return bad(req, 'Sign in first', 401);
 				const n = +p.n, to = await friend(db, user.id, String(p.code || ''));
 				if (!to || to === user.id) return bad(req, 'Not your friend', 404);
-				if (!Number.isInteger(n) || n < 1 || n > 1000) return bad(req, '$1 to $1,000 at a time');
+				const x = p.item, item = !x ? '' : typeof x.i === 'string' && /^[ioyha]\.[\w~^.-]{1,60}$/.test(x.i) ? JSON.stringify({i: x.i}) : /^[a-z]{1,20}$/.test(x.pet?.k ?? '') ? JSON.stringify({pet: x.pet}) : null;
+				if (item == null || item.length > 6000) return bad(req, 'Give what?');
+				if (!item && (!Number.isInteger(n) || n < 1 || n > 1000)) return bad(req, '$1 to $1,000 at a time');
 				const had = await db.prepare("SELECT SUM(CAST(text AS INTEGER)) AS n FROM notes WHERE device = ? AND ts > ? AND room = 'gift'").bind(d, now - 864e5).first();
-				if ((had.n || 0) + n > 5000) return bad(req, 'Enough for today', 429);
+				if (!item && (had.n || 0) + n > 5000) return bad(req, 'Enough for today', 429);
 				if (await over(db, 'notes', d, ip, now, LIMIT.notes)) return bad(req, 'Too many messages for now: try again later', 429);
-				await db.prepare("INSERT INTO notes (owner, room, name, text, device, ip, ts) VALUES (?, 'gift', ?, ?, ?, ?, ?)").bind(to, user.name, String(n), d, ip, now).run();
+				await db.prepare("INSERT INTO notes (owner, room, name, text, device, ip, ts) VALUES (?, 'gift', ?, ?, ?, ?, ?)").bind(to, user.name, item || String(n), d, ip, now).run();
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/collab') { // A translation made together, started

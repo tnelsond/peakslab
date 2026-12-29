@@ -540,6 +540,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const WALLS = {hedge: [0x4a7a3c, SOFT], rock: [0x8a7560, SOFT], sand: [0xc9a066, BLOCK], stone: [0xa39c92, BLOCK], ruin: [0xc8a46c, BLOCK], cloth: [0xa04a3a, CLOTH], linen: [0xe0d0b0, CLOTH], reed: [0xb8a868, REED], plaster: [0xd8c4a0, PLAIN], cedar: [0x9a5a34, PLANK], plank: [0x7d5733, PLANK], marble: [0xe6e0d6, MARBLE], glazed: [0x2f5aa8, BLOCK], gold: [0xe0a840, GOLD], ribs: [0xa04848, SOFT], cloudwall: [0xf0f2fa, SOFT], jewels: [0x70c8c0, GOLD],
 		brick: [0xa8523c, BRICK], damask: [0x8a3444, PAPERED], tilework: [0x2a8a92, HEXA], starry: [0x1b2a60, STARRY], glass: [0xf0e4d0, GLASS]}; // (these: the shop's)
 	const FLOORS = {grass: [0x6a9a48, SOFT], sand: [0xd8b47a, SOFT], soft: [0x8a6a45, SOFT], rock: [0x9a8a74, SOFT], tile: [0x8a6a50, TILE], mosaic: [0xb08a50, TILE], marble: [0xe6e0d6, MARBLE], plank: [0x8a6a48, PLANK], straw: [0xd0ac58, SOFT], flesh: [0x9a4038, SOFT], wet: [0x4a7088, WATER], cloudfloor: [0xf4f6ff, SOFT], glass: [0x68b8d0, WATER], checks: [0xe6dcc8, CHECKS], parquet: [0xa8723c, HERRING], comb: [0xc88a4a, HEXA], stars: [0x1b2a60, STARRY], lights: [0xe0d4c0, GLASS]};
+	// Whatever a room can be made of does for its walls and its floor: [on a wall, on a floor], where its name's not the same
+	const BOTH = [['cloudwall', 'cloudfloor'], ['tilework', 'comb'], ['starry', 'stars'], ['glass', 'lights'], ['sand', 'sandstone'], ['ruin', 'sandstone'], ['dunes', 'sand'], ['water', 'glass']];
+	const onWall = f => BOTH.find(x => x[1] === f)?.[0] || f, onFloor = w => BOTH.find(x => x[0] === w)?.[1] || w;
+	for (const [a, b, to] of [[WALLS, FLOORS, onFloor], [FLOORS, WALLS, onWall]]) for (const k of Object.keys(a)) b[to(k)] ||= a[k];
 	// Sky: [overhead, at the horizon, the sun's light, light from all round, the sun's height, its stars, how thick the air is]
 	const SKIES = {noon: [0x3f86d8, 0xbcd8ee, 0xfff0d8, 0x9aa8b8, .9, 0, .006], dawn: [0x5a8ad0, 0xffd0a0, 0xffd8a8, 0xa09aa8, .35, 0, .01], dusk: [0x3a3a78, 0xf09060, 0xffb070, 0x88809a, .25, .3, .01], night: [0x070b24, 0x24305c, 0x8aa0d8, 0x59648c, .7, 1, .008], red: [0x5a2a38, 0xe07848, 0xffa070, 0x967a78, .3, 0, .014],
 		storm: [0x1c222e, 0x59646f, 0x8a98a8, 0x747d8a, .8, 0, .022], gold: [0xc88a38, 0xffe8b0, 0xffe0a0, 0xb8a080, .6, 0, .008], aurora: [0x0a1238, 0x3a9a88, 0xa0e8d8, 0x6a88a0, .6, 1, .006], deep: [0x1a0a10, 0x6a2a2c, 0xd08070, 0x90686a, .8, 0, .02],
@@ -639,7 +643,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		'h.crown': ['Little crown', 400, 0, () => { ring_(-.1, .74, AU, GOLD, .3); around(8, .74, (a, b, t, i) => { cyl(a, .18, b, .17, 0, i % 2 ? .3 : .5, AU, GOLD, 4); ball(a * 1.03, .05, b * 1.03, .085, [RED, 0x3a6ad0, 0x3f8f5a, PURPLE][i % 4], GOLD, undefined, undefined, 5) }); ball(0, .1, 0, .66, 0x8a2a4a, CLOTH, .3) }],
 		'e.camel': ['Desert egg', 1500], 'e.leopard': ['Spotted egg', 1800], 'e.peacock': ['Jewelled egg', 2200], 'e.unicorn': ['Pearl egg', 3000], 'e.behemoth': ['Giant’s egg', 5000],
 		'w.brick': ['Brick', 100], 'w.damask': ['Wallpaper', 180], 'w.tilework': ['Honeycomb tiles', 220], 'w.starry': ['Starry night', 300], 'w.glass': ['Stained glass', 400],
-		'f.checks': ['Little checks', 100], 'f.parquet': ['Parquet', 180], 'f.comb': ['Honeycomb', 200], 'f.stars': ['Stars', 300], 'f.lights': ['Coloured glass', 400],
+		'f.checks': ['Little checks', 100], 'f.parquet': ['Parquet', 180], 
+		'roof.vine': ['Vines', 150], 'roof.glass': ['Glasshouse', 200], 'roof.stars': ['Starry dome', 300], 'roof.gilt': ['Golden dome', 450],
 		's.winter': ['Winter', 100], 's.rose': ['Rose', 150], 's.moon': ['Moonlight', 200],
 		'edge.topiary': ['Clipped trees', 120], 'edge.bamboo': ['Bamboo', 120], 'edge.lamps': ['Hanging lamps', 180],
 		'mid.compass': ['A compass', 200], 'mid.lotus': ['A lotus', 250],
@@ -668,7 +673,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		king: ['The King Shall Come', 'John Wyeth, 1813', 60, 84, 'YEdEfEgEiCgCfEdCbCYEYEdEfEgEiEkMgCiCkElCkCiEgEfEdCbCYEYEdEfEgCdCfEdM.YEYEYEYEZEbEYEUEYEWEbEYEbEbMbEbEZEdEZEWEYEYEYEYEbEYEYEUM.MEYEWEUEREPETEUETEREYEUETEUMUEUEREREREPCRCTEUEUCWCYEWEUEPERM.MEUETEREKEMEMEREPENEMEREPEIMMCKCIEKCMCNEKEPEMERERCTCUEPEIEMEFM']
 	};
 	for (const [id, g] of Object.entries(GOODS)) if (id[0] === 'i') { const f = g[3], k = id === 'i.organ' ? .55 : .7; g[2] *= k; g[3] = () => at(0, 0, 0, 0, k, f) } // (instruments: about as big as the rest)
-	const DEAR = 4, priceOf = id => DEAR * (id.startsWith('t.') ? TUNES[id.slice(2)][2] : GOODS[id][1]), nameOf = id => id.startsWith('t.') ? TUNES[id.slice(2)][0] : GOODS[id][0];
+	// (z.gen, z.my:abc: that room made bigger, small to normal to large to massive: how many times you've bought it)
+	const BIGGER = [1, 1.25, 1.55, 1.9], SIZES = ['From small to normal', 'From normal to large', 'From large to massive', 'Massive: as big as it gets'], sizeOf = key => Math.min(3, guest ? Math.max(0, guest.d.shop?.big?.[key] | 0) : Object.values(buys()).filter(x => x.i === 'z.' + key).length);
+	const HIGH = {low: 2.6, high: 6};
+	const DEAR = 4, priceOf = id => id.startsWith('z.') ? [1000, 2500, 6000][sizeOf(id.slice(2))] || 0 : DEAR * (id.startsWith('t.') ? TUNES[id.slice(2)][2] : GOODS[id][1]), nameOf = id => id.startsWith('z.') ? esc(catOf(id.slice(2))?.name || bookName(id.slice(2))) : id.startsWith('t.') ? TUNES[id.slice(2)][0] : GOODS[id][0];
 
 	const swirlUp = () => { for (let i = 0; i < 12; i++) ball(.12 * Math.sin(i), 1.6 + i * .17, .12 * Math.cos(i), .1 + i * .012, 0xb8b0c0, SOFT, undefined, undefined, 5) };
 	const dead = () => { rods([[0, 0, 0], [.1, .8, 0], [0, 1.5, .1], [.1, 2, 0]], .13, 0x4a4038, PLANK, .03); for (const [y, x, z] of [[.8, .7, .2], [1.1, -.6, .3], [1.3, .3, -.6], [1.5, -.3, -.3]]) rods([[.05, y, 0], [x * .6, y + .25, z * .6], [x, y + .7, z]], .05, 0x4a4038, PLANK, .01) };
@@ -804,8 +812,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// The materials you have, of a kind (w, f, s, edge)
 	function stock(kind) {
 		if (kind === 'mid') return new Set(['none', 'mosaic', 'star', ...Object.keys(MIDS_FROM).filter(k => finished(MIDS_FROM[k])), ...(allRead() ? ['city'] : []), ...bought('mid')]);
-		const xs = {w: ['stone', 'plaster', 'plank'], f: ['plank', 'rock', 'straw'], s: ['noon', 'dusk'], edge: ['none', 'pots', 'candles']}[kind];
-		for (const b of CANON) if (finished(b)) { const p = ROOMS[b].split('|'), [, ...edge] = p[6].split(' '); xs.push(...{w: [p[2].split('#')[0]], f: [p[3].split('#')[0]], s: [p[4].split('+')[0]], edge}[kind]) }
+		if (kind === 'tall') return new Set(['low', 'norm', 'high']);
+		if (kind === 'w' || kind === 'f') { const [w, f] = ['w', 'f'].map(got); return new Set(kind === 'w' ? [...w, ...[...f].map(onWall)] : [...f, ...[...w].map(onFloor)]) }
+		return got(kind);
+	}
+	function got(kind) {
+		const xs = {roof: ['open', 'flat', 'beams'], w: ['stone', 'plaster', 'plank'], f: ['plank', 'rock', 'straw'], s: ['noon', 'dusk'], edge: ['none', 'pots', 'candles']}[kind];
+		for (const b of CANON) if (finished(b)) { const p = ROOMS[b].split('|'), [, ...edge] = p[6].split(' '); xs.push(...{w: [p[2].split('#')[0]], f: [p[3].split('#')[0]], s: [p[4].split('+')[0]], roof: [p[4].split('+')[1] || 'open'], edge}[kind]) }
 		return new Set([...xs, ...bought(kind)]);
 	}
 	// All you've earned and not yet been given: given now. The first time ever, for someone who's read a lot already,
@@ -927,13 +940,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const HALLS = ['hall', 'mine', ...WINGS.map((w, i) => 'w' + i)];
 	const all_ = () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON.filter(has)];
 	// (yours for a moment, whatever's being tried out or wherever you are)
+	const mineAs = f => { const was = guest; guest = null; try { return f() } finally { guest = was } }; // (yours, or the demo's, while you're visiting)
 	function asMe(f) { const was = [demo, guest]; demo = guest = null; try { return f() } finally { [demo, guest] = was } }
 	function snapshot() {
 		const d = {seen: {}, share: {}, times: {}, verses: {}, walls: {}, put: {}, rooms: Object.fromEntries(Object.entries(K().rooms).filter(([k]) => !isShut(k))), closed: CANON.filter(isShut), queue: [], bag: [...K().queue, ...K().bag]};
 		// (what stands in a room only you see: not sent)
 		for (const x of all_().flatMap(own)) { const p = K().put[x.key], here = p && exists(p.at) ? p.at : home(x.key); if (x.won && !isShut(here)) { d.seen[x.key] = x.level || 1; if (p) d.put[x.key] = p } }
 		// (what's from the shop: apart, for apps from before it: its things, and the rooms made of what it sells)
-		d.shop = {things: boughtThings().map(x => [x.key, K().put[x.key]]).filter(([, p]) => p && exists(p.at) && !isShut(p.at)), rooms: d.rooms}; if (allRead()) d.all = 1;
+		d.shop = {things: boughtThings().map(x => [x.key, K().put[x.key]]).filter(([, p]) => p && exists(p.at) && !isShut(p.at)), rooms: d.rooms, big: Object.fromEntries([...CANON, ...cats().map(c => 'my:' + c.id)].filter(k => !isShut(k) && sizeOf(k)).map(k => [k, sizeOf(k)]))}; if (allRead()) d.all = 1;
 		d.rooms = Object.fromEntries(Object.entries(d.rooms).map(([k, o]) => [k, Object.fromEntries(Object.entries(o).filter(([p, v]) => !MUSICAL.includes(p) && !GOODS[`${p}.${String(v).split('#')[0]}`]))]));
 		d.bag = d.bag.filter(k => d.seen[k]); if (!lab) d.pets = pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0)).map(p => { const {cap, day} = how(p); return {id: p.id, nm: p.name || '', ...lookOf(p), fl: [+(p.f ?? 1).toFixed(2), p.fts || p.born, cap, day, Math.max(p.born, p.ate || 0, tally(p.id).last || 0)], born: p.born, sd: seedOf(p), lk: likes(p).map(xs => xs.filter(([k]) => !isShut(k)))} }); d.tz = new Date().getTimezoneOffset(); if (!lab) d.rip = pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)]);
 		const pins = new Set(Object.entries(K().walls).flatMap(([b, w]) => Object.values(w.pin).map(k => k.includes(' ') ? k : `${b} ${k}`)));
@@ -1010,7 +1024,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const at = guest, still_ = () => el && guest === at;
 		const again = () => { if (still_() && !carry && !going) enter(place_.key, null, true) };
 		loadTaped().then(rs => { if (!still_()) return; tapes(rs); if (taped.has(place_.key) || place_.key === 'hall') again() }).catch(e => console.warn('Recordings:', e));
-		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; const by = !lab && fedBy(ns); takeGifts(ns); ns = ns.filter(x => x.room !== 'pet' && x.room !== 'gift'); petNews(); if (by && !ns.length) again(); notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
+		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; const pet = takeGifts(ns), by = !lab && fedBy(ns) || pet; ns = ns.filter(x => x.room !== 'pet' && x.room !== 'gift'); petNews(); if (by && !ns.length) again(); notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
 	}
 	const hasNotes = () => !!guest || !!demo || mineShown();
 	const notesIn = room => notes.filter(x => x.room === room), fresh_ = room => !guest && !demo ? notesIn(room).filter(x => !x.mine && x.ts > (L.read?.[room] || 0)).length : 0;
@@ -1116,6 +1130,25 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	};
 	// Which of them you have: these, and one more for each of these books
 	const MIDS_FROM = {rays: 'psa', cross: 'mat', flower: 'sol', rug: 'est', pool: 'neh', fountain: 'joh'};
+	// What's over a place: its roof (corners: its walls' top corners)
+	function overhead(roof, {corners, sides, rx, rz, H, wc, wm, accent, rnd}) {
+		const domed = /^(dome|stars|gilt)$/.test(roof);
+		const lid = (y, k) => corners.forEach((p, i) => { const q = corners[(i + 1) % sides]; tri([0, y, 0], [p[0], H, p[2]], [q[0], H, q[2]], k) });
+		if (roof === 'tent') lid(H + 1.8, ink(dim(wc, 1.1), CLOTH));
+		if (roof === 'flat' || roof === 'beams') lid(H, ink(roof === 'beams' ? 0x6a4a30 : dim(wc, .8), roof === 'beams' ? PLANK : PLAIN));
+		if (roof === 'beams') for (let z = -rz + .8; z < rz; z += 1.6) { const half = sides === 4 ? rx : Math.min(rx / Math.cos(Math.PI / sides), Math.sqrt(Math.max(0, (rx * 1.03) ** 2 - z * z))); rod([-half, H - .15, z], [half, H - .15, z], .15, DARK, PLANK, .15, 4) }
+		if (domed || roof === 'hole') {
+			const steps = domed ? 5 : 1, P_ = (p, j) => domed ? [p[0] * Math.cos(j / 5 * 1.4), H + Math.min(rx, 6) * .7 * Math.sin(j / 5 * 1.4), p[2] * Math.cos(j / 5 * 1.4)] : [p[0] * (1 - .72 * j), H, p[2] * (1 - .72 * j)];
+			corners.forEach((p, i) => { const q = corners[(i + 1) % sides]; for (let j = 0; j < steps; j++) quad(P_(p, j), P_(q, j), P_(q, j + 1), P_(p, j + 1), roof === 'stars' ? ink(0x1b2a60, STARRY) : roof === 'gilt' ? ink(j % 2 ? AU : dim(AU, .8), GOLD) : ink(domed ? j % 2 ? dim(accent, .8) : dim(wc, .9) : dim(wc, .7), domed ? MARBLE : wm)) });
+		}
+		if (roof === 'ribs') for (let i = -3; i < 4; i++) { const z = i * rx / 3.6, w = Math.sqrt(Math.max(1, rx * rx - z * z)); rods(Array.from({length: 11}, (_, j) => { const a = j / 10 * Math.PI; return [w * Math.cos(a), .2 + (H + 1) * Math.sin(a), z] }), .16, 0xe8d8c0, PLAIN) }
+		// (a glasshouse: only its iron; vines over bars)
+		if (roof === 'glass') corners.forEach((p, i) => { const q = corners[(i + 1) % sides], P_ = (p, k) => [p[0] * (1 - k), H + 1.6 * Math.sin(k * Math.PI / 2), p[2] * (1 - k)], m = p.map((v, j) => (v + q[j]) / 2); for (const c of sides === 12 ? [p] : [p, m]) rods([0, .3, .65, 1].map(k => P_(c, k)), .045, WHITE, GOLD, .03, 4); for (const k of [0, .3, .65]) rod(P_(p, k), P_(q, k), .035, WHITE, GOLD, .035, 4) });
+		if (roof === 'vine') for (let z = -rz + .5; z < rz; z += 1.3) {
+			const half = sides === 4 ? rx : Math.min(rx / Math.cos(Math.PI / sides), Math.sqrt(Math.max(0, (rx * 1.03) ** 2 - z * z))); rod([-half, H - .1, z], [half, H - .1, z], .06, WOOD, PLANK, .06, 4);
+			for (let x = -half + .4; x < half - .2; x += .85 + rnd() * .5) { ball(x, H - .04, z, .3 + rnd() * .14, [LEAF, 0x5c8f3c, 0x3f7a36][rnd() * 3 | 0], SOFT, .09, .34, 5); if (rnd() < .3) for (let j = 0; j < 3; j++) ball(x, H - .24 - j * .1, z, .1 - j * .025, 0x5c2a78, GOLD, undefined, undefined, 4) }
+		}
+	}
 	function build(key) {
 		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 		const cat = catOf(key), wing = /^w\d$/.test(key) ? +key.slice(1) : -1, room = ROOMS[key] || cat && `|8 7.5 ${/hedge|stone/.test(LOOKS[hue(cat.id) % 6]) ? 3 : 4}|${LOOKS[hue(cat.id) % 6]}`, rnd = seeded(key);
@@ -1130,18 +1163,21 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			const W = WINGS[wing] || ['Your own wing', Math.max(3, myCats().length), 'plaster#dccba8', 'plank#a07848', 'beams'], n = W[1];
 			[P.name, , wall, floor] = W; sky = 'noon+' + W[4]; sides = 4; rx = 3.4; rz = Math.ceil(n / 2) * 1.7 + 2; H = 4.4; P.sub = 'Your Bible palace';
 		} else { [sides, rx, rz, H, wall, floor, sky] = [8, 11, 11, 7, 'marble', 'marble#d8d0c4', 'gold+dome']; P.name = 'The great hall'; P.sub = 'Your Bible palace'; decor = ['columns'] }
-		const dec = K().rooms[key] || {}, [sky0_, roof] = sky.split('+'), skyName = dec.s || sky0_;
-		P.was = {w: wall, f: floor, s: sky0_, edge: decor[0], ...(key === 'hall' && {mid: allRead() ? 'city' : 'mosaic'})}; // (as it comes)
+		const big = room ? BIGGER[sizeOf(key)] : 1, x0 = rx, z0 = rz; rx *= big; rz *= big; // (x0, z0: as it was made)
+		const dec = K().rooms[key] || {}, [sky0_, roof0] = sky.split('+'), skyName = dec.s || sky0_, roof = !room || !Object.hasOwn(NAMES.roof[1], dec.roof) ? roof0 : dec.roof === 'open' ? undefined : dec.roof, airy = !roof || roof === 'glass' || roof === 'vine'; // (airy: the sky and what's past the walls seen through it)
+		if (roof0 && airy) far ||= 'hills'; // (its roof taken off: something past the walls)
+		if (room && HIGH[dec.tall]) H = HIGH[dec.tall];
+		P.was = {roof: roof0 || 'open', tall: 'norm', w: wall, f: floor, s: sky0_, edge: decor[0], ...(key === 'hall' && {mid: allRead() ? 'city' : 'mosaic'})}; // (as it comes)
 		wall = dec.w || wall; floor = dec.f || floor;
 		if (dec.edge) decor = dec.edge === 'none' ? [] : [dec.edge];
 		const [wc, wm] = mat(WALLS, wall), [fc, fm] = mat(FLOORS, floor), kind = wall.split('#')[0];
-		P.sky = SKIES[skyName] || SKIES.noon; P.roof = roof; if (roof) H = Math.max(H, DH + 1.15); // (under a roof: above the signs over the doors)
+		P.sky = SKIES[skyName] || SKIES.noon; P.roof = airy ? undefined : roof; P.lid = roof; if (roof) H = Math.max(H, DH + 1.15); // (under a roof: above the signs over the doors)
 		const accent = room ? hex(cat ? hue(cat.id) : hueOf(key), .55, .5) : AU;
 		// Walls, from the south one round: their middle, the way in (nx, nz), along (ax, az)
 		for (let i = 0; i < sides; i++) {
-			const t = i * 2 * Math.PI / sides, ox = Math.sin(t), oz = Math.cos(t), r = Math.abs(ox) > .7 && sides === 4 ? rx : sides === 4 ? rz : rx;
-			const half = sides === 4 ? (r === rx && Math.abs(ox) > .7 ? rz : rx) : rx * Math.tan(Math.PI / sides), ry = Math.atan2(-ox, -oz);
-			P.walls.push({cx: ox * r, cz: oz * r, nx: -ox, nz: -oz, ax: Math.cos(ry), az: -Math.sin(ry), half, ry, doors: []});
+			const t = i * 2 * Math.PI / sides, ox = Math.sin(t), oz = Math.cos(t), side = Math.abs(ox) > .7, r = sides === 4 && !side ? z0 : x0;
+			const half = sides === 4 ? side ? z0 : x0 : x0 * Math.tan(Math.PI / sides), ry = Math.atan2(-ox, -oz);
+			P.walls.push({cx: ox * r * big, cz: oz * r * big, x0: ox * r, z0: oz * r, nx: -ox, nz: -oz, ax: Math.cos(ry), az: -Math.sin(ry), half: half * big, half0: half, ry, doors: []});
 		}
 		const wallTo = (x, z) => P.walls.reduce((a, w) => -w.nx * x - w.nz * z > -a.nx * x - a.nz * z + 1e-6 ? w : a);
 		const on = (w, t, y, z = 0) => [w.cx + w.ax * t + w.nx * z, y, w.cz + w.az * t + w.nz * z];
@@ -1185,11 +1221,11 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		// The floor, and the ground past it
 		const corners = P.walls.map(w => on(w, w.half, 0)); // (the one before each wall)
 		corners.forEach((p, i) => tri([0, 0, 0], p, corners[(i + 1) % sides], ink(fc, fm)));
-		if (!roof) {
+		if (airy) {
 			if (far !== 'sea' && far !== 'clouds' && far !== 'jerusalem' && far !== 'valley') cyl(0, -.12, 0, 0, 95, 0, fm === SOFT ? dim(fc, .92) : 0xb09a70, SOFT, 20);
 			if (far === 'valley') cyl(0, -9, 0, 0, 95, 0, 0x7a9a55, SOFT, 20);
 			if (far === 'sea') corners.forEach((p, i) => { const q = corners[(i + 1) % sides]; quad([p[0], -.6, p[2]], [q[0], -.6, q[2]], q, p, ink(dim(fc, .6), fm)) });
-			if (far) { coarse = true; FAR[far](rnd); coarse = false }
+			if (far) { coarse = true; at(0, 0, 0, 0, /trees|palms|city|ruins|clouds/.test(far) ? big : 1, () => FAR[far](rnd)); coarse = false }
 		}
 		// The walls (outdoors with a top; a ruin's broken), a skirting, a post at each corner, windows up high
 		for (const w of P.walls) at(w.cx, 0, w.cz, w.ry, 1, () => {
@@ -1206,16 +1242,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (roof && H >= 4.4) for (const t of key === 'hall' ? [-3.3, 3.3] : Array.from({length: Math.ceil((w.half * 2 - 1.9) / 2.4)}, (_, i) => -w.half + 1.1 + i * 2.4)) if (key === 'hall' || w.doors.every(d => Math.abs(d - t) > 1.4) && !(w === N_ && Math.abs(t) < 2.1)) { box(t, H - 1.65, 0, .62, 1.15, .1, dim(wc, .62), wm); box(t, H - 1.58, .02, .44, 1, .1, P.sky[1], GLOW) }
 		});
 		if (sides < 12 && wm !== SOFT) corners.forEach(([x, , z]) => cyl(x * .985, 0, z * .985, .2, .18, H * (kind === 'ruin' ? .8 : 1), dim(wc, .78), wm, 8));
-		// Overhead
-		const lid = (y, k) => corners.forEach((p, i) => { const q = corners[(i + 1) % sides]; tri([0, y, 0], [p[0], H, p[2]], [q[0], H, q[2]], k) });
-		if (roof === 'tent') lid(H + 1.8, ink(dim(wc, 1.1), CLOTH));
-		if (roof === 'flat' || roof === 'beams') lid(H, ink(roof === 'beams' ? 0x6a4a30 : dim(wc, .8), roof === 'beams' ? PLANK : PLAIN));
-		if (roof === 'beams') for (let z = -rz + .8; z < rz; z += 1.6) { const half = sides === 4 ? rx : Math.min(rx / Math.cos(Math.PI / sides), Math.sqrt(Math.max(0, (rx * 1.03) ** 2 - z * z))); rod([-half, H - .15, z], [half, H - .15, z], .15, DARK, PLANK, .15, 4) }
-		if (roof === 'dome' || roof === 'hole') {
-			const steps = roof === 'dome' ? 5 : 1, P_ = (p, j) => roof === 'dome' ? [p[0] * Math.cos(j / 5 * 1.4), H + Math.min(rx, 6) * .7 * Math.sin(j / 5 * 1.4), p[2] * Math.cos(j / 5 * 1.4)] : [p[0] * (1 - .72 * j), H, p[2] * (1 - .72 * j)];
-			corners.forEach((p, i) => { const q = corners[(i + 1) % sides]; for (let j = 0; j < steps; j++) quad(P_(p, j), P_(q, j), P_(q, j + 1), P_(p, j + 1), ink(roof === 'dome' ? j % 2 ? dim(accent, .8) : dim(wc, .9) : dim(wc, .7), roof === 'dome' ? MARBLE : wm)) });
-		}
-		if (roof === 'ribs') for (let i = -3; i < 4; i++) { const z = i * rx / 3.6, w = Math.sqrt(Math.max(1, rx * rx - z * z)); rods(Array.from({length: 11}, (_, j) => { const a = j / 10 * Math.PI; return [w * Math.cos(a), .2 + (H + 1) * Math.sin(a), z] }), .16, 0xe8d8c0, PLAIN) }
+		if (roof) overhead(roof, {corners, sides, rx, rz, H, wc, wm, accent, rnd});
 
 		// (along a wing: before the first doors, and between them)
 		const between = room || key === 'hall' ? [] : Array.from({length: Math.ceil((rz * 2 - 2.2) / 3.4)}, (_, i) => rz - .7 - i * 3.4);
@@ -1242,7 +1269,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (fm !== WATER) shade(x * k, z * k, .6);
 			at(x * k, 0, z * k, Math.atan2(-x, -z), 1, () => EDGE[name]?.(i, rnd, H)); P.solids.push([x * k, z * k, .55]);
 		});
-		const stand = (x, z, o, h, r) => { if (fm !== WATER) shade(x, z, wide(o) * (o.mid ? 1.15 : 1.3)); at(x, 0, z, r, 1, () => onStand(o, h, P.roof)); P.solids.push([x, z, wide(o)]) };
+		const stand = (x, z, o, h, r) => { if (fm !== WATER) shade(x, z, wide(o) * (o.mid ? 1.15 : 1.3)); at(x, 0, z, r, 1, () => onStand(o, h, P.lid)); P.solids.push([x, z, wide(o)]) };
 		// (each where you put it; else its usual spot, clockwise from the way in, a quarter at a time: the ways to the doors
 		// are left clear, and what's behind the Bible; moved round a little if something's been put there. Not earned:
 		// nothing there, and nothing said of it. In your hands, or still to be put down: not here)
@@ -1259,7 +1286,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			say(px, flat ? 0 : o.mid ? .9 : h + .5, pz, flat ? .9 : o.mid ? wide(o) * .7 : .6, o.name, o.inst ? tuneOf(key) ? `Playing: ${i18n.tr(TUNES[tuneOf(key)][0])}` : 'Quiet' : o.sub, o.c ? () => read(o.b, o.c, o.v) : o.inst && !guest ? openTunes : null, o.inst ? 'Choose a tune' : guest ? 'Read it' : 'Read it again', {key: o.key, ...(!flat && {hi: Math.min(hi, 2.2)})});
 			if (o.toy) { const y = P.toys.at(-1), hot = y.hot = P.hots.at(-1); hot.r = Math.max(.35, wide(o) * .8); if (o.toy === 'r') Object.assign(hot, {verb: 'Roll it', act: () => kick(y, Math.sin(yaw), -Math.cos(yaw), 5)}) }
 		};
-		for (const [k, at] of Object.entries(put)) if (at.at === key && !away.has(k)) { const o = byKey(k); if (o?.won) add(o, at.x, at.z, at.r) }
+		for (const [k, at] of Object.entries(put)) if (at.at === key && !away.has(k)) { const o = byKey(k); if (o?.won) { let {x: px, z: pz} = at; for (const w of P.walls) { const d = (px - w.cx) * w.nx + (pz - w.cz) * w.nz; if (d < 0) { px += w.nx * (.6 - d); pz += w.nz * (.6 - d) } } add(o, px, pz, at.r) } } // (past a wall, in a room that was bigger: just inside)
 		mineHere.forEach((o, i) => {
 			if (!o.won || placed(o.key) || away.has(o.key)) return;
 			const f = (i + .5) / n * 4, q = f | 0;
@@ -1317,22 +1344,27 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (key === 'hall') for (let i = 0; i < 8; i++) slots.push([P.walls[(4 + i) % 8], 0, 4.97, 3.15]);
 		else if (room) {
 			const taken = (w, t) => w.doors.some(d => Math.abs(d - t) <= DW + 1) || cat && (w === W_ || w === E_) && Math.abs(t) <= DW + 1; // (a door there once you've more rooms)
-			for (const w of [...P.walls].sort((a, b) => a.cz - b.cz)) {
-				const m = sides !== 12 ? 1.45 : .75, n = Math.floor((2 * (w.half - m) + 1.4) / 1.42);
-				for (let i = 0; i < n; i++) { const t = (i - (n - 1) / 2) * 1.42; if (!taken(w, t)) slots.push([w, t, 1.68, 1]) }
-			}
+			// (as it was made; then, for each time it's been made bigger, what that adds at the walls' ends)
+			const frames = (from, to) => {
+				for (const w of [...P.walls].sort((a, b) => a.z0 - b.z0)) {
+					const m = sides !== 12 ? 1.45 : .75, fit = k => Math.max(0, Math.floor((2 * (w.half0 * k - m) + 1.4) / 1.42)), n0 = fit(1), n = k => n0 + 2 * Math.max(0, fit(k) - n0 >> 1), had = from ? n(from) : 0, all = n(to);
+					for (let i = 0; i < all; i++) { const t = (i - (all - 1) / 2) * 1.42; if (Math.abs(t) > (had - 1) / 2 * 1.42 + .1 || !had) if (!taken(w, t)) slots.push([w, t, 1.68, 1]) }
+				}
+			};
+			frames(0, 1);
 			// The message board: in the place of the frame nearest to where you look, ahead and to the right, as you come in
 			// (none: a frame there, but the last)
 			if (slots.length && !cat) {
-				const dz = P.doors[0].z - 1.5, off = ([w, t]) => { const [px, , pz] = on(w, t, 0); return Math.abs(Math.atan2(px, dz - pz) - .6) };
+				const dz = S_.z0 - 1.6, off = ([w, t]) => { const px = w.x0 + w.ax * t, pz = w.z0 + w.az * t; return Math.abs(Math.atan2(px, dz - pz) - .6) };
 				const [b] = slots.splice(slots.indexOf(slots.reduce((a, b) => off(b) < off(a) ? b : a)), 1);
 				if (hasNotes()) board(b[0], b[1], key); else slots.push(b);
 			}
+			for (let i = 1; BIGGER[i] <= big; i++) frames(BIGGER[i - 1], BIGGER[i]);
 		} else {
 			for (const w of [S_, N_]) for (const s of [-1, 1]) slots.push([w, s * 1.78, 1.7, .85]);
 			for (const z of between.slice(1)) for (const w of [W_, E_]) slots.push([w, z * w.az, 1.7, .85]); // (between the doors)
 		}
-		P.hung = hang(key, Math.min(32, slots.length));
+		P.hung = hang(key, Math.min(36, slots.length));
 		P.hung.forEach((x, i) => {
 			const [w, t, y, k] = slots[i], big = k > 2, a = big ? 0 : (rnd() - .5) * .05, [px, , pz] = on(w, t, y), c = Math.cos(a) * k, s = Math.sin(a) * k, r = .62 * k, far = big ? 18 : 4.5;
 			at(px, y, pz, w.ry, k, () => { box(0, -.5, .02, 1.3, 1, .05, big ? AU : 0x6a4426, big ? GOLD : PLANK); if (!x) box(0, -.45, .05, 1.2, .9, .01, 0x3a2a1c, CLOTH) }, 0, a);
@@ -1428,7 +1460,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 #palace .dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fffc;box-shadow:0 0 3px #000;pointer-events:none}
 #palace .card_{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);max-width:min(440px,88vw);background:#0b0910cc;border-radius:16px;padding:11px 18px;text-align:center}#palace .card_[hidden]{display:none}#palace .card_ b{font-size:17px;display:block}#palace .card_ small{opacity:.8;display:block}#palace .card_ button{background:var(--accent);margin:8px 2px 0}#palace .card_ button~button{background:#fff3}#palace kbd{font:600 11px/1 system-ui;opacity:.7;border:1px solid #fff6;border-radius:4px;padding:1px 4px;margin-left:3px}#palace [data-b=new]:not([hidden]){display:flex;align-items:center;gap:5px}#palace [data-b=new] i{font-style:normal}#palace [hidden]{display:none}#palace .card_.slim{bottom:calc(env(safe-area-inset-bottom) + 8px);padding:6px 12px;display:flex;align-items:center;gap:8px;white-space:nowrap}#palace .card_.slim[hidden]{display:none}#palace .card_.slim small,#palace .card_.slim button{margin:0}#palace .card_.slim small{white-space:normal}
 #palace .card_{width:max-content;max-width:min(94vw,440px)}
-.purse{display:flex;align-items:baseline;gap:8px;margin:0 0 10px}.purse b{font-size:26px}.good{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.good>span{flex:1;min-width:0}.good b{display:block;font-size:15px}.good small{color:var(--dim);display:block;font-size:13px}.good img{width:72px;height:72px;flex:none;border-radius:10px;background:#8883}.good .ink{width:40px;height:40px;border-radius:50%;flex:none;border:1px solid var(--line)}.good .btn{flex:none;margin:0;padding:9px 13px;white-space:nowrap}.good .btn[disabled]{opacity:.55}.good .play,.good .sell{background:none;border:1px solid var(--line);color:var(--text)}.good .play{display:flex;align-items:center;gap:5px}.good .play svg{width:15px;height:15px}.good .fee{flex:none}.btn.ask{outline:3px solid var(--accent);outline-offset:1px}
+.purse{display:flex;align-items:baseline;gap:8px;margin:0 0 10px}.purse b{font-size:26px}.good{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.good>span{flex:1;min-width:0}.good.many{flex-wrap:wrap}.good.many>span{flex:1 1 180px}.good.many>div{display:flex;flex-wrap:wrap;gap:6px}.good b{display:block;font-size:15px}.good small{color:var(--dim);display:block;font-size:13px}.good img{width:72px;height:72px;flex:none;border-radius:10px;background:#8883}.good .ink{width:40px;height:40px;border-radius:50%;flex:none;border:1px solid var(--line)}.good .btn{flex:none;margin:0;padding:9px 13px;white-space:nowrap}.good .btn[disabled]{opacity:.55}.good .play,.good .sell{background:none;border:1px solid var(--line);color:var(--text)}.good .play{display:flex;align-items:center;gap:5px}.good .play svg{width:15px;height:15px}.good .fee{flex:none}.btn.ask{outline:3px solid var(--accent);outline-offset:1px}
 .sw button,.sw input{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);padding:0;margin-top:8px}.sw button.on{box-shadow:0 0 0 2px var(--accent)}
 #palace .say{position:absolute;left:0;top:0;max-width:min(300px,76vw);background:#fff;color:#2a1d10;border-radius:14px;padding:7px 12px;font-size:14px;line-height:1.3;box-shadow:0 2px 8px #0006;pointer-events:none}#palace .say[hidden]{display:none}.ink{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 2px;vertical-align:-1px}.petb .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.petb .bar i{display:block;height:100%;background:var(--accent)}.sl{display:grid;grid-template-columns:minmax(90px,1fr) 2fr 26px;gap:8px;align-items:center;font-size:13px;padding:2px 0}.sl input{width:100%}
 #palace .tape{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 58px);transform:translateX(-50%);background:#000a;border-radius:999px;padding:6px 14px;font-size:13px;white-space:nowrap}#palace .tape[hidden]{display:none}
@@ -1584,7 +1616,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function lift(key, moved) {
 		const o = byKey(key); if (!o?.won) { K().queue = K().queue.filter(k => k !== key); return }
 		carry = {key, name: o.name, home: home(key), r: 0, moved, w: wide(o)};
-		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; if (carry.flat = o.thing === 'carpet') carpet(carry.home); else onStand(o, .55, place_?.roof); carry.n = N / 4;
+		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; if (carry.flat = o.thing === 'carpet') carpet(carry.home); else onStand(o, .55, place_?.lid); carry.n = N / 4;
 		gl.bindBuffer(gl.ARRAY_BUFFER, cb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.STATIC_DRAW);
 	}
 	const liftNew = () => { if (K().queue.length) lift(K().queue[0]) };
@@ -1602,6 +1634,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (!usual) { aim(); if (!c.ok) return toast('There’s no room for it there'); K().put[c.key] = {at: place_.key, x: +c.x.toFixed(2), z: +c.z.toFixed(2), r: +c.ry.toFixed(2)} } else delete K().put[c.key];
 		unbag(c.key); next(c);
 	}
+	// (each to its own room, in its usual spot: what's from the shop has none)
+	const sendHome = ks => { for (const k of ks) { unbag(k); delete K().put[k] } keep(); toast(ks.length === 1 ? `In its room: ${i18n.tr(roomName(home(ks[0])))}` : 'Each is in its own room') };
 	const unbag = k => { for (const q of ['queue', 'bag']) K()[q] = K()[q].filter(x => x !== k) };
 	// (what's in your hands seen to: the next new thing)
 	function next(c) { keep(); carry = null; if (c && !c.moved) liftNew(); enter(place_.key, null, true) }
@@ -1610,7 +1644,11 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function openBag() {
 		document.exitPointerLock?.();
 		const {queue, bag} = K(), xs = [...queue, ...bag].map(byKey).filter(x => x?.won);
-		const s = sheet('Put away', (xs.length ? xs.map((x, i) => `<div class="good"><span><b>${esc(i18n.tr(x.name))}${queue.includes(x.key) ? ' · ' + i18n.tr('new') : ''}</b><small>${esc(x.sub)}</small></span><button class="btn sell" data-sell="${i}">Sell: ${money(worth(x))}</button><button class="btn" data-i="${i}">Get it out</button></div>`).join('') : '<p class="legend">Nothing here. Look at something in a room to put it away.</p>') + (() => { const ks = Object.entries(buys()).filter(([k, x]) => k.startsWith('sold:') && x.cost < 0).sort((a, b) => b[1].ts - a[1].ts).slice(0, 20), at = ks.map(([k, x]) => [ownOf(home(k.slice(5))).find(o => o.key === k.slice(5)), x, k]).filter(([o]) => o); return at.length ? `<div class="sec">Sold</div>${at.map(([o, x, k]) => `<div class="good"><span><b>${esc(i18n.tr(o.name))}</b><small>${esc(o.sub)}</small></span><button class="btn sell" data-back="${esc(k)}">Buy it back: ${money(-x.cost)}</button></div>`).join('')}` : '' })());
+		const homes = xs.filter(x => home(x.key) !== 'shop'), again = () => { s.close(); redraw(); openBag() };
+		const s = sheet('Put away', (xs.length ? (homes.length > 1 ? '<div class="row"><button class="btn" id="homes">Send them all to their rooms</button></div>' : '') + xs.map((x, i) => `<div class="good many"><span><b>${esc(i18n.tr(x.name))}${queue.includes(x.key) ? ' · ' + i18n.tr('new') : ''}</b><small>${esc(x.sub)}</small></span><div><button class="btn" data-i="${i}">Get it out</button>${homes.includes(x) ? `<button class="btn" data-home="${i}">To its room</button>` : ''}<button class="btn" data-gift="${i}">Give</button>${worth(x) ? `<button class="btn sell" data-sell="${i}">Sell: ${money(worth(x))}</button>` : ''}</div></div>`).join('') : '<p class="legend">Nothing here. Look at something in a room to put it away.</p>') + (() => { const ks = Object.entries(buys()).filter(([k, x]) => k.startsWith('sold:') && x.cost < 0 && !x.gave).sort((a, b) => b[1].ts - a[1].ts).slice(0, 20), at = ks.map(([k, x]) => [ownOf(home(k.slice(5))).find(o => o.key === k.slice(5)), x, k]).filter(([o]) => o); return at.length ? `<div class="sec">Sold</div>${at.map(([o, x, k]) => `<div class="good"><span><b>${esc(i18n.tr(o.name))}</b><small>${esc(o.sub)}</small></span><button class="btn sell" data-back="${esc(k)}">Buy it back: ${money(-x.cost)}</button></div>`).join('')}` : '' })());
+		if (homes.length > 1) s.querySelector('#homes').onclick = () => { sendHome(homes.map(x => x.key)); again() };
+		s.querySelectorAll('[data-home]').forEach(b => b.onclick = () => { sendHome([xs[+b.dataset.home].key]); again() });
+		s.querySelectorAll('[data-gift]').forEach(b => b.onclick = () => { s.close(); giveAway(thingGift(xs[+b.dataset.gift])) });
 		s.querySelectorAll('[data-sell]').forEach(b => b.onclick = () => { const o = xs[+b.dataset.sell]; if (!sure(b, `Sell for ${money(worth(o))}?`)) return; sell(o); toast(`Sold: you have ${money(cash())}`); s.close(); hud(); openBag() });
 		s.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { const k = b.dataset.back, x = buys()[k]; if (-x.cost > cash()) return toast(`You need ${money(Math.ceil(-x.cost - cash()))} more`); if (!sure(b, `Buy: ${money(-x.cost)}`)) return; spend({id: k, i: 'sold', cost: 0}); K().bag.push(k.slice(5)); keep(); s.close(); hud(); openBag() });
 		s.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { s.close(); lift(xs[+b.dataset.i].key, true); hud(); wake() });
@@ -1747,31 +1785,89 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// stands, with the rest of the palace (key: "shop <which> <what>") ----
 	const buys = () => demo ? trial.bought ||= {} : S.bought ||= {}, spend = o => { buys()[o.id || newId()] = {...o, id: undefined, ts: Date.now()}; if (!demo) persist() };
 	const cash = () => demo ? 80000 - Object.values(buys()).reduce((n, x) => n + x.cost, 0) : purse().left;
-	const owns = id => id.startsWith('t.') && !priceOf(id) || Object.values(buys()).some(x => x.i === id);
+	const owns = id => id.startsWith('t.') && !priceOf(id) || Object.values(buys()).some(x => x.i === id || id.startsWith('w.') && x.i === 'f.' + onFloor(id.slice(2)));
 	const money = n => `$${Math.floor(n).toLocaleString('en')}`;
-	const boughtThings = () => (guest ? Object.keys(guest.d.put).filter(k => k.startsWith('shop ')) : Object.entries(buys()).filter(([, x]) => /^[ioy]\./.test(x.i)).map(([id, x]) => `shop ${id} ${x.i}`)).map(key => ({key, good: key.split(' ')[2]})).filter(x => GOODS[x.good]?.[3])
-		.map(x => ({...x, mid: x.good, name: GOODS[x.good][0], inst: x.good[0] === 'i' && x.good.slice(2), toy: x.good[0] === 'y' && GOODS[x.good][4], sub: x.good[0] === 'i' ? 'An instrument' : x.good[0] === 'y' ? 'A toy for your pet' : 'From the shop', won: 1}));
+	const boughtThings = () => (guest ? Object.keys(guest.d.put).filter(k => k.startsWith('shop ')) : Object.entries(buys()).filter(([, x]) => /^[ioya]\./.test(x.i)).map(([id, x]) => `shop ${id} ${x.i}`)).map(key => ({key, good: key.split(' ')[2]})).map(x => x.good.startsWith('a.') ? prize(x) : GOODS[x.good]?.[3] && ({...x, mid: x.good, name: GOODS[x.good][0], inst: x.good[0] === 'i' && x.good.slice(2), toy: x.good[0] === 'y' && GOODS[x.good][4], sub: x.good[0] === 'i' ? 'An instrument' : x.good[0] === 'y' ? 'A toy for your pet' : 'From the shop', won: 1})).filter(Boolean);
+	// (an achievement a friend gave you: "a.gen~7~ark^1", its key and how good a one)
+	const prize = ({key, good}) => {
+		const [k, l] = good.slice(2).split('^'), of = k.replaceAll('~', ' '), h = home(of), o = h !== 'shop' && (h === 'hall' || ROOMS[h] || WINGS[h.slice(1)] && /^w\d$/.test(h)) && ownOf(h).find(x => x.key === of); if (!o) return;
+		const by = !guest && buys()[key.split(' ')[1]]?.by, level = Math.min(4, +l || 0);
+		return {key, good, name: o.name, ...(o.mid ? {mid: o.mid} : {thing: o.thing}), ...(level && {level}), sub: by ? `A gift from ${by}` : 'A gift', won: 1};
+	};
 	// What a thing's worth sold: half its price; what you've earned, by how much it took
 	const worth = o => o.good ? Math.floor((buys()[o.key.split(' ')[1]]?.cost ?? 0) / 2) : o.crown ? 100 : o.wing ? 300 : o.mid ? 60 : o.spot ? {2: 50, 3: 100, 7: 200}[o.key.at(-1)] : home(o.key) === 'hall' ? 40 * (o.level || 1) : 20;
-	const soldOff = o => { if (guest) return false; const x = buys()['sold:' + o.key]; return !!x && x.cost < 0 && (o.level || 1) <= (x.l || 1) }; // (a better one earned since: that's yours)
+	const soldOff = o => { if (guest) return false; const x = buys()['sold:' + o.key]; return !!x && (x.cost < 0 || !!x.gave) && (o.level || 1) <= (x.l || 1) }; // (a better one earned since: that's yours)
 	function sell(o) { spend({id: 'sold:' + o.key, i: 'sold', cost: -worth(o), l: o.level || 1}); unbag(o.key); delete K().put[o.key]; keep() }
 	// (what you've bought and is nowhere: put away. On another of your devices, that's all of it)
-	function restock() { if (guest) return; const {put, bag, queue} = K(); for (const {key} of own('shop')) if (!(put[key] && exists(put[key].at)) && !bag.includes(key) && !queue.includes(key) && carry?.key !== key) { delete put[key]; bag.push(key) } }
-	// What friends have given you: messages in 'gift', each counted once
+	// (and one kept twice, from when walls and floors were bought apart: the second one's money back)
+	function restock() { if (guest) return; for (const [id, x] of Object.entries(buys())) if (x.cost > 0 && /^f\.(comb|stars|lights)$/.test(x.i) && Object.values(buys()).some(y => y.i === 'w.' + onWall(x.i.slice(2)))) spend({id, i: x.i, cost: 0}); const {put, bag, queue} = K(); for (const {key} of own('shop')) if (!(put[key] && exists(put[key].at)) && !bag.includes(key) && !queue.includes(key) && carry?.key !== key) { delete put[key]; bag.push(key) } }
+	// ---- Gifts: money, things and pets, as messages in 'gift': a number, or {i: what (as in S.bought)} or {pet}. Each counted once,
+	// kept by the message's own id, so it's the same on all your devices ----
 	function takeGifts(ns) {
-		const xs = ns.filter(x => x.room === 'gift' && !x.mine && !S.gifts?.[x.id] && +x.text > 0); if (!xs.length) return;
-		for (const x of xs) (S.gifts ||= {})[x.id] = {n: Math.min(1000, Math.floor(+x.text)), by: x.name, ts: x.ts};
-		persist(); toast(xs.length === 1 ? `${xs[0].name} gave you ${money(xs[0].text)}` : `Your friends gave you ${money(xs.reduce((n, x) => n + +x.text, 0))}`);
+		const xs = ns.filter(x => x.room === 'gift' && !x.mine && !S.gifts?.[x.id]), cashes = xs.filter(x => +x.text > 0), said = []; let pet = false;
+		for (const x of xs) {
+			let what; if (!(+x.text > 0)) { try { what = JSON.parse(x.text) } catch { } what = what && taken(what, x); if (!what) continue; if (what.pet) pet = true; said.push([x.name, what.name]) }
+			(S.gifts ||= {})[x.id] = {n: Math.max(0, Math.min(1000, Math.floor(+x.text) || 0)), by: x.name, ts: x.ts};
+		}
+		if (!cashes.length && !said.length) return;
+		persist(); if (said.length) { restock(); keep(); hud() }
+		toast(said.length === 1 && !cashes.length ? `${said[0][0]} gave you: ${i18n.tr(said[0][1])}` : said.length ? 'Your friends gave you presents' : cashes.length === 1 ? `${cashes[0].name} gave you ${money(cashes[0].text)}` : `Your friends gave you ${money(cashes.reduce((n, x) => n + +x.text, 0))}`);
+		return pet;
 	}
+	// One, made yours (sent by another's app: nothing in it is taken as it comes)
+	function taken(what, {id, name}) {
+		const clean = (s, n) => String(s || '').replace(/[<>&"]/g, '').slice(0, n), by = clean(name, 60);
+		if (typeof what.i === 'string') {
+			const o = GOODS[what.i] && /^[ioyh]\./.test(what.i) ? {name: GOODS[what.i][0]} : /^a\.[\w~.-]+(\^\d)?$/.test(what.i) && prize({key: `shop g${id} ${what.i}`, good: what.i}); if (!o) return;
+			spend({id: 'g' + id, i: what.i, cost: 0, by}); return {name: o.name};
+		}
+		const p = what.pet; if (!p || !Object.hasOwn(PETS, p.k)) return;
+		const at = +chance('gift' + id).toFixed(4) * (99 - RARES) | 0, pid = Array.from({length: 99 - RARES}, (_, i) => 'e' + (RARES + 1 + (at + i) % (99 - RARES))).find(k => !S.pets?.[k]); if (!pid) return;
+		const now = Date.now(), n_ = (v, m = 1e4) => Math.max(0, Math.min(m, +v || 0)), nums = (o, ok, m) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => ok(k)).map(([k, v]) => [k, Math.max(m || 0, Math.min(1e4, +v || 0))])), t = p.t || {}, list = (xs, f) => (Array.isArray(xs) ? xs : []).filter(x => Array.isArray(x) && ROOMS[x[0]] && +x[1] > 0).slice(-40).map(([b, c, x]) => f(b, Math.floor(+c), x));
+		setPet(pid, {k: p.k, by, got: now, ...(p.hatch ? {hatch: now + n_(p.hatch, 5 * DAY)} : {born: Math.min(now, +p.born || now), sd: n_(p.sd, .9999), name: clean(p.name, 24), f: n_(p.f, 40), fts: now, ate: now, petted: now, on: now, pets: n_(p.pets),
+			base: {n: Math.floor(n_(t.n)), e: Math.floor(n_(t.e)), c: nums(t.c, k => PURE[k] != null), s: nums(t.s, k => PURE[k] != null, -1e4), t: nums(t.t, k => GROWS[k]), b: nums(t.b, k => ROOMS[k]), fed: list(t.fed, (b, c) => [b, c]), said: list(t.said, (b, c, e) => [b, c, e === 'p' ? 'p' : 'b']), theirs: list(t.theirs, (b, c, by) => [b, c, clean(by, 60)])}})});
+		return {pet: true, name: p.hatch ? 'An egg' : clean(p.name, 24) || PETS[p.k][0]};
+	}
+	// What can be given: {name, send: what's sent, gone: it's no longer yours}
+	const thingGift = o => ({name: i18n.tr(o.name), send: {i: o.good || `a.${o.key.replaceAll(' ', '~')}${o.level ? '^' + o.level : ''}`}, gone() {
+		const id = o.key.split(' ')[1];
+		if (o.good) spend({...buys()[id], id, i: 'gave'}); else spend({id: 'sold:' + o.key, i: 'sold', cost: buys()['sold:' + o.key]?.cost || 0, gave: 1, l: o.level || 1});
+		unbag(o.key); delete K().put[o.key]; keep();
+	}});
+	const hatGift = h => ({name: i18n.tr(GOODS[h][0]), send: {i: h}, gone() { const [id, x] = Object.entries(buys()).find(([, x]) => x.i === h); spend({...x, id, i: 'gave'}) }});
+	const petGift = p => ({name: p.born ? p.name || i18n.tr(PETS[p.k][0]) : i18n.tr('An egg'), send: {pet: petSent(p)}, gone() { setPet(p.id, {gave: Date.now(), hat: undefined}) }});
+	function petSent(p) {
+		if (!p.born) return {k: p.k, hatch: Math.max(1, p.hatch - clock())};
+		const t = tally(p.id), short = o => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, +v.toFixed(2)])), some = xs => (xs || []).slice(-25);
+		return {k: p.k, name: p.name, born: p.born, sd: seedOf(p), f: +Math.max(0, how(p).f).toFixed(2), pets: p.pets || 0, t: {n: t.n, e: t.e, c: short(t.c), s: short(t.s), t: short(t.t), b: t.b, fed: some(t.fed), said: some(t.said), theirs: some(t.theirs)}};
+	}
+	const alive = () => demo ? [] : pets().filter(p => !died(p)), hatsIn = () => Object.keys(GOODS).filter(h => h.startsWith('h.') && hatsLeft(h) > 0), pals = () => S.auth && social.shared() ? friendsKept()?.friends || [] : [];
+	// Sent, and only then no longer yours
+	async function give(code, name, x) {
+		try { if (code !== 'pretend' && !demo) await social.send('gift', {code, item: x.send}); if (code !== 'pretend' || demo) mineAs(x.gone); toast(`You gave ${name}: ${x.name}`); return true } catch (e) { toast(e.offline ? 'It needs a connection' : e.message) }
+	}
+	// To whom?
+	function giveAway(x, done = redraw) {
+		const fs = [...(LOCAL || demo ? [{code: 'pretend', name: 'Naomi (pretend)'}] : []), ...pals()];
+		const s = sheet(`Give ${esc(x.name)}`, fs.length ? '<p class="legend">It’s theirs the next time they’re in their palace, and no longer yours.</p>' + fs.map(f => `<div class="good"><span><b translate="no">${esc(f.name)}</b></span><button class="btn" data-to="${esc(f.code)}">Give</button></div>`).join('') : '<div class="empty">Add friends, and you can give them things.</div>');
+		s.querySelectorAll('[data-to]').forEach(b => b.onclick = async () => { if (!sure(b, 'Give it away?') || s.busy) return; s.busy = true; const f = fs.find(f => f.code === b.dataset.to); if (await give(f.code, f.name, x)) { s.close(); done() } s.busy = false });
+	}
+	// To this friend: what?
 	function openGift(code, name) {
 		document.exitPointerLock?.();
-		const s = sheet(`Give to ${esc(name)}`, '<p class="purse"></p><div class="chips"></div><p class="legend">It’s theirs the next time they’re in their palace.</p>'), show = () => { s.querySelector('.purse').textContent = `You have ${money(cash())}` };
-		s.querySelector('.chips').innerHTML = [10, 25, 50, 100, 250, 500, 1000].map(n => `<button class="chip" data-n="${n}">${money(n)}</button>`).join(''); show();
-		s.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => {
-			const n = +b.dataset.n; if (n > cash()) return toast('You haven’t that much');
-			if (!sure(b, `Give ${money(n)}?`) || s.busy) return; s.busy = true;
-			try { if (code !== 'pretend' && !demo) await social.send('gift', {code, n}); if (code !== 'pretend' || demo) spend({i: 'gift', cost: n}); toast(`You gave ${name} ${money(n)}`); show() } catch (e) { toast(e.offline ? 'It needs a connection' : e.message) } finally { s.busy = false }
-		});
+		const s = sheet(`Give to ${esc(name)}`, ''), body = s.querySelector('.sheet-body');
+		const draw = () => {
+			const xs = mineAs(() => [...K().queue, ...K().bag].map(byKey).filter(x => x?.won).map(thingGift).concat(hatsIn().map(hatGift))), ps = mineAs(() => alive().map(petGift)), all = [...ps, ...xs];
+			const rows = (xs, from) => xs.map((x, i) => `<div class="good"><span><b translate="no">${esc(x.name)}</b></span><button class="btn" data-x="${from + i}">Give</button></div>`).join('');
+			body.innerHTML = `<p class="purse">You have ${money(cash())}</p><div class="chips">${[10, 25, 50, 100, 250, 500, 1000].map(n => `<button class="chip" data-n="${n}">${money(n)}</button>`).join('')}</div><p class="legend">It’s theirs the next time they’re in their palace.</p>${ps.length ? `<div class="sec">Pets</div>${rows(ps, 0)}` : ''}<div class="sec">Things</div>${rows(xs, ps.length)}<p class="legend">To give something that’s in a room, put it away first.</p>`;
+			body.querySelectorAll('[data-x]').forEach(b => b.onclick = async () => { if (!sure(b, 'Give it away?') || s.busy) return; s.busy = true; if (await give(code, name, all[+b.dataset.x])) { draw(); if (!guest) redraw() } s.busy = false });
+			body.querySelectorAll('[data-n]').forEach(b => b.onclick = async () => {
+				const n = +b.dataset.n; if (n > cash()) return toast('You haven’t that much');
+				if (!sure(b, `Give ${money(n)}?`) || s.busy) return; s.busy = true;
+				try { if (code !== 'pretend' && !demo) await social.send('gift', {code, n}); if (code !== 'pretend' || demo) spend({i: 'gift', cost: n}); toast(`You gave ${name} ${money(n)}`); draw() } catch (e) { toast(e.offline ? 'It needs a connection' : e.message) } finally { s.busy = false }
+			});
+		};
+		draw();
 	}
 	// (a second tap to do it: the first says what it'll do)
 	function sure(b, ask) { if (b.dataset.sure) { const was = b.dataset.sure; delete b.dataset.sure; b.textContent = was; b.classList.remove('ask'); return true } const was = b.dataset.sure = b.textContent; b.textContent = ask; b.classList.add('ask'); setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = was; b.classList.remove('ask') } }, 3500); return false }
@@ -1782,9 +1878,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const [k, v] = id.split('.'), W = 176, flat = k === 'f' || k === 'mid';
 		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
 		if (k === 'w' || k === 'f') { const [c, m] = (k === 'w' ? WALLS : FLOORS)[v], q = ink(c, m); k === 'w' ? quad([-1.1, 0, 0], [1.1, 0, 0], [1.1, 2.2, 0], [-1.1, 2.2, 0], q) : quad([-1.8, 0, 1.8], [1.8, 0, 1.8], [1.8, 0, -1.8], [-1.8, 0, -1.8], q) }
-		else if (k === 'e') eggShape({k: v}, 0, 0); else if (k === 's') { quad([-60, 0, 30], [60, 0, 30], [60, 0, -60], [-60, 0, -60], ink(0x7a9a68, SOFT)); at(0, 0, 0, 0, 1, () => tree(2)); box(0, -90, 0, 220, 200, 220, 0, SKY) } else if (k === 'edge') EDGE[v](1, seeded(id), 3.6); else if (k === 'mid') MIDDLE[v](0xb08a50); else GOODS[id][3]();
+		else if (k === 'e') eggShape({k: v}, 0, 0); else if (k === 's') { quad([-60, 0, 30], [60, 0, 30], [60, 0, -60], [-60, 0, -60], ink(0x7a9a68, SOFT)); at(0, 0, 0, 0, 1, () => tree(2)); box(0, -90, 0, 220, 200, 220, 0, SKY) } else if (k === 'roof') { const cs = Array.from({length: 8}, (_, i) => { const a = (i + .5) * Math.PI / 4; return [3 * Math.sin(a), 0, 3 * Math.cos(a)] }); cs.forEach(([x, , z]) => cyl(x, 0, z, .12, .12, 1.6, WHITE, MARBLE, 6)); overhead(v, {corners: cs, sides: 8, rx: 2.77, rz: 2.77, H: 1.6, wc: WHITE, wm: MARBLE, accent: AU, rnd: seeded(id)}) } else if (k === 'edge') EDGE[v](1, seeded(id), 3.6); else if (k === 'mid') MIDDLE[v](0xb08a50); else GOODS[id][3]();
 		const n = N / 4, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < N; i++) if (i % 4 < 3) { lo[i % 4] = Math.min(lo[i % 4], F[i]); hi[i % 4] = Math.max(hi[i % 4], F[i]) }
-		const mid = lo.map((a, i) => (a + hi[i]) / 2), r = Math.hypot(...lo.map((a, i) => hi[i] - a)) / 2, turn = 'ioyhe'.includes(k) || k === 'edge' ? .45 : 0, tip = flat ? .75 : k === 'w' || k === 's' ? 0 : .22, d = k === 'w' ? 1.9 : k === 'f' ? 2.7 : k === 's' ? 5 : r / Math.sin(.44);
+		const mid = lo.map((a, i) => (a + hi[i]) / 2), r = Math.hypot(...lo.map((a, i) => hi[i] - a)) / 2, turn = 'ioyhe'.includes(k) || k === 'edge' || k === 'roof' ? .45 : 0, tip = flat ? .75 : k === 'w' || k === 's' ? 0 : .22, d = k === 'w' ? 1.9 : k === 'f' ? 2.7 : k === 's' ? 5 : r / Math.sin(.44);
 		const c = k === 's' ? [0, 1.7, 0] : mid, e = [c[0] - Math.sin(turn) * Math.cos(tip) * d, c[1] + Math.sin(tip) * d, c[2] + Math.cos(turn) * Math.cos(tip) * d];
 		const tx = gl.createTexture(), rb = gl.createRenderbuffer(), fb = gl.createFramebuffer(), px = new Uint8Array(W * W * 4), {u} = pr;
 		gl.bindTexture(gl.TEXTURE_2D, tx); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, W, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.bindRenderbuffer(gl.RENDERBUFFER, rb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, W, W);
@@ -1797,15 +1893,16 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const cv = document.createElement('canvas'); cv.width = cv.height = W; const g = cv.getContext('2d'), im = g.createImageData(W, W); for (let y = 0; y < W; y++) im.data.set(px.subarray((W - 1 - y) * W * 4, (W - y) * W * 4), y * W * 4); g.putImageData(im, 0, 0);
 		pics.set(id, cv.toDataURL()); return pics.get(id);
 	}
-	const SHELVES = {i: 'Instruments', t: 'Tunes', o: 'Furniture', p: 'Pets', m: 'Walls, floors and light', c: 'Colours', give: 'Give', how: 'Earn'};
+	const SHELVES = {i: 'Instruments', t: 'Tunes', o: 'Furniture', p: 'Pets', m: 'Walls, floors and roofs', z: 'Bigger rooms', c: 'Colours', give: 'Give', how: 'Earn'};
 	const EARN = [['A verse read, or read again another day', () => 1], ['A verse only listened to, the phone untouched for 3 minutes', () => '33¢'], ['A verse saved or highlighted', () => WORTH.hl], ['Someone’s correction or tagging reviewed', () => WORTH.review], ['A comment', () => WORTH.comment], ['A verse recorded', () => WORTH.recording], ['A verse flagged as needing correction', () => WORTH.need], ['A verse tagged', () => WORTH.tag], ['A verse corrected', () => WORTH.edit], ['A verse made in a new translation', () => WORTH.made]];
 	function openShop(tab = 'i') {
 		if (guest) return; document.exitPointerLock?.();
 		const s = sheet('Shop', '<p class="purse"></p><div class="chips tabs"></div><div class="goods"></div>', {onclose: () => { music.hear(null); wake() }}), $s = q => s.querySelector(q), body = $s('.goods');
-		const friends = () => S.auth && social.shared() ? friendsKept()?.friends || [] : [];
+		const friends = pals;
 		const heard = id => id[0] === 'i' ? {tune: 'grace', band: [id.slice(2)]} : {tune: id.slice(2), band: [own('shop').find(x => x.inst)?.inst || 'harp']};
 		const count = () => { $s('.purse').innerHTML = `<b>${money(cash())}</b><span>to spend</span>` };
 		const row = id => {
+			if (id[0] === 'z') { const n = sizeOf(id.slice(2)); return `<div class="good"><span><b translate="no">${nameOf(id)}</b><small>${SIZES[n]}</small></span><button class="btn buy" data-buy="${id}"${n < 3 ? '' : ' disabled'}>${n < 3 ? money(priceOf(id)) : 'Yours'}</button></div>` }
 			const [k] = id.split('.'), one = 'ioyhe'.includes(k), n = one ? Object.values(buys()).filter(x => x.i === id).length : 0, have = !one && owns(id), p = priceOf(id);
 			return `<div class="good">${k === 't' ? '' : k === 'c' ? `<i class="ink" style="background:${id === 'c.any' ? 'conic-gradient(red,#ff0,#0f0,#0ff,#00f,#f0f,red)' : '#' + id.slice(2)}"></i>` : `<img alt="" data-pic="${id}">`}<span><b>${nameOf(id)}</b><small>${k === 't' ? TUNES[id.slice(2)][1] : k === 'e' ? 'Something found in no other egg' : n ? `You have ${n}` : ''}</small></span>${k === 'i' || k === 't' ? `<button class="btn play" data-hear="${id}">${ICON.play}<span>Listen</span></button>` : ''}<button class="btn buy" data-buy="${id}"${have ? ' disabled' : ''}>${have ? 'Yours' : money(p)}</button></div>`;
 		};
@@ -1814,8 +1911,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			$s('.tabs').innerHTML = Object.entries(SHELVES).map(([k, n]) => `<button class="chip${k === tab ? ' on' : ''}" data-tab="${k}">${n}</button>`).join('');
 			body.innerHTML = tab === 'i' ? '<p class="legend">Put one in a room and it fills it with music. Several in a room share the parts. For another room, buy another.</p>' + ids('i')
 				: tab === 't' ? '<p class="legend">Look at an instrument to choose what its room plays.</p>' + Object.keys(TUNES).map(k => row('t.' + k)).join('') + '<p class="legend">Old hymns in the public domain, from the Open Hymnal Project.</p>'
-				: tab === 'o' ? ids('o') : tab === 'p' ? `<div class="sec">Toys</div><p class="legend">In a room, for any pet that comes by.</p>${ids('y')}<div class="sec">Hats</div><p class="legend">Choose one when you look at your pet’s food.</p>${ids('h')}<div class="sec">Rare eggs</div>${ids('e')}` : tab === 'm' ? '<p class="legend">Buy it once, for any room: then choose it in Decorate.</p>' + ['w', 'f', 's', 'edge', 'mid'].map(k => `<div class="sec">${NAMES[k][0]}</div>${ids(k)}`).join('')
-				: tab === 'c' ? ids('c') : tab === 'give' ? (friends().length ? '<p class="legend">Give a friend some of what you’ve earned.</p>' + friends().map(f => `<button class="pal-row" data-give="${esc(f.code)}"><span>🎁</span><span translate="no">${esc(f.name)}</span></button>`).join('') : '<div class="empty">Add friends, and you can give them some of what you’ve earned.</div>')
+				: tab === 'o' ? ids('o') : tab === 'p' ? `<div class="sec">Toys</div><p class="legend">In a room, for any pet that comes by.</p>${ids('y')}<div class="sec">Hats</div><p class="legend">Choose one when you look at your pet’s food.</p>${ids('h')}<div class="sec">Rare eggs</div>${ids('e')}` : tab === 'm' ? '<p class="legend">Buy it once, for any room: then choose it in Decorate.</p>' + ['w', 'roof', 's', 'edge', 'mid'].map(k => `<div class="sec">${k === 'w' ? 'Walls and floors' : NAMES[k][0]}</div>${ids(k)}${k === 'w' ? ids('f') : ''}`).join('')
+				: tab === 'z' ? '<p class="legend">Make a room bigger: more floor for your things and, as its walls get longer, more frames. Each size costs more than the last.</p>' + [['The room you’re in', place_.room ? [place_.key] : []], ['Your own wing', myCats().map(c => 'my:' + c.id)], ...WINGS.map(([n], w) => [n, booksOf(w).filter(has)])].map(([n, ks]) => ks.length ? `<div class="sec">${n}</div>${ks.map(k => row('z.' + k)).join('')}` : '').join('')
+				: tab === 'c' ? ids('c') : tab === 'give' ? (friends().length ? '<p class="legend">Give a friend money, a pet, or something you’ve put away.</p>' + friends().map(f => `<button class="pal-row" data-give="${esc(f.code)}"><span>🎁</span><span translate="no">${esc(f.name)}</span></button>`).join('') : '<div class="empty">Add friends, and you can give them things.</div>')
 				: `${EARN.map(([n, v]) => `<div class="good"><span><b>${n}</b></span><b class="fee" translate="no">${typeof v() === 'number' ? money(v()) : v()}</b></div>`).join('')}<p class="legend">Each counts once for a verse; reading counts again each day you read it. You can sell what you’ve put away, too. It’s only for your palace: it isn’t real money.</p>`;
 			body.querySelectorAll('[data-hear]').forEach(b => b.onclick = () => { const on = b.classList.contains('on'); body.querySelectorAll('.play').forEach(x => { x.classList.remove('on'); x.innerHTML = `${ICON.play}<span>Listen</span>` }); if (on) return music.hear(null); b.classList.add('on'); b.innerHTML = `${ICON.pause}<span>Stop</span>`; music.hear(heard(b.dataset.hear)) });
 			body.querySelectorAll('[data-give]').forEach(b => b.onclick = () => { s.close(); openGift(b.dataset.give, b.lastElementChild.textContent) });
@@ -1823,6 +1921,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				const id = b.dataset.buy, p = priceOf(id), short = p - cash(); if (short > 0) return toast(`You need ${money(Math.ceil(short))} more`);
 				if (!sure(b, `Buy: ${money(p)}`)) return;
 				const had = new Set(Object.keys(buys())); spend({i: id, cost: p});
+				if (id[0] === 'z') { keep(); if (place_.key === id.slice(2)) redraw(); toast('The room’s bigger now'); const t = s.querySelector('.sheet-body'), y = t.scrollTop; draw(); t.scrollTop = y; return }
 				if (/^[ioy]\./.test(id)) { const key = own('shop').find(x => !had.has(x.key.split(' ')[1])).key; K().bag.push(key); keep(); s.close(); lift(key, true); hud(); return wake() }
 				if (id[0] === 'e') { layRare(id.slice(2)); s.close(); toast('Your egg’s in the great hall'); return place_.key === 'hall' ? redraw() : go('hall') }
 				if (id[0] === 'h') { const ps = pets().filter(p => p.born && !died(p)); if (ps.length === 1 && !ps[0].hat) wear(ps[0].id, id); else toast(ps.length ? 'Choose who wears it: look at a pet, and Feed it' : 'It’s there for when you have a pet'); return draw() }
@@ -1856,7 +1955,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 
 	// ---- Decorating a place ----
-	const NAMES = {w: ['Walls', {stone: 'Stone', sand: 'Sandstone', cedar: 'Cedar', linen: 'Linen', cloudwall: 'Cloud', plaster: 'Plaster', marble: 'Marble', plank: 'Wood', cloth: 'Curtains', hedge: 'Hedge', rock: 'Rock', reed: 'Reeds', brick: 'Brick', damask: 'Wallpaper', tilework: 'Honeycomb tiles', starry: 'Starry night', glass: 'Stained glass', ruin: 'Ruins', glazed: 'Glazed brick', gold: 'Gold', jewels: 'Jewels'}], f: ['Floor', {grass: 'Grass', sand: 'Sand', rock: 'Earth', plank: 'Wood', tile: 'Tiles', marble: 'Marble', straw: 'Straw', glass: 'Water', mosaic: 'Mosaic', cloudfloor: 'Cloud', checks: 'Little checks', parquet: 'Parquet', comb: 'Honeycomb', stars: 'Stars', lights: 'Coloured glass'}],
+	const NAMES = {w: ['Walls', {stone: 'Stone', sand: 'Sandstone', cedar: 'Cedar', linen: 'Linen', cloudwall: 'Cloud', plaster: 'Plaster', marble: 'Marble', plank: 'Wood', cloth: 'Curtains', hedge: 'Hedge', rock: 'Rock', reed: 'Reeds', brick: 'Brick', damask: 'Wallpaper', tilework: 'Honeycomb tiles', starry: 'Starry night', glass: 'Stained glass', ruin: 'Ruins', glazed: 'Glazed brick', gold: 'Gold', jewels: 'Jewels', grass: 'Grass', dunes: 'Sand', tile: 'Tiles', mosaic: 'Mosaic', straw: 'Straw', water: 'Water', checks: 'Little checks', parquet: 'Parquet'}], f: ['Floor', {grass: 'Grass', sand: 'Sand', rock: 'Earth', plank: 'Wood', tile: 'Tiles', marble: 'Marble', straw: 'Straw', glass: 'Water', mosaic: 'Mosaic', cloudfloor: 'Cloud', stone: 'Stone', sandstone: 'Sandstone', cedar: 'Cedar', linen: 'Linen', plaster: 'Plaster', cloth: 'Carpet', hedge: 'Hedge', reed: 'Reeds', brick: 'Brick', damask: 'Wallpaper', comb: 'Honeycomb tiles', stars: 'Starry night', lights: 'Stained glass', glazed: 'Glazed brick', gold: 'Gold', jewels: 'Jewels', checks: 'Little checks', parquet: 'Parquet'}],
+		roof: ['Roof', {open: 'Open to the sky', flat: 'Flat ceiling', beams: 'Wooden beams', tent: 'Tent', hole: 'Open in the middle', dome: 'Dome', ribs: 'Ribs', vine: 'Vines', glass: 'Glasshouse', stars: 'Starry dome', gilt: 'Golden dome'}], tall: ['Wall height', {low: 'Low', norm: 'Normal', high: 'High'}],
 		s: ['Light', {dawn: 'Dawn', noon: 'Noon', gold: 'Golden', dusk: 'Dusk', red: 'Red', night: 'Night', storm: 'Storm', aurora: 'Aurora', winter: 'Winter', rose: 'Rose', moon: 'Moonlight'}],
 		edge: ['In the corners', {none: 'Nothing', flowers: 'Flowers', willows: 'Willows', columns: 'Columns', goldcolumns: 'Gold columns', banners: 'Banners', torches: 'Torches', candles: 'Candles', shelves: 'Shelves', pots: 'Pots', barrels: 'Barrels', rocks: 'Rocks', trellis: 'Roses', crystals: 'Crystals', topiary: 'Clipped trees', bamboo: 'Bamboo', lamps: 'Hanging lamps'}],
 		mid: ['In the middle', {none: 'Nothing', mosaic: 'Mosaic', star: 'A star', rays: 'The sun', cross: 'A cross', flower: 'A flower', rug: 'A round rug', pool: 'A pool', fountain: 'A fountain', city: 'The city', compass: 'A compass', lotus: 'A lotus'}]};
@@ -1866,13 +1966,13 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const s = sheet(`Decorate · ${esc(place_.name)}`, '<div class="deco"></div>', {peek: true, onclose: () => { el?.classList.remove('side'); wake() }}), body = s.querySelector('.deco');
 		s.style.background = 'none'; s.classList.add('side'); el.classList.add('side'); wake(); // (on a wide screen: beside the room, which you can go on looking round)
 		const draw = () => {
-			body.innerHTML = Object.entries(NAMES).filter(([k]) => key === 'hall' || k !== 'mid' && (place_.room || k !== 'edge')).map(([k, [title, xs]]) => {
+			body.innerHTML = Object.entries(NAMES).filter(([k]) => k === 'mid' ? key === 'hall' : k === 'roof' || k === 'tall' ? place_.room : place_.room || key === 'hall' || k !== 'edge').map(([k, [title, xs]]) => {
 				const [n, c] = now(k).split('#'), [wn, wc] = (was[k] || 'none').split('#'), have = stock(k), base = k === 'w' ? WALLS : k === 'mid' ? {[wn]: [0xb08a50]} : FLOORS;
 				const vs = Object.entries(wn in xs ? xs : {[wn]: 'As it came', ...xs}).filter(([v]) => (have.has(v) || v === n || v === wn)); // (what it came with, too, though you've not got it)
-				const paint = k !== 's' && k !== 'edge', cs = paint ? [...new Set([wc || base[wn][0].toString(16).padStart(6, '0'), ...colours()])] : [];
+				const paint = /^(w|f|mid)$/.test(k), cs = paint ? [...new Set([wc || base[wn][0].toString(16).padStart(6, '0'), ...colours()])] : [];
 				return `<div class="sec">${title}</div><div class="chips">${vs.map(([v, name]) => `<button class="chip${v === n ? ' on' : ''}" data-k="${k}" data-v="${v}">${name}</button>`).join('')}</div>`
 					+ (paint ? `<div class="chips sw">${cs.filter(x => x !== 'any').map(x => `<button data-k="${k}" data-c="${x}" class="${x === c ? 'on' : ''}" style="background:#${x}" title="${PAINTS.find(p => p[0] === x)?.[1] || GOODS['c.' + x]?.[0] || ''}"></button>`).join('')}${cs.includes('any') ? `<input type="color" data-k="${k}" value="#${c || cs[0]}" title="Any colour">` : ''}</div>` : '');
-			}).join('') + '<p class="legend">Finish a book, and what its room is made of is yours for any room.</p><div class="row" style="margin-top:16px"><button class="btn" id="shop">More in the shop</button><button class="btn" id="asWas">As it was</button></div>';
+			}).join('') + '<p class="legend">Finish a book, and what its room is made of is yours for any room.</p><div class="row" style="margin-top:16px"><button class="btn" id="shop">More in the shop</button><button class="btn" id="asWas">As it was</button></div>' + (place_.room && sizeOf(key) < 3 ? '<div class="row"><button class="btn" id="bigger">Make it bigger</button></div>' : '');
 			const set = (k, v) => { if (v === was[k]) delete D[k]; else D[k] = v; done() }; // (what it came with: always there to go back to)
 			const done = () => { keep(); enter(key, null, true); const t = body.parentElement.scrollTop; draw(); body.parentElement.scrollTop = t };
 			body.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { const k = b.dataset.k, c = D[k]?.split('#')[1], [wn, wc] = (was[k] || 'none').split('#'); set(k, b.dataset.v === wn && (!c || c === wc) ? was[k] || 'none' : b.dataset.v + (c ? '#' + c : '')) });
@@ -1880,6 +1980,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			body.querySelectorAll('input').forEach(i => i.onchange = () => set(i.dataset.k, now(i.dataset.k).split('#')[0] + i.value));
 			body.querySelector('#asWas').onclick = () => { for (const k in D) if (!MUSICAL.includes(k)) delete D[k]; done() };
 			body.querySelector('#shop').onclick = () => { s.close(); openShop('m') };
+			const bg = body.querySelector('#bigger'); if (bg) bg.onclick = () => { s.close(); openShop('z') };
 		};
 		draw();
 	}
@@ -1937,8 +2038,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (!el) return;
 		const c = q$('.card_'), t = target, mouse = matchMedia('(any-pointer: fine)').matches, k = x => mouse ? ` <kbd>${x}</kbd>` : '';
 		c.hidden = !t && !carry; c.classList.toggle('slim', !carry && !!t?.pet);
-		const bs = carry ? [['Put it here' + k('E'), () => drop()], ['Turn' + k('R'), turnIt], ...(carry.home === 'shop' ? [] : [[(carry.moved ? 'Its usual spot' : 'You choose') + k('X'), () => drop(true)]]), ['Put away' + k('Q'), () => stow(carry.key)]]
-			: t ? [...(t.act ? [[(t.verb === 'Play' && tape.on ? 'Stop' : t.verb) + k('E'), t.act]] : []), ...(t.alt ? [[t.alt[0] + k('G'), t.alt[1]]] : []), ...(t.key && !guest ? [['Move it' + k('G'), () => pickUp(t.key)], ['Put away' + k('Q'), () => stow(t.key)]] : [])] : [];
+		const bs = carry ? [['Put it here' + k('E'), () => drop()], ['Turn' + k('R'), turnIt], ...(carry.home === 'shop' ? [] : [['Send it to its room' + k('X'), () => drop(true)]]), ['Put away' + k('Q'), () => stow(carry.key)]]
+			: t ? [...(t.act ? [[(t.verb === 'Play' && tape.on ? 'Stop' : t.verb) + k('E'), t.act]] : []), ...(t.alt ? [[t.alt[0] + k('G'), t.alt[1]]] : []), ...(t.key && !guest ? [['Move it' + k('G'), () => pickUp(t.key)], ...(K().put[t.key] && home(t.key) !== 'shop' ? [['Send it to its room', () => { sendHome([t.key]); redraw() }]] : []), ['Put away' + k('Q'), () => stow(t.key)]] : [])] : [];
 		if (carry || t) { c.innerHTML = `<b${!carry && t.raw ? ' translate="no"' : ''}>${esc((carry || t).name)}</b><small>${carry ? 'Where would you like it? Take it to any room' : esc(t.sub || '')}</small>${bs.map(([l]) => `<button>${l}</button>`).join(' ')}`; c.querySelectorAll('button').forEach((b, i) => b.onclick = bs[i][1]) }
 		const n = K().queue.length + K().bag.length; q$('[data-b=new]').hidden = !n || !!carry || !!guest; q$('[data-b=new] i').textContent = n;
 		q$('.tape').hidden = !tape.on; if (tape.on) q$('.tape').textContent = '▶ ' + tape.on;
@@ -2031,15 +2132,16 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// (the lab: a pretend pet, its clock (skew) and what it's been fed (t) set by hand)
 	let lab = null;
 	const PS = () => lab || S, clock = () => Date.now() + (lab?.skew || 0), savePets = () => { if (!lab) { persist(); keep() } };
-	const pets = () => Object.entries(PS().pets || {}).map(([id, p]) => ({id, ...p})).sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
+	const allPets = () => Object.entries(PS().pets || {}).map(([id, p]) => ({id, ...p})).sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
+	const pets = () => allPets().filter(p => !p.gave); // (gave: when you gave it to a friend)
 	const setPet = (id, o) => { const P = PS().pets ||= {}; P[id] = {...P[id], ...o, ts: Date.now()}; savePets() };
 	const yours = () => pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0))[0]; // (the one that comes along)
 	const wingsRead = () => WINGS.map((_, w) => booksOf(w).reduce((n, b) => n + readCount(b, R()), 0));
 	// An egg, if it's time for one: an animal of the part of the Bible you've read most since the last (one you haven't had, if there is one)
 	function lay() {
 		if (demo || guest || lab) return;
-		const xs = pets().filter(p => +p.id.slice(1) <= RARES), pc = bibleTotal(R()), due = pc < EGG1 ? 0 : 1 + Math.floor(pc / EGGS + 1e-9);
-		if (xs.length >= due || xs.some(p => !p.born)) return;
+		const xs = allPets().filter(p => +p.id.slice(1) <= RARES), pc = bibleTotal(R()), due = pc < EGG1 ? 0 : 1 + Math.floor(pc / EGGS + 1e-9);
+		if (xs.length >= due || xs.some(p => !p.born && !p.gave)) return;
 		const now = wingsRead(), was = xs.at(-1)?.w || [], more = now.map((n, i) => n - (was[i] || 0)), w = more.indexOf(Math.max(...more));
 		setPet('e' + (xs.length + 1), {...egg(w, xs.map(p => p.k)), w: now});
 		return true;
@@ -2059,7 +2161,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function tally(id) {
 		if (lab) return lab.t;
 		const ks = Object.keys(S.meals || {}), k = tallies.get(id); if (k?.of === ks.length) return k;
-		const o = {of: ks.length, n: 0, c: {}, e: 0, t: {}, fed: []};
+		const o = {n: 0, c: {}, e: 0, t: {}, fed: [], ...structuredClone(S.pets?.[id]?.base || {}), of: ks.length}; // (base: what it had been fed when it was given to you)
 		for (const m of ks) { const [ts, p, b, c, h, e, , by] = m.split(' '); if (p === id) { if (by) (o.theirs ||= []).push([b, +c, decodeURIComponent(by)]); eat(o, {b, c: +c, h: h === '-' ? '' : h, e: e[0] === '0' ? 0 : e[0], l: e[1], ts: +ts}); o.last = Math.max(o.last || 0, +m.split(' ')[0]) } }
 		tallies.set(id, o); return o;
 	}
@@ -2239,7 +2341,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		for (const p of pets()) {
 			if (!p.born) {
 				if (!hall) continue;
-				const [px, pz] = SPOTS[(p.id.slice(1) - 1) % SPOTS.length], ready = clock() >= p.hatch, o = add({p, egg: true, ready, x: px, z: pz, ry: Math.atan2(-px, 5 - pz)}, {name: 'An egg', sub: ready ? 'It’s cracking!' : p.hatch - clock() < 24 * HOUR ? 'Something’s moving in it' : 'Warm, and quiet', verb: ready ? 'See what it is' : 'Keep it warm', act: () => ready || clock() >= p.hatch ? hatch(p) : (o.joy = performance.now() + 1500, wake())});
+				const [px, pz] = SPOTS[(p.id.slice(1) - 1) % SPOTS.length], ready = clock() >= p.hatch, o = add({p, egg: true, ready, x: px, z: pz, ry: Math.atan2(-px, 5 - pz)}, {name: 'An egg', sub: ready ? 'It’s cracking!' : p.hatch - clock() < 24 * HOUR ? 'Something’s moving in it' : 'Warm, and quiet', verb: ready ? 'See what it is' : 'Keep it warm', act: () => ready || clock() >= p.hatch ? hatch(p) : (o.joy = performance.now() + 1500, wake()), ...(!ready && !lab && {alt: ['Give it to a friend', () => giveAway(petGift(p))]})});
 				continue;
 			}
 			if (died(p)) continue;
@@ -2520,8 +2622,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (!el || !get()) return;
 			const p = get(), fs = food();
 			const hats = Object.keys(GOODS).filter(h => h.startsWith('h.') && (p.hat === h || hatsLeft(h) > 0));
-			body.innerHTML = chapterList(fs) + `<div class="sec">Its hat</div><div class="chips">${hats.length ? ['', ...hats].map(h => `<button class="chip${(p.hat || '') === h ? ' on' : ''}" data-hat="${h}">${h ? GOODS[h][0] : 'None'}</button>`).join('') : ''}<button class="chip" data-hats>Hats in the shop</button></div>` + '<div class="row"><button class="btn" id="nm">Rename</button>' + (with_(id)?.mode === 'you' ? '' : '<button class="btn" id="br">Bring it along</button>') + '</div>';
+			body.innerHTML = chapterList(fs) + `<div class="sec">Its hat</div><div class="chips">${hats.length ? ['', ...hats].map(h => `<button class="chip${(p.hat || '') === h ? ' on' : ''}" data-hat="${h}">${h ? GOODS[h][0] : 'None'}</button>`).join('') : ''}<button class="chip" data-hats>Hats in the shop</button></div>` + '<div class="row"><button class="btn" id="nm">Rename</button>' + (with_(id)?.mode === 'you' ? '' : '<button class="btn" id="br">Bring it along</button>') + (lab ? '' : '<button class="btn" id="gv">Give it to a friend</button>') + '</div>';
 			if (body.querySelector('#br')) body.querySelector('#br').onclick = () => { s.close(); bring(p) };
+			if (body.querySelector('#gv')) body.querySelector('#gv').onclick = () => { s.close(); giveAway(petGift(p)) };
 			body.querySelector('#nm').onclick = () => { s.close(); nameIt(p) };
 			body.querySelectorAll('[data-hat]').forEach(b => b.onclick = () => { wear(id, b.dataset.hat); draw() });
 			body.querySelector('[data-hats]').onclick = () => { s.close(); openShop('p') };
