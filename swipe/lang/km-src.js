@@ -12,7 +12,7 @@ i18n.add({
 	'Friends: see how far they’ve read': 'មិត្តភក្តិ៖ មើលថាពួកគេអានដល់ណា',
 	'Settings': 'ការកំណត់', 'Close': 'បិទ',
 	// A card
-	'Like': 'ចូលចិត្ត', 'Like it: saved, as a double tap does. Hold it: your categories': 'ចូលចិត្ត៖ រក្សាទុក ដូចចុចពីរដង។ ចុចឲ្យជាប់៖ ប្រភេទរបស់អ្នក',
+	'Like': 'ចូលចិត្ត', 'Like it: saved, as a double tap does. Hold it: who likes it, and your categories': 'ចូលចិត្ត៖ រក្សាទុក ដូចចុចពីរដង។ ចុចឲ្យជាប់៖ អ្នកដែលចូលចិត្តវា និងប្រភេទរបស់អ្នក',
 	'Listen': 'ស្តាប់', 'Pause': 'ផ្អាក', 'Listen (it reads on by itself)': 'ស្តាប់ (វាអានបន្តដោយខ្លួនឯង)',
 	'Record it (read it aloud)': 'ថតវា (អានឮៗ)', 'Comments and commentaries': 'មតិ និងសេចក្តីអធិប្បាយ',
 	'Edit': 'កែ', 'Correct it': 'កែវា', 'Share': 'ចែករំលែក',
@@ -232,7 +232,7 @@ i18n.add({
 	'Rename': 'ប្តូរឈ្មោះ', 'Delete the room': 'លុបបន្ទប់', 'Hide it from friends': 'លាក់ពីមិត្តភក្តិ', 'Let friends see it': 'ឲ្យមិត្តភក្តិមើលឃើញ', 'Friends who visit see this room': 'មិត្តភក្តិដែលមកលេងមើលឃើញបន្ទប់នេះ', 'Only you see this room': 'មានតែអ្នកទេដែលមើលឃើញបន្ទប់នេះ',
 	'Delete this room? Its verses stay saved; what you wrote for it goes.': 'លុបបន្ទប់នេះ? ខរបស់វានៅតែរក្សាទុក ប៉ុន្តែអ្វីដែលអ្នកបានសរសេរសម្រាប់វានឹងត្រូវលុប។', 'To put a verse here: find it above, or hold Like while you’re reading it.': 'ដើម្បីដាក់ខមួយនៅទីនេះ៖ ស្វែងរកវានៅខាងលើ ឬចុចឲ្យជាប់លើ ចូលចិត្ត ពេលអ្នកកំពុងអានវា។',
 	// A chapter's views
-	'Views · {x}': 'ការមើល · {x}', 'You’ve read it': 'អ្នកបានអានវា', 'You haven’t read it yet': 'អ្នកមិនទាន់បានអានវាទេ', 'once': 'ម្តង', '{n} times': '{n} ដង', 'None of your friends yet': 'មិនទាន់មានមិត្តភក្តិណាម្នាក់ទេ', 'before views were counted': 'មុនពេលចាប់ផ្តើមរាប់',
+	'You’ve read it': 'អ្នកបានអានវា', 'You haven’t read it yet': 'អ្នកមិនទាន់បានអានវាទេ', 'once': 'ម្តង', '{n} times': '{n} ដង', 'None of your friends yet': 'មិនទាន់មានមិត្តភក្តិណាម្នាក់ទេ', 'before views were counted': 'មុនពេលចាប់ផ្តើមរាប់',
 	'view of this chapter': 'ដងដែលគេមើលជំពូកនេះ', 'views of this chapter': 'ដងដែលគេមើលជំពូកនេះ', 'Your friends who’ve been in this chapter': 'មិត្តភក្តិដែលបានមើលជំពូកនេះ',
 	// Searching
 	'John 3:16, or words to find': 'យ៉ូហាន 3:16 ឬពាក្យដែលចង់រក', 'No verse has that.': 'គ្មានខណាមានពាក្យនេះទេ។', '{n} verse': '{n} ខ', '{n} verses': '{n} ខ', '{n}+ verses': 'ជាង {n} ខ', 'not in a row, but with all those words': 'មិនជាប់គ្នា ប៉ុន្តែមានពាក្យទាំងអស់នោះ',
@@ -563,5 +563,16 @@ i18n.add({
 	'This month': 'ខែនេះ',
 	'All time': 'គ្រប់ពេល',
 	'Read here before?': 'ធ្លាប់អាននៅទីនេះឬ?',
-	'Nothing’s been read in this browser. If you read in another one, or in the installed app, sign in there too, with the same account: it’s all added together.': 'មិនទាន់មានអ្វីបានអានក្នុងកម្មវិធីរុករកនេះទេ។ បើអ្នកធ្លាប់អានក្នុងកម្មវិធីរុករកផ្សេង ឬក្នុងកម្មវិធីដែលបានដំឡើង សូមចូលគណនីដដែលនៅទីនោះដែរ៖ ទាំងអស់នឹងបញ្ចូលគ្នា។'
+	'Nothing’s been read in this browser. If you read in another one, or in the installed app, sign in there too, with the same account: it’s all added together.': 'មិនទាន់មានអ្វីបានអានក្នុងកម្មវិធីរុករកនេះទេ។ បើអ្នកធ្លាប់អានក្នុងកម្មវិធីរុករកផ្សេង ឬក្នុងកម្មវិធីដែលបានដំឡើង សូមចូលគណនីដដែលនៅទីនោះដែរ៖ ទាំងអស់នឹងបញ្ចូលគ្នា។',
+	'Likes and views · {x}': 'ការចូលចិត្ត និងការមើល · {x}',
+	'Who likes it': 'អ្នកដែលចូលចិត្តវា',
+	'Your categories': 'ប្រភេទរបស់អ្នក',
+	'Views': 'ការមើល',
+	'{n} person likes it': 'មនុស្ស {n} នាក់ចូលចិត្តវា',
+	'{n} people like it': 'មនុស្ស {n} នាក់ចូលចិត្តវា',
+	'Nobody yet': 'មិនទាន់មាននរណាទេ',
+	'and {n} other': 'និងអ្នកដទៃ {n} នាក់',
+	'and {n} others': 'និងអ្នកដទៃ {n} នាក់',
+	'Couldn’t load who': 'មិនអាចបង្ហាញឈ្មោះបានទេ',
+	'Your friends see when you like or highlight a verse. Everyone else sees only how many do.': 'មិត្តភក្តិរបស់អ្នកឃើញពេលអ្នកចូលចិត្ត ឬគូសពណ៌ខមួយ។ អ្នកដទៃឃើញតែចំនួនប៉ុណ្ណោះ។'
 });

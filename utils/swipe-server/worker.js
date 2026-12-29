@@ -68,6 +68,8 @@
 //   POST /v1/tagreview {tag, ok} (signed in): a friend's tagging approved or not; a change to yours taken (yours becomes it) or not
 //   GET  /v1/viewers?b=gen&c=1 (signed in) -> [{name, picture, day}]: which of your friends have been in it (day: when
 //                                     they last did, theirs; null: read before views were counted)
+//   GET  /v1/likers?b=gen&c=1&v1=1&v2=3 (signed in) -> {people: [{name, picture, ts, mine}], others}: who likes any of these
+//                                     verses: you and your friends; others: how many more
 //   GET  /v1/collabs -> [{id, name, lang, base, full, refs, who, by, ts, verses, mine, can, people}]: the translations made together (the newest
 //                                     first): each verse anyone's translation of it, as a correction (POST /v1/edit, tr: its id), the
 //                                     most approved shown; base: the translation it's made from (its file, the app's)
@@ -415,6 +417,16 @@ export default {
 				const r = await db.prepare(`SELECT u.name, u.picture, x.day FROM follows f CROSS JOIN chapter_viewed x ON x.who = f.whom AND x.b = ?2 AND x.c = ?3 JOIN users u ON u.id = f.whom
 					WHERE f.who = ?1 ORDER BY x.day DESC LIMIT 200`).bind(user.id, b, c).all();
 				return json(req, r.results);
+			}
+			if (req.method === 'GET' && url.pathname === '/v1/likers') { // Who likes a passage (or verses of it): you and your friends by name, the rest counted
+				if (!user) return bad(req, 'Sign in first', 401);
+				const b = url.searchParams.get('b'), [c, v1, v2] = ['c', 'v1', 'v2'].map(k => +url.searchParams.get(k));
+				if (!BOOKS.has(b) || ![c, v1, v2].every(x => int(x))) return bad(req, 'Which verses?');
+				const r = await db.prepare(`SELECT l.device = ?1 AS mine, u.id IS NOT NULL AS known, u.name, u.picture, MAX(l.ts) AS ts FROM passage_likes l
+					LEFT JOIN users u ON u.id = l.device AND (u.id = ?1 OR EXISTS (SELECT 1 FROM follows f WHERE f.who = ?1 AND f.whom = l.device))
+					WHERE l.b = ?2 AND l.c = ?3 AND l.v1 <= ?5 AND l.v2 >= ?4 GROUP BY l.device ORDER BY mine DESC, 5 DESC`).bind(user.id, b, c, v1, v2).all();
+				const known = r.results.filter(x => x.known);
+				return json(req, {people: known.slice(0, 200).map(({name, picture, ts, mine}) => ({name, picture, ts, mine: !!mine})), others: r.results.length - known.length});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/collabs') { // The translations made together
 				const r = await db.prepare(`SELECT x.id, x.name, x.lang, x.base, x.full, x.refs, x.who, x.ts, u.name AS by, x.owner = ?1 AS mine, ${CAN} AS can,

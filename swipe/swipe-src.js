@@ -643,7 +643,7 @@ function fileIn(id, x, on) {
 }
 function saveToo(x) { if (!savedRead()[likeKey(x)]) { remember(x, ownTrack('read')); setLike(x, true); persist() } }
 const newer = (a = {}, z = {}) => { const t = x => typeof x === 'number' ? Math.abs(x) : x?.ts || 0, o = {...a}; for (const k in z) if (!(k in o) || t(z[k]) > t(o[k])) o[k] = z[k]; return o };
-// Which it's under (hold Like; or tap what's said when it's saved)
+// Which it's under (hold Like, Your categories; or tap what's said when it's saved)
 function openCats(x, done) {
 	const s = sheet('Save under', '<div class="cats"></div>', {onclose: () => done?.()}), body = s.querySelector('.cats');
 	const draw = () => {
@@ -1494,12 +1494,12 @@ async function passageEl(card) {
 		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
 		<div class="caption">
 			<div class="hlbar">${[...HL, 'x'].map(c => `<button class="sw" data-c="${c}" title="${c === 'x' ? 'Eraser' : 'This colour'}">${c === 'x' ? '⌫' : ''}</button>`).join('')}<button class="done">Done</button></div>
-			${card.reason ? `<span class="why">${esc(card.reason)}</span>` : ''}
+			${card.reason && (card.review || card.rec || card.from) ? `<span class="why">${esc(card.reason)}</span>` : ''}
 			<div class="metarow"><div class="meta"></div></div>
 			${card.rec ? `<div class="voices"></div><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
 		</div>
 		<div class="rail">
-			<button class="lk" title="Like it: saved, as a double tap does. Hold it: your categories">${ICON.heart}<span>Like</span></button>
+			<button class="lk" title="Like it: saved, as a double tap does. Hold it: who likes it, and your categories">${ICON.heart}<span>Like</span></button>
 			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself). Hold it: speed, repeat, a sleep timer, whose voice">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
 			<button class="rec" title="Record it (read it aloud)"${card.rec ? ' hidden' : ''}>${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
@@ -1523,7 +1523,7 @@ async function passageEl(card) {
 	el.querySelectorAll('.sw').forEach(x => x.onclick = () => { S.hlColor = x.dataset.c; persist(); hlSet() });
 	el.querySelector('.hlbar .done').onclick = () => { hlMode = false; hlSet(); fitText(el, card) };
 	hlSet();
-	holdable(el.querySelector('.lk'), () => S.liked[likeKey(card)] ? unsave(card) : saveHere(), () => openCats(card));
+	holdable(el.querySelector('.lk'), () => S.liked[likeKey(card)] ? unsave(card) : saveHere(), () => openViews(card));
 	holdable(el.querySelector('.tts'), () => speech.toggle(), () => openListen(card));
 	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
 	if (card.rec) recordHere(el, card);
@@ -1621,7 +1621,7 @@ async function tagEl(card) {
 			${R ? await refsHtml(b, c, v, path) : ''}
 			<div class="tg-orig scroll" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
-		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="metarow"><div class="meta"></div></div></div>
+		<div class="caption"><div class="metarow"><div class="meta"></div></div></div>
 		${R ? '<div class="judge"><button class="no">✗ Reject</button><button class="skip">Change</button><button class="yes">✓ Approve</button></div>' : ''}
 		${R ? '<div class="stamp yes">Approve</div><div class="stamp no">Reject</div>' : trailStamps()}`;
 	bindSeg(el); el.querySelector('.tn')?.addEventListener('click', () => openTnotes(card));
@@ -1961,26 +1961,42 @@ async function fillCounts(el, card) {
 		bindAud(el.querySelector('.voices'));
 		return;
 	}
-	const m = el.querySelector('.meta'); // (just the views; tapped: how many times you've read it, which friends have seen it)
+	const m = el.querySelector('.meta'); // (just the views; tapped: who likes it, how many times you've read it, which friends have seen it)
 	m.innerHTML = social.shared() && s.views != null ? `<button class="vw">${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}</button>` : '';
-	m.querySelector('.vw')?.addEventListener('click', () => openViews(card, s.views));
+	m.querySelector('.vw')?.addEventListener('click', () => openViews(card));
 }
-// A passage's: its chapter's views, how many times you've read it, and which of your friends have been in the chapter (and when)
-async function openViews(card, n) {
-	const {b, c, v1, v2} = card, t = Math.min(...versesOf(b, c).filter(v => v >= v1 && v <= v2).map(v => timesRead(b, c, v)), Infinity);
-	const s = sheet(`Views · ${esc(bookName(b))} ${c}`, `<div class="set">
-		<p><b>${n.toLocaleString()}</b> <span>${n === 1 ? 'view of this chapter' : 'views of this chapter'}</span></p>
-		<p><b translate="no">${refText(b, c, v1, v2)}</b> · ${t && t < Infinity ? `<span>You’ve read it</span> <b>${t === 1 ? 'once' : `${t} times`}</b>` : '<span>You haven’t read it yet</span>'}</p>
+// A passage's likes and views (its views tapped, or the heart held): who of your friends likes it, and how many others; its
+// chapter's views, how many times you've read it, and which of your friends have been in the chapter (and when)
+async function openViews(card) {
+	const {b, c, v1, v2} = card, t = Math.min(...versesOf(b, c).filter(v => v >= v1 && v <= v2).map(v => timesRead(b, c, v)), Infinity), ref = refText(b, c, v1, v2);
+	const s = sheet(`Likes and views · ${esc(bookName(b))} ${c}`, `<div class="set">
+		<h4><span>Who likes it</span> · <span translate="no">${ref}</span></h4><div class="rows" id="lwho"><p class="legend">Loading…</p></div>
+		<div class="row"><button class="btn" id="lcat">Your categories</button></div>
+		<h4>Views</h4><p id="vn" hidden></p>
+		<p><b translate="no">${ref}</b> · ${t && t < Infinity ? `<span>You’ve read it</span> <b>${t === 1 ? 'once' : `${t} times`}</b>` : '<span>You haven’t read it yet</span>'}</p>
 		<h4>Your friends who’ve been in this chapter</h4><div class="rows" id="vwho"><p class="legend">Loading…</p></div></div>`);
-	const box = s.querySelector('#vwho');
-	if (!S.auth) return box.innerHTML = '<p class="legend">Sign in (Settings) to see which of your friends have.</p>';
-	try {
-		const r = await net(`${server()}/v1/viewers?b=${b}&c=${c}`, {headers: authed()});
-		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
-		const fs = await r.json(), day = d => !d ? 'before views were counted' : d === today() ? 'today' : d === today(1) ? 'yesterday' : new Date(d + 'T12:00').toLocaleDateString();
-		box.innerHTML = fs.map(f => `<div class="trrow">${f.picture ? `<img class="me" src="${esc(f.picture)}" alt="" referrerpolicy="no-referrer">` : `<span class="av" style="background:hsl(${hue(f.name)} 55% 48%)">${esc((f.name || '?')[0].toUpperCase())}</span>`}<span class="nm"><b>${esc(f.name || 'Anonymous')}</b><small>${day(f.day)}</small></span></div>`).join('')
-			|| '<p class="legend">None of your friends yet</p>';
-	} catch (e) { box.innerHTML = `<p class="legend">Couldn’t load them${e.offline ? ': no connection' : ''}</p>` }
+	const $s = x => s.querySelector(x), note = x => `<p class="legend">${x}</p>`;
+	$s('#lcat').onclick = () => { s.close(); openCats(card) };
+	const get = async q => { const r = await net(`${server()}/v1/${q}`, {headers: authed()}); if (!r.ok) throw new Error(r.status); return r.json() };
+	const day = d => !d ? 'before views were counted' : d === today() ? 'today' : d === today(1) ? 'yesterday' : new Date(d + 'T12:00').toLocaleDateString();
+	const row = (f, more) => `<div class="trrow">${f.picture ? `<img class="me" src="${esc(f.picture)}" alt="" referrerpolicy="no-referrer">` : `<span class="av" style="background:hsl(${hue(f.name || '')} 55% 48%)">${esc((f.name || '?')[0].toUpperCase())}</span>`}<span class="nm"><b${f.mine ? '' : ' translate="no"'}>${f.mine ? 'You' : esc(f.name || 'Anonymous')}</b><small>${more}</small></span></div>`;
+	const likes = async () => {
+		const x = await social.of(card).catch(() => ({likes: 0}));
+		if (x.views != null) { $s('#vn').hidden = false; $s('#vn').innerHTML = `<b>${x.views.toLocaleString()}</b> <span>${x.views === 1 ? 'view of this chapter' : 'views of this chapter'}</span>` }
+		const some = n => note(n ? `${n.toLocaleString()} ${n === 1 ? 'person likes it' : 'people like it'}` : 'Nobody yet');
+		if (!S.auth) return $s('#lwho').innerHTML = some(x.likes) + note('Sign in (Settings) to see which of your friends have.');
+		try {
+			const {people, others} = await get(`likers?b=${b}&c=${c}&v1=${v1}&v2=${v2}`);
+			$s('#lwho').innerHTML = (people.length ? people.map(f => row(f, day(new Date(f.ts).toLocaleDateString('en-CA')))).join('') + (others ? note(`and ${others.toLocaleString()} ${others === 1 ? 'other' : 'others'}`) : '') : some(others))
+				+ note('Your friends see when you like or highlight a verse. Everyone else sees only how many do.');
+		} catch (e) { $s('#lwho').innerHTML = some(x.likes) + note('Couldn’t load who') }
+	};
+	const seen = async () => {
+		if (!S.auth) return $s('#vwho').innerHTML = note('Sign in (Settings) to see which of your friends have.');
+		try { $s('#vwho').innerHTML = (await get(`viewers?b=${b}&c=${c}`)).map(f => row(f, day(f.day))).join('') || note('None of your friends yet') }
+		catch (e) { $s('#vwho').innerHTML = note(`Couldn’t load them${e.offline ? ': no connection' : ''}`) }
+	};
+	await Promise.all([likes(), seen()]);
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
 async function notesFor(card) {
@@ -2423,7 +2439,7 @@ async function visit(x, who) {
 	const m = x.kind === 'tag' ? 'tag' : 'read';
 	if ((S.view || 'read') !== m) { useTrack(m); S.view = m; tabs() }
 	S.mode = x.b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? x.b : null; S.streak = S.bored = 0;
-	const card = {kind: 'passage', b: x.b, c: x.c, v1: x.v1, v2: x.v2, reason: `${who} · ${KINDS[x.kind][2]}`};
+	const card = {kind: 'passage', b: x.b, c: x.c, v1: x.v1, v2: x.v2, from: true, reason: `${who} · ${KINDS[x.kind][2]}`};
 	await show(card, 'in-book');
 	const tr = activeTexts().find(t => noteKey(t.path) === x.tr)?.path;
 	(x.re?.startsWith('n') ? openEdit : {comment: openComments, recording: openRecord, edit: openEdit}[x.kind])?.(card, tr); // (a reply to a flag: where the flag is)
