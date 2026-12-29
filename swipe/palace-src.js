@@ -1177,9 +1177,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			sign(N_, 0, Math.max(2.75, Math.min(H - .55, 3.1)), 2.9, .64, bookName(key), P.sub, true);
 		} else if (key !== 'hall') {
 			door(S_, 0, 'hall', 'The great hall', '', 45, true, true);
-			(wing < 0 ? myCats() : booksOf(wing)).forEach((b, j) => { const z = rz - 2.4 - (j >> 1) * 3.4, w = j % 2 ? E_ : W_; (wing < 0 ? mineDoor : book)(w, z * w.az, b) });
+			// (up the left side and back down the right: as the rooms join, the one before to the left as you go in, the next to the right)
+			(wing < 0 ? myCats() : booksOf(wing)).forEach((b, j, xs) => { const up = Math.ceil(xs.length / 2), z = rz - 2.4 - (j < up ? j : xs.length - 1 - j) * 3.4, w = j < up ? W_ : E_; (wing < 0 ? mineDoor : book)(w, z * w.az, b) });
 			sign(N_, 0, 3.4, 3.4, .75, P.name, '', true);
-		} else WINGS.forEach(([name], i) => { const own = !i && (!guest || myCats().length); if (own) door(N_, 2.1, 'mine', guest ? `${guest.name}’s own wing` : 'Your own wing', myCats().length ? `${myCats().length} room${myCats().length === 1 ? '' : 's'}` : 'Rooms you name', 200, false, myCats().reduce((n, c) => n + (guest && isShut('my:' + c.id) ? 0 : onWalls('my:' + c.id)), 0) / 12); const bs = booksOf(i), s = bs.reduce((n, b) => n + share(b), 0) / bs.length; door(P.walls[(4 + 8 - i) % 8], own ? -2.1 : 0, 'w' + i, name, `${Math.floor(s * 100)}% read`, 30 + i * 45, s >= 1, Math.sqrt(bs.reduce((n, b) => n + (guest && isShut(b) ? 0 : share(b) ** 2), 0) / bs.length)) }); // (one book well read among many: worth a visit)
+		} else WINGS.forEach(([name], i) => { const own = !i && (!guest || myCats().length); if (own) door(N_, -2.1, 'mine', guest ? `${guest.name}’s own wing` : 'Your own wing', myCats().length ? `${myCats().length} room${myCats().length === 1 ? '' : 's'}` : 'Rooms you name', 200, false, myCats().reduce((n, c) => n + (guest && isShut('my:' + c.id) ? 0 : onWalls('my:' + c.id)), 0) / 12); const bs = booksOf(i), s = bs.reduce((n, b) => n + share(b), 0) / bs.length; door(P.walls[(4 + 8 - i) % 8], own ? 2.1 : 0, 'w' + i, name, `${Math.floor(s * 100)}% read`, 30 + i * 45, s >= 1, Math.sqrt(bs.reduce((n, b) => n + (guest && isShut(b) ? 0 : share(b) ** 2), 0) / bs.length)) }); // (one book well read among many: worth a visit)
 
 		// The floor, and the ground past it
 		const corners = P.walls.map(w => on(w, w.half, 0)); // (the one before each wall)
