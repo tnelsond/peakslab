@@ -393,8 +393,17 @@ async function askNotes() {
 
 // ---- Where you are ----
 const chaptersOf = b => primary(b)?.books.get(b) || [];
-const versesOf = (b, c) => (primary(b)?.chapters.get(b + ' ' + c) || []).map(v => v[0]);
-const totalVerses = b => chaptersOf(b).reduce((n, c) => n + versesOf(b, c).length, 0);
+// (a chapter's verses, listed once: what's asked of every chapter at each swipe. seen: {the ranges read: how many of them it has}, counted
+// once too, the last few: reading and tagging each have their own)
+const NONE = [], listed = new WeakMap();
+const chapOf = (t, b, c) => {
+	const x = t?.chapters.get(b + ' ' + c);
+	if (!x) return null;
+	if (!listed.has(x)) listed.set(x, {vs: Object.freeze(x.map(v => v[0])), seen: new Map()});
+	return listed.get(x);
+};
+const versesOf = (b, c) => chapOf(primary(b), b, c)?.vs || NONE;
+const totalVerses = b => { const t = primary(b); return chaptersOf(b).reduce((n, c) => n + t.chapters.get(b + ' ' + c).length, 0) };
 const refText = (b, c, v1, v2) => `${c}:${v1}${v2 > v1 ? '–' + v2 : ''}`;
 // What you've read: each book's chapters' verses, as ranges ("1-5,8")
 const expand = s => (s || '').split(',').filter(Boolean).flatMap(r => { const [a, z = a] = r.split('-').map(Number); return Array.from({length: z - a + 1}, (_, i) => a + i) });
@@ -457,7 +466,17 @@ const restart = (...bs) => { for (const b of bs) { for (const c in S.read[b]) fo
 const timesRead = (b, c, v) => new Set(expand(S.read[b]?.[c])).has(v) ? 1 + (S.again[`${b} ${c}:${v}`] || 0) : 0;
 // How many times you've read all of a book
 const timesBook = (b, st = S) => { let n = 1e9; for (const c of chaptersOf(b)) { const set = new Set(expand(st.read?.[b]?.[c])); for (const v of versesOf(b, c)) if (!(n = Math.min(n, set.has(v) + (st.again?.[`${b} ${c}:${v}`] || 0)))) return 0 } return n < 1e9 ? n : 0 };
-const readCount = (b, st = S) => Object.entries(st.read?.[b] || {}).reduce((n, [c, r]) => n + expand(r).filter(v => versesOf(b, +c).includes(v)).length, 0);
+function readCount(b, st = S) {
+	const t = primary(b), read = st.read?.[b];
+	let n = 0;
+	for (const c in read) {
+		const x = chapOf(t, b, c), r = read[c];
+		if (!x) continue;
+		if (!x.seen.has(r)) { if (x.seen.size > 3) x.seen.clear(); const has = new Set(expand(r)); x.seen.set(r, x.vs.filter(v => has.has(v)).length) }
+		n += x.seen.get(r);
+	}
+	return n;
+}
 const isDone = (b, st = S) => { const t = totalVerses(b); return t > 0 && readCount(b, st) >= t };
 const pct = b => { const t = totalVerses(b); return t ? +(tally().count(b) * 100 / t).toFixed(1) : 0 }; // (a book's ring: of what the tab you're in counts)
 const bibleTotal = (st = S) => { let r = 0, t = 0; for (const b of order()) if (has(b)) { r += readCount(b, st); t += totalVerses(b) } return t ? r * 100 / t : 0 };
@@ -760,8 +779,20 @@ async function loadRecorded() {
 	rec = {tr, any, mine, others, list};
 }
 const recorded = (b, c, v) => { const x = `${b} ${c}:${v}`; if (rec.mine.has(x)) return; rec.any.add(x); rec.mine.add(x) };
+// A set of verses ("gen 1:3") by chapter, sorted out again only when it's grown: {"gen 1": [3]}
+const byChapter = (() => {
+	const kept = new WeakMap();
+	return m => {
+		if (kept.get(m)?.n !== m.size) {
+			const by = new Map();
+			for (const x of m) { const i = x.indexOf(':'), k = x.slice(0, i); (by.get(k) || by.set(k, []).get(k)).push(+x.slice(i + 1)) }
+			kept.set(m, {n: m.size, by});
+		}
+		return kept.get(m).by;
+	};
+})();
 // What progress counts: in Record, the verses you've recorded (of its translation's books); else what you've read
-const tally = () => S.view === 'record' && rec.tr ? {word: 'recorded', doing: 'Recording', yours: 'Your recording', verb: 'record', tr: rec.tr, ...progressOf((b, c) => { const m = solo('record') ? rec.mine : rec.any; return versesOf(b, c).filter(v => m.has(`${b} ${c}:${v}`)) }, CANON.filter(b => texts.get(rec.tr)?.books.has(b)))}
+const tally = () => S.view === 'record' && rec.tr ? {word: 'recorded', doing: 'Recording', yours: 'Your recording', verb: 'record', tr: rec.tr, ...progressOf((b, c) => byChapter(solo('record') ? rec.mine : rec.any).get(`${b} ${c}`) || [], CANON.filter(b => texts.get(rec.tr)?.books.has(b)))}
 	: S.view === 'edits' && proofText() ? proofTally(proofText().path)
 	: S.view === 'comment' && proofText() ? {word: 'commented on', doing: 'Writing about', yours: 'Your commentary', verb: 'comment on', tr: proofText().path, ...progressOf(commentedIn)}
 	: {word: S.track === 'tag' ? 'tagged' : 'read', has: (b, c, v) => readIn(b, c).has(v), books: order().filter(has), count: b => S.track === 'tag' && !solo('tag') ? chaptersOf(b).reduce((n, c) => { const r = readIn(b, c); return r.size ? n + versesOf(b, c).filter(v => r.has(v)).length : n }, 0) : readCount(b), chap: chapRead};
