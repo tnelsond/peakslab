@@ -1524,7 +1524,7 @@ async function passageEl(card) {
 	el.querySelectorAll('.sw').forEach(x => x.onclick = () => { S.hlColor = x.dataset.c; persist(); hlSet() });
 	el.querySelector('.hlbar .done').onclick = () => { hlMode = false; hlSet(); fitText(el, card) };
 	hlSet();
-	holdable(el.querySelector('.lk'), () => S.liked[likeKey(card)] ? unsave(card) : saveHere(), () => openViews(card));
+	holdable(el.querySelector('.lk'), () => S.liked[likeKey(card)] ? unsave(card) : saveHere(), () => openLikes(card, true));
 	holdable(el.querySelector('.tts'), () => speech.toggle(), () => openListen(card));
 	el.querySelector('.fresh')?.addEventListener('click', () => readNew(card));
 	if (card.rec) recordHere(el, card);
@@ -1964,17 +1964,16 @@ async function fillCounts(el, card) {
 	}
 	const m = el.querySelector('.meta'); // (just the views; tapped: who likes it, how many times you've read it, which friends have seen it)
 	m.innerHTML = social.shared() && s.views != null ? `<button class="vw">${s.views.toLocaleString()} view${s.views === 1 ? '' : 's'}</button>` : '';
-	m.querySelector('.vw')?.addEventListener('click', () => openViews(card));
+	m.querySelector('.vw')?.addEventListener('click', () => openLikes(card));
 }
-// A passage's likes and views (its views tapped, or the heart held): who of your friends likes it, and how many others; its
-// chapter's views, how many times you've read it, and which of your friends have been in the chapter (and when)
-async function openViews(card) {
+// Who likes a passage: which of your friends, and how many others. Above that, the heart held (heart): your categories; its
+// views tapped: its chapter's, how many times you've read it, and which of your friends have been in the chapter (and when)
+async function openLikes(card, heart) {
 	const {b, c, v1, v2} = card, t = Math.min(...versesOf(b, c).filter(v => v >= v1 && v <= v2).map(v => timesRead(b, c, v)), Infinity), ref = refText(b, c, v1, v2);
-	const s = sheet(`Likes and views · ${esc(bookName(b))} ${c}`, `<div class="set">
-		<h4>Your categories</h4><div class="cats" id="lcat"></div>
-		<h4>Views</h4><p id="vn" hidden></p>
+	const s = sheet(heart ? 'Like' : `Views · ${esc(bookName(b))} ${c}`, `<div class="set">
+		${heart ? '<h4>Your categories</h4><div class="cats" id="lcat"></div>' : `<p id="vn" hidden></p>
 		${t && t < Infinity ? `<p><b translate="no">${ref}</b> · <span>You’ve read it</span> <b>${t === 1 ? 'once' : `${t} times`}</b></p>` : ''}
-		<h4>Your friends who’ve been in this chapter</h4><div class="rows" id="vwho"><p class="legend">Loading…</p></div>
+		<h4>Your friends who’ve been in this chapter</h4><div class="rows" id="vwho"><p class="legend">Loading…</p></div>`}
 		<h4><span>Who likes it</span> · <span translate="no">${ref}</span></h4><div class="rows" id="lwho"><p class="legend">Loading…</p></div></div>`);
 	const $s = x => s.querySelector(x), note = x => `<p class="legend">${x}</p>`;
 	const get = async q => { const r = await net(`${server()}/v1/${q}`, {headers: authed()}); if (!r.ok) throw new Error(r.status); return r.json() };
@@ -1982,7 +1981,7 @@ async function openViews(card) {
 	const row = (f, more) => `<div class="trrow">${f.picture ? `<img class="me" src="${esc(f.picture)}" alt="" referrerpolicy="no-referrer">` : `<span class="av" style="background:hsl(${hue(f.name || '')} 55% 48%)">${esc((f.name || '?')[0].toUpperCase())}</span>`}<span class="nm"><b${f.mine ? '' : ' translate="no"'}>${f.mine ? 'You' : esc(f.name || 'Anonymous')}</b><small>${more}</small></span></div>`;
 	const likes = async () => {
 		const x = await social.of(card).catch(() => ({likes: 0}));
-		if (x.views != null) { $s('#vn').hidden = false; $s('#vn').innerHTML = `<b>${x.views.toLocaleString()}</b> <span>${x.views === 1 ? 'view of this chapter' : 'views of this chapter'}</span>` }
+		if (!heart && x.views != null) { $s('#vn').hidden = false; $s('#vn').innerHTML = `<b>${x.views.toLocaleString()}</b> <span>${x.views === 1 ? 'view of this chapter' : 'views of this chapter'}</span>` }
 		const some = n => note(n ? `${n.toLocaleString()} ${n === 1 ? 'person likes it' : 'people like it'}` : 'Nobody yet');
 		if (!S.auth) return $s('#lwho').innerHTML = some(x.likes) + note('Sign in (Settings) to see which of your friends have.');
 		try {
@@ -1996,8 +1995,8 @@ async function openViews(card) {
 		try { $s('#vwho').innerHTML = (await get(`viewers?b=${b}&c=${c}`)).map(f => row(f, day(f.day))).join('') || note('None of your friends yet') }
 		catch (e) { $s('#vwho').innerHTML = note(`Couldn’t load them${e.offline ? ': no connection' : ''}`) }
 	};
-	catsIn($s('#lcat'), card, false, () => liking.then(likes)); // (put in one: liked too)
-	await Promise.all([likes(), seen()]);
+	if (heart) catsIn($s('#lcat'), card, false, () => liking.then(likes)); // (put in one: liked too)
+	await Promise.all([likes(), heart || seen()]);
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
 async function notesFor(card) {
