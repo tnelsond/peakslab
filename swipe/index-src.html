@@ -99,9 +99,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 .refbtn small { opacity: .75; font-size: 14px }
 .refbtn i { font-style: normal; opacity: .8 } .refbtn i svg { width: 15px; height: 15px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round }
 .prog { display: flex; gap: 10px; margin: 2px 0 10px }
-.under { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px } .under:empty { display: none } /* (under the reference: to the chapter's start; read before) */
-.start { border: 0; background: #0005; color: #fff; border-radius: 999px; padding: 8px 12px; font: 700 13px/1 system-ui, sans-serif; opacity: .85 }
-.seen { display: flex; align-items: center; gap: 10px; font: 700 13px/1 system-ui, sans-serif; color: #8ef0b4 }
+.seen { display: flex; align-items: center; gap: 10px; margin-top: 8px; font: 700 13px/1 system-ui, sans-serif; color: #8ef0b4 }
 .seen .fresh { border: 0; background: #fff; color: #111; border-radius: 999px; padding: 7px 14px; font: 800 13px/1 system-ui, sans-serif; text-shadow: none; box-shadow: 0 2px 10px #0006 }
 .card.was-read .card-body { color: #e9e9ee } /* (read: a softer white, its shadow as deep: still easy to read) */
 .pb { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 5px; font: 600 10.5px/1 system-ui, sans-serif }
@@ -386,7 +384,9 @@ details.lang .chips { padding: 6px 0 4px }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
 .row input { flex: 1; min-width: 180px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; background: var(--soft); color: var(--text) }
 .btn { border: 1px solid var(--line); background: var(--soft); color: var(--text); border-radius: 10px; padding: 7px 12px; font-size: 14px }
-.btn.warn { color: #e0483b }
+.btn.warn { color: #e0483b } .btn:disabled { opacity: .45 }
+.wipes label { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer } .wipes input { appearance: none; width: 22px; height: 22px; flex: none; margin: 0; border: 2px solid var(--text); border-radius: 6px; display: grid; place-content: center; opacity: .55 } .wipes input:checked { background: var(--accent); border-color: var(--accent); opacity: 1 } .wipes input:checked::after { content: '✓'; color: #fff; font: 900 15px/1 system-ui, sans-serif } .wipes em { display: block; font-style: normal; font-size: 13px; opacity: .7; margin-top: 2px } .wipes small { opacity: .6 }
+.wipe-go { padding: 10px 16px; margin: 0; border-top: 1px solid var(--line); justify-content: space-between }
 .row .me { width: 32px; height: 32px; border-radius: 50%; object-fit: cover }
 .gbtn { display: grid; place-items: center; min-height: 60px; padding: 8px 0 20px }
 .named form { display: grid; gap: 8px; margin-bottom: 8px }
@@ -470,7 +470,7 @@ details.lang .chips { padding: 6px 0 4px }
 	.card:has(.refbtn) .head > * { margin: 0; pointer-events: auto }
 	.card .refbtn { grid-column: 1 / -1; order: -1; justify-self: start; max-width: calc(100% - 330px); overflow: hidden } .card .refbtn small { display: none }
 	.card .refbtn .avatar { flex: none; width: 32px; height: 32px; padding: 2px } .card .refbtn .avatar b { font-size: 9px } .card .refbtn span > b { font-size: 21px }
-	.card .seen .fresh, .card .start { padding: 5px 10px } .card .under { flex-wrap: nowrap; white-space: nowrap }
+	.card .seen .fresh { padding: 4px 10px }
 	/* (tagging: the verse on the left, the original's words on the right) */
 	.tagcard .card-body, .tagcard.rev .card-body { top: calc(env(safe-area-inset-top) + 80px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 52px); left: 20px; right: 16px }
 	.tagcard .card-body { display: grid; grid-template: auto auto minmax(0, 1fr) auto / 1fr 1.25fr; gap: 6px 16px; align-content: start }

@@ -691,8 +691,27 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			mine.again = mine.reads - mine.verses;
 		}
 	}
+	// (started over: what counted then doesn't count again: L.base, {a: for achievements, c: for colours}; a run of days, once it's broken, does)
+	const NUMS = ['streak', 'verses', 'reads', 'again', 'books', 'saved', 'marked', 'night', 'sunday', 'day', 'comments', 'recordings', 'tags', 'edits'];
+	const less = k => { const b = L.base?.[k]; if (!b || demo) return mine; if (b.streak > mine.streak) b.streak = 0; const cut = (o, z) => Object.fromEntries(Object.entries(o).map(([i, n]) => [i, typeof n === 'number' && z[i] ? Math.max(0, n - z[i]) : n])); return {...cut(mine, b), did: cut(mine.did, b.did || {})} };
+	function forget(ks) {
+		asMe(() => {
+			const on = k => ks.includes(k), pick = (o, f) => Object.fromEntries(Object.entries(o).filter(([k]) => f(k))), shop = k => k.startsWith('shop ');
+			if (on('won')) { L.seen = pick(L.seen, k => k.startsWith('c ')); L.put = pick(L.put, shop); L.queue = L.queue.filter(shop); L.bag = L.bag.filter(shop) }
+			if (on('colours')) L.seen = pick(L.seen, k => !k.startsWith('c '));
+			if (on('decor')) { L.rooms = {}; L.walls = {}; L.put = {} }
+			if (on('bought')) { L.put = pick(L.put, k => !shop(k)); L.queue = L.queue.filter(k => !shop(k)); L.bag = L.bag.filter(k => !shop(k)) }
+			if (on('pets')) { L.mourned = []; delete L.warned; tallies.clear() }
+			if (on('won') || on('colours')) L.day = null; // (chapters today: from none)
+			shares.clear(); counts.clear(); mine = null; numbers();
+			const now = {...Object.fromEntries(NUMS.map(k => [k, mine[k] || 0])), did: {...L.did}}, low = b => b && {...Object.fromEntries(NUMS.map(k => [k, Math.min(b[k] || 0, now[k])])), did: b.did};
+			L.base = {a: on('won') ? now : low(L.base?.a), c: on('colours') ? now : low(L.base?.c)};
+			L.since ||= Date.now(); save('swipe-palace', L);
+		});
+		publish(); room_ = null; if (el) redraw();
+	}
 	function feats() {
-		if (!guest) numbers();
+		if (!guest) numbers(); const mine = guest ? null : less('a');
 		return FEATS.map(([id, thing, name, count, sub, ...at]) => {
 			const key = 'hall ' + id, now = demo ? demo === 'all' ? at.length : hue(name) % (at.length + 1) : guest ? 0 : at.filter(n => mine[count] >= n).length;
 			const won = Math.max(now, !demo && K().seen[key] || 0), level = demo ? now : K().seen[key] || 0; // (earned; and given, so shown)
@@ -721,7 +740,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		['6d3a9c', 'Royal purple', '7 books finished', p => p.books >= 7], ['2f5aa8', 'Midnight blue', '3 chapters after midnight', p => p.did.night >= 3], ['4aa0c8', 'Daybreak', '3 chapters before six in the morning', p => p.did.dawn >= 3], ['2f8f80', 'Teal', '3 friends', p => p.friends >= 3],
 		['4a7a3c', 'Green pastures', '5 chapters on Sundays', p => p.did.sunday >= 5], ['8fa060', 'Olive', '14 days in a row', p => p.streak >= 14], ['4a4550', 'Ink', 'five chapters in a day', p => p.did.five], ['e0a840', 'Gold', '30 days in a row', p => p.streak >= 30],
 		['ffffff', 'White as snow', 'a chapter at Christmas', p => p.did.christmas], ['7ec8a0', 'Noonday', '3 chapters at noon', p => p.did.noon >= 3], ['e07848', 'Sunrise', 'a chapter on New Year’s Day', p => p.did.newyear], ['any', 'Every colour there is', '10 books finished', p => p.books >= 10]];
-	const paints = () => { numbers(); return PAINTS.map(([c, name, sub, test]) => ({key: 'c ' + c, c, name, sub, paint: true, won: !!test(mine)})) };
+	const paints = () => { numbers(); const mine = less('c'); return PAINTS.map(([c, name, sub, test]) => ({key: 'c ' + c, c, name, sub, paint: true, won: !!test(mine)})) };
 	const colours = () => ['f4ecd8', 'd8c4a0', '8d8a86', ...PAINTS.map(x => x[0]).filter(c => demo ? demo === 'all' || hue(c) % 2 : L.seen['c ' + c]), ...bought('c')];
 	const bought = kind => Object.values(buys()).filter(x => x.i.startsWith(kind + '.')).map(x => x.i.slice(kind.length + 1));
 	// The materials you have, of a kind (w, f, s, edge)
@@ -2650,5 +2669,5 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	document.addEventListener('visibilitychange', () => { keys.clear(); wake() });
 	// (once a sheet over it closes: drawn again)
 	new MutationObserver(() => el && wake()).observe(document.body, {childList: true});
-	return {publish, texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2]), ...Object.values(PETS).flatMap(p => [p[0], p[3]]), ...STAGES.map(s => s[1]), ...Object.values(GOODS).map(g => g[0]), ...Object.values(TUNES).flatMap(t => t.slice(0, 2)), ...Object.values(SHELVES), ...EARN.map(e => e[0])], music, shop: {open: openShop, picture, GOODS, TUNES, owns, cash, buys, tuneOf}, pet: () => ({beings, lab, food: food(), how: yours() && how(yours()), voiced: sound.n || 0, theirs: guest ? theirPets() : [], feedTheirs: n => { const d = theirPets().find(d => d.nm === n), o = beings.find(b => b.p.id === d.id) || {p: d, look: theirPet(d), hot: {name: n}}; feedTheirs(o, d) }}), openLab, openPet, labSet: f => { f(lab, tapes); enter(place_.key, null, true) }, open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
+	return {publish, forget, texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2]), ...Object.values(PETS).flatMap(p => [p[0], p[3]]), ...STAGES.map(s => s[1]), ...Object.values(GOODS).map(g => g[0]), ...Object.values(TUNES).flatMap(t => t.slice(0, 2)), ...Object.values(SHELVES), ...EARN.map(e => e[0])], music, shop: {open: openShop, picture, GOODS, TUNES, owns, cash, buys, tuneOf}, pet: () => ({beings, lab, food: food(), how: yours() && how(yours()), voiced: sound.n || 0, theirs: guest ? theirPets() : [], feedTheirs: n => { const d = theirPets().find(d => d.nm === n), o = beings.find(b => b.p.id === d.id) || {p: d, look: theirPet(d), hot: {name: n}}; feedTheirs(o, d) }}), openLab, openPet, labSet: f => { f(lab, tapes); enter(place_.key, null, true) }, open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
 })();

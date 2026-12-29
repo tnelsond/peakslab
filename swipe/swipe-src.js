@@ -1031,8 +1031,9 @@ const local = {
 		return {comments: d.comments.filter(x => x.b === b && x.c === c).map(x => ({...x, likes: d.clikes.includes(x.id) ? 1 : 0, liked: d.clikes.includes(x.id), mine: true})), likes: Object.values(likes), notes,
 			recordings: (d.recordings || []).filter(x => x.b === b && x.c === c).map(x => ({...x, mine: true})), edits: [], needs: []};
 	},
-	like({b, c, v1, v2, comment, note, on}) {
+	like({b, c, v1, v2, comment, note, on, off}) {
 		const d = this.get();
+		if (off) { const gone = new Set(off.map(String)); d.likes = d.likes.filter(l => !gone.has(String([l.b, l.c, l.v1, l.v2]))); return this.put(d) }
 		d.nlikes ||= [];
 		if (note) { const i = d.nlikes.indexOf(note); i < 0 ? d.nlikes.push(note) : d.nlikes.splice(i, 1) }
 		else if (comment) { const i = d.clikes.indexOf(comment); i < 0 ? d.clikes.push(comment) : d.clikes.splice(i, 1) }
@@ -1511,7 +1512,7 @@ async function passageEl(card) {
 	el.innerHTML = `<div class="head">
 			<div class="prog"></div>
 			<button class="refbtn" title="Chapters of ${esc(en)}">${avatar(b)}<span><b>${esc(name)} <span class="ref"></span></b>${name !== en ? ` <small>${esc(en)}</small>` : ''} <i><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></i></span></button>
-			<div class="under">${card.rec || card.review ? '' : startsHtml(card)}${card.seen ? `<div class="seen">✓ ${card.times > 1 ? `Read ${card.times} times` : 'Read before'} <button class="fresh">Read something new ›</button></div>` : ''}</div>
+			${card.seen ? `<div class="seen">✓ ${card.times > 1 ? `Read ${card.times} times` : 'Read before'} <button class="fresh">Read something new ›</button></div>` : ''}
 		</div>
 		<div class="card-body ${cols ? 'cols' : ''}">${html}</div>
 		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
@@ -1531,7 +1532,6 @@ async function passageEl(card) {
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
 		${card.rec || card.review ? `<div class="stamp yes">${card.rec ? 'Skip' : 'Later ♥'}</div><div class="stamp no">${card.rec ? 'Skip' : 'Forget'}</div>` : trailStamps()}`;
-	bindStarts(el, b);
 	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
 	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
@@ -1641,14 +1641,13 @@ async function tagEl(card) {
 			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
 			${built ? `<div class="ed-who">✓ <b>${esc(label(path))}</b> is tagged already: its words come linked to the ${heb ? 'Hebrew' : 'Greek'} by its own Strong’s numbers. Nothing to tag here. To tag, read a translation without them (Settings → Bibles).</div>` : ''}
 			<div class="tg-verse scroll"></div>
-			<div class="tg-tools">${R ? '' : startsHtml(card)}<button class="edtag" title="Correct it, or say it needs correcting">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${TNOTES}${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
+			<div class="tg-tools"><button class="edtag" title="Correct it, or say it needs correcting">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${TNOTES}${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
 			${R ? await refsHtml(b, c, v, path) : ''}
 			<div class="tg-orig scroll" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
 		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="metarow"><div class="meta"></div></div></div>
 		${R ? '<div class="judge"><button class="no">✗ Reject</button><button class="skip">Change</button><button class="yes">✓ Approve</button></div>' : ''}
 		${R ? '<div class="stamp yes">Approve</div><div class="stamp no">Reject</div>' : trailStamps()}`;
-	bindStarts(el, b);
 	bindSeg(el); el.querySelector('.tn')?.addEventListener('click', () => openTnotes(card));
 	const vEl = el.querySelector('.tg-verse'), chips = [...el.querySelectorAll('.og')];
 	let words = [];
@@ -1934,12 +1933,6 @@ function fit(el, card) {
 	}
 	done(el, card);
 }
-// To the first verse of the chapter, and of the book (none: you're there)
-function startsHtml({b, c, v1}) {
-	const c1 = chaptersOf(b)[0], bt = (c, l) => `<button class="start" data-c="${c}">⇤ ${l}</button>`;
-	return (c > c1 ? bt(c1, `Chapter ${c1}`) : '') + (v1 > versesOf(b, c)[0] ? bt(c, 'Verse 1') : '');
-}
-const bindStarts = (el, b) => el.querySelectorAll('.start').forEach(x => x.onclick = () => { if (!busy) pick(b, +x.dataset.c, versesOf(b, +x.dataset.c)[0]) });
 // The passage's range known: its reference, how long it is (for attention), its counts
 function done(el, card) {
 	el.querySelector('.ref').textContent = refText(card.b, card.c, card.v1, card.v2);
@@ -2107,13 +2100,13 @@ function purse() {
 	for (const [k, vs] of Object.entries(S.deeds || {})) { const w = k.split(' ')[0]; if (w in n) n[w] += expand(vs).length }
 	n.tag = tagsDone(); // (tagging's progress says so already)
 	const sum = (o, k) => Object.values(o || {}).reduce((m, x) => m + (+x[k] || 0), 0), idle = sum(S.idle, 'n'), gifts = sum(S.gifts, 'n');
-	const read = progress().reads - Math.ceil(idle * 2 / 3), all = read + Object.keys(n).reduce((m, k) => m + n[k] * WORTH[k], 0) + gifts, spent = sum(S.bought, 'cost');
-	return {n: {read, ...n}, gifts, all, left: Math.max(0, all - spent)};
+	const read = progress().reads - Math.ceil(idle * 2 / 3), all = read + Object.keys(n).reduce((m, k) => m + n[k] * WORTH[k], 0) + gifts + sum(S.kept, 'n'), spent = sum(S.bought, 'cost'); // (kept: what a start over left you with: startOver)
+	return {n: {read, ...n}, gifts, all, raw: all - spent, left: Math.max(0, all - spent)};
 }
 // What you'd posted before there was a shop (or on a device that didn't count them): asked for once
 async function pastDeeds() {
 	const who = S.auth?.id;
-	if (!who || !server() || S.deedsOf === who) return false;
+	if (!who || !server() || S.deedsOf === who || S.wiped?.made) return false;
 	const r = await net(`${server()}/v1/deeds`, {headers: authed()});
 	if (!r.ok) return false;
 	const xs = await r.json();
@@ -2124,6 +2117,94 @@ async function pastDeeds() {
 	}
 	S.deedsOf = who; persist();
 	return true;
+}
+// ---- Starting over: only what you pick. S.wiped: {read: when, ...}, on all your devices: whatever's from before then on
+// another of them, or on the server, is forgotten as it's merged (startedOver), and nothing comes back ----
+const WIPES = {
+	read: ['What I’ve read', 'Every verse counts as unread; days in a row too'],
+	places: ['My place in each book', 'Where you left off, and the history you swipe back through'],
+	likes: ['Saved and liked verses', 'And which categories they’re in'],
+	marks: ['Highlights', ''],
+	jots: ['Private comments', 'The ones only you see'],
+	cats: ['Categories and what I’ve written on walls', ''],
+	made: ['Translating progress', 'What you’ve proofread, corrected and tagged; what you’ve sent stays'],
+	won: ['Achievements', 'The things in your palace and the materials they unlocked. They’re earned by reading, so what you’ve read goes too'],
+	colours: ['Unlocked colours', ''],
+	decor: ['How I’ve arranged my palace', 'Decorations, where things stand and which verses hang where'],
+	bought: ['Shop purchases', 'Not refunded'],
+	money: ['Palace dollars', 'If you don’t pick this, you keep what you have now'],
+	pets: ['Pets', 'And their food and gravestones'],
+};
+const MADE = /^(proof|check|recheck|review|need|edit|made) /;
+// k, from T or before, taken out of D: this device's (as mineAll gives it), or what the server sent
+function forgetIn(D, k, T) {
+	const after = o => Object.fromEntries(Object.entries(o || {}).filter(([, x]) => (typeof x === 'number' ? Math.abs(x) : x?.ts || 0) > T)), day = new Date(T).toLocaleDateString('en-CA');
+	const none = t => { t.read = {}; t.again = {}; t.days = Object.fromEntries(Object.entries(t.days || {}).filter(([d]) => d > day)); t.since = {...t.since}; for (const b of CANON) t.since[b] = Math.max(t.since[b] || 0, T) };
+	const R = D.read ||= {}, G = D.tag ||= {};
+	if (k === 'read') { none(R); D.idle = after(D.idle) }
+	if (k === 'places') { R.pos = {}; if (!(R.readAt?.at > T)) R.readAt = null }
+	if (k === 'likes') { R.gone = {...R.gone}; for (const [x, v] of Object.entries(R.liked || {})) if (!(v.at > T)) { R.gone[x] = Math.max(R.gone[x] || 0, T); delete R.liked[x] } D.filed = after(D.filed) }
+	if (k === 'jots') D.jots = after(D.jots);
+	if (k === 'cats') { D.cats = after(D.cats); D.walls = after(D.walls); D.filed = after(D.filed) }
+	if (k === 'made') { none(G); G.pos = {}; D.tagRead = {}; D.deeds = Object.fromEntries(Object.entries(D.deeds || {}).filter(([x]) => !MADE.test(x))) }
+	if (k === 'won' || k === 'bought') { const x = after(D.bought); for (const [id, o] of Object.entries(D.bought || {})) if ((o.i === 'sold') === (k === 'bought')) x[id] = o; D.bought = x } // (sold: an achievement, for money: yours again when it's earned again)
+	if (k === 'bought') for (const [id, p] of Object.entries(D.pets || {})) if (p.hat && !(p.ts > T)) D.pets[id] = {...p, hat: undefined, ts: T};
+	if (k === 'pets') { D.pets = after(D.pets); D.larder = after(D.larder); D.heard = after(D.heard); D.meals = Object.fromEntries(Object.entries(D.meals || {}).filter(([m]) => parseInt(m) > T)) }
+}
+// Forgotten here: what's kept on all your devices, and what only this one has
+function forgetHere(ks, T) {
+	const KEYS = ['tagRead', 'deeds', 'filed', 'cats', 'walls', 'jots', 'bought', 'pets', 'larder', 'heard', 'meals', 'idle'], R = ownTrack('read'), G = ownTrack('tag');
+	const D = {read: R, tag: G, ...Object.fromEntries(KEYS.map(k => [k, S[k]]))}, off = new Map(), was = x => off.set(likeKey(x), x);
+	if (ks.includes('likes')) Object.values(R.liked || {}).forEach(was);
+	if (ks.includes('marks')) for (const k in S.hl) { const m = /^\S+ (\S+) (\d+):(\d+)$/.exec(k); if (m) was({b: m[1], c: +m[2], v1: +m[3], v2: +m[3]}) }
+	for (const k of ks) forgetIn(D, k, T);
+	for (const k of KEYS) if (D[k]) S[k] = D[k];
+	if (ks.includes('read')) Object.assign(R, {interest: {}, taste: {}, recent: [], streak: 0, bored: 0, readDay: null});
+	if (ks.includes('places')) Object.assign(R, {trail: null, mode: 'journey', detour: null});
+	if (ks.includes('marks')) S.hl = {};
+	if (ks.includes('made')) { Object.assign(S, {proof: {}, checked: {}, stage: 1}); Object.assign(G, {trail: null, readAt: null, readDay: null, mode: 'journey', detour: null}) }
+	linkTag();
+	// (the hearts others see: off, but for what's still saved or highlighted)
+	const gone = [...off.values()].filter(x => !R.liked?.[likeKey(x)] && !(x.v1 === x.v2 && marked(x.b, x.c, x.v1)));
+	for (let i = 0; i < gone.length; i += 1000) social.post('like', {off: gone.slice(i, i + 1000).map(x => [x.b, x.c, x.v1, x.v2])}).then(() => social.reset()).catch(e => console.warn('Likes:', e));
+	S.toWipe = [...new Set([...(S.toWipe || []), ...ks])]; persist(); wipePalace();
+}
+// (what the palace keeps on each device: palace.js; if it can't be loaded now, the next time the app's opened)
+const wipePalace = () => S.toWipe?.length ? palace().then(p => { if (S.toWipe) p.forget(S.toWipe); delete S.toWipe; persist() }).catch(e => console.warn('Palace:', e)) : Promise.resolve();
+// What's come from the server and this device, each rid of what was wiped since on the other
+function startedOver(D) {
+	const L = S.wiped || {}, R = D.wiped || {}, all = {...L}, here = new Map();
+	for (const k in R) if (WIPES[k] && R[k] > (L[k] || 0)) { all[k] = R[k]; here.set(R[k], [...(here.get(R[k]) || []), k]) }
+	for (const k in L) if (L[k] > (R[k] || 0)) forgetIn(D, k, L[k]);
+	S.wiped = all;
+	for (const [T, ks] of here) forgetHere(ks, T);
+}
+async function startOver(ks) {
+	await Promise.race([sync(), wait(4000)]); // (what your other devices have: counted in what you keep)
+	const T = Date.now(), had = purse().left;
+	S.wiped = {...S.wiped, ...Object.fromEntries(ks.map(k => [k, T]))};
+	forgetHere(ks, T);
+	const {raw} = purse(); // (your dollars come from what you've done: made up to what you had, or down to none)
+	S.kept = {all: {n: (S.kept?.all?.n || 0) + (ks.includes('money') ? 0 : had) - raw, ts: T}};
+	persist(); sync();
+}
+function openStartOver(done) {
+	const R = trackOf('read'), n = o => Object.keys(o || {}).length, has_ = {read: readTotal(), likes: n(R.liked), marks: n(S.hl), jots: Object.values(S.jots || {}).filter(x => x.text).length, cats: cats().length, money: purse().left, pets: n(S.pets), bought: Object.values(S.bought || {}).filter(x => x.i !== 'sold').length};
+	const s = sheet('Start over', `<p class="legend">Pick what to forget${S.auth ? ', on all your devices' : ''}. It can’t be undone.</p>
+		<div class="wipes">${Object.entries(WIPES).map(([k, [t, d]]) => `<label><input type="checkbox" value="${k}"><span><b>${t}</b>${has_[k] != null ? ` <small translate="no">${k === 'money' ? '$' : ''}${has_[k].toLocaleString()}</small>` : ''}${d ? `<em>${d}</em>` : ''}</span></label>`).join('')}</div>
+		<p class="legend">Your comments, recordings, corrections, taggings and friends always stay.</p>`, {foot: '<div class="row wipe-go"><button class="btn" id="wAll">Pick everything</button><button class="btn warn" id="wGo">Forget these</button></div>'});
+	const xs = [...s.querySelectorAll('.wipes input')], of = k => xs.find(x => x.value === k), go = s.querySelector('#wGo'), all = s.querySelector('#wAll');
+	const draw = () => { const m = xs.filter(x => x.checked).length; go.disabled = !m; all.textContent = m === xs.length ? 'Pick none' : 'Pick everything' };
+	of('read').checked = of('places').checked = true; draw();
+	xs.forEach(x => x.onchange = () => { if (x.value === 'won' && x.checked) of('read').checked = true; if (x.value === 'read' && !x.checked) of('won').checked = false; draw() }); // (achievements are what's been read: they'd be back at once)
+	all.onclick = () => { const on = xs.some(x => !x.checked); xs.forEach(x => x.checked = on); draw() };
+	go.onclick = async () => {
+		const ks = xs.filter(x => x.checked).map(x => x.value);
+		if (!confirm(`${i18n.tr('Forget these for good?')}\n\n${ks.map(k => '• ' + i18n.tr(WIPES[k][0])).join('\n')}`)) return;
+		go.disabled = all.disabled = true;
+		try { await startOver(ks) } catch (e) { toast('Something went wrong: ' + e.message); go.disabled = all.disabled = false; return }
+		s.close(); done(ks); toast('Forgotten');
+	};
 }
 // ---- Your reading on every device (signed in): each track's verses read, times again, days, places, saved
 // verses, kept on the server; the server's merged with this device's (verses read: both; counts: the higher;
@@ -2150,9 +2231,9 @@ function mergeTrack(L, R) {
 const readTotal = () => Object.values(trackOf('read').read || {}).reduce((n, b) => n + Object.values(b).reduce((m, r) => m + expand(r).length, 0), 0);
 const sync = (() => {
 	let busy = null;
-	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard', 'bought', 'gifts', 'idle', 'stay']; // (pets to heard: the palace's pets; then its shop's: purse(); the time left in it)
+	const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard', 'bought', 'gifts', 'idle', 'stay', 'kept']; // (pets to heard: the palace's pets; then its shop's: purse(); the time left in it)
 	const canon = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [z]) => a < z ? -1 : a > z)) : v); // (the same, in any order)
-	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}, deeds: S.deeds || {}, ...Object.fromEntries(NEWER.map(k => [k, S[k] || {}]))}); // (tagging's progress: by translation)
+	const mine = () => ({...Object.fromEntries(['read', 'tag'].map(t => [t, Object.fromEntries(SYNC.filter(k => t === 'read' || k !== 'read').map(k => [k, trackOf(t)[k] ?? null]))])), tagRead: S.tagRead || {}, deeds: S.deeds || {}, wiped: S.wiped || {}, ...Object.fromEntries(NEWER.map(k => [k, S[k] || {}]))}); // (tagging's progress: by translation)
 	// S.synced: what the server had when last asked or sent (ts), and this device's then (h: its hash): the same, nothing's sent
 	// or asked. (Kept in S: if S wasn't saved, nor was this, and the server's is asked for again, not written over)
 	const EVERY = 290e3;
@@ -2178,6 +2259,7 @@ const sync = (() => {
 			if (r.status === 401) return signOut();
 			if (!r.ok) return;
 			const {data, ts} = await r.json(), was = canon(mine()), n = readTotal();
+			startedOver(data || {});
 			for (const t of ['read', 'tag']) if (data?.[t]) mergeTrack(ownTrack(t), data[t]);
 			for (const [k, read] of Object.entries(data?.tagRead || {})) { const x = {read: S.tagRead[k] || {}}; mergeTrack(x, {read}); S.tagRead[k] = x.read }
 			for (const k of NEWER) S[k] = newer(S[k], data?.[k]);
@@ -3870,7 +3952,7 @@ async function openSettings() {
 			<div class="row"><input type="url" id="srv" value="${esc(S.server)}" placeholder="${esc(COMMENTS_SERVER || 'None: comments stay on this device')}"></div>
 			<p class="legend">${COMMENTS_SERVER ? 'Leave it empty for the app’s own server.' : 'Set up one with utils/swipe-server (a free Cloudflare Worker) and everyone using the app shares comments and likes.'}</p>
 			<div class="sub">Start over</div>
-			<div class="row"><button class="btn warn" id="reset">Forget what I’ve read and where I was</button></div>
+			<div class="row"><button class="btn warn" id="reset">Choose what to forget…</button></div>
 		</details>
 	</div>`);
 	// Bibles: yours (in order: up, remove), then the others to add (your languages' until you search), and the
@@ -3952,12 +4034,7 @@ async function openSettings() {
 		try { await updateApp(); s.close(); location.reload() } catch (x) { toast(x.message); b.disabled = false; b.textContent = 'Update now' }
 	};
 	s.querySelector('#savedList').onclick = () => { s.close(); openSaved() };
-	s.querySelector('#reset').onclick = () => {
-		if (!confirm('Start over? Your place in every book is forgotten (your comments stay).')) return;
-		restart(...CANON);
-		Object.assign(S, {trail: null, again: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
-		trs = [...S.trs]; s.close(); apply(true);
-	};
+	s.querySelector('#reset').onclick = () => { s.close(); openStartOver(ks => { if (ks.includes('places')) current = null; apply(true) }) };
 	drawChips();
 	// Signed in (with a picture, and a way out), or a button to, if the server has Google; else your name, typed
 	const drawAcct = async () => {
@@ -4147,7 +4224,7 @@ setTimeout(() => {
 		await langOfPath();
 		await i18n.start(S.ui);
 		await loadTexts();
-		setTimeout(likeMarked, 20e3);
+		setTimeout(likeMarked, 20e3); setTimeout(wipePalace, 3e3);
 		migrate();
 		// Where you were: on a side trip, the journey card first (with the side trip to go back to)
 		const side = S.mode === 'detour' && S.detour && has(S.detour) && !isDone(S.detour);

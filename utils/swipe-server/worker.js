@@ -24,7 +24,7 @@
 //   POST /v1/check   {b, c, v, tr, off, d}: a verse proofread, and good as it is (off: not after all); flagging it takes that back, and it the flag.
 //                                     How many have said so: GET /v1/chapter's checks: [{tr, v, n}]
 //   GET  /v1/needs?tr=km-ulb,en-ult&d= -> [{id, tr, b, c, v, why, marks, name, ts, mine}]: the verses flagged and not corrected since, the oldest first
-//   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again (a passage: on: true or false, that, whatever it was)
+//   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again (a passage: on: true or false, that, whatever it was); {off: [[b, c, v1, v2], ...], d}: these passages off
 //   POST /v1/delete  {comment, recording or note: id, d}: yours, gone (its recording too); a note, by whose palace it's in too
 //   POST /v1/flag    {comment, recording or note: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
 //   POST /v1/views   {views: [[b, c], ...], fill, day, d}: chapters looked at, counted once a day a person (day: the app's,
@@ -740,6 +740,11 @@ export default {
 			}
 			if (url.pathname === '/v1/like') {
 				let on;
+				if (Array.isArray(p.off)) { // Many of yours taken back at once (you've started over): [[b, c, v1, v2], ...]
+					const xs = p.off.slice(0, 1000).filter(x => Array.isArray(x) && passage({b: x[0], c: x[1], v1: x[2], v2: x[3]}));
+					if (xs.length) await db.prepare("DELETE FROM passage_likes WHERE device = ?2 AND (b, c, v1, v2) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), json_extract(value, '$[2]'), json_extract(value, '$[3]') FROM json_each(?1))").bind(JSON.stringify(xs), d).run();
+					return json(req, {ok: true, on: false});
+				}
 				if (p.note != null) { // A commentary's paragraph: "en-jfb:gen.1.1:0" (its file, the passage, which paragraph)
 					if (typeof p.note !== 'string' || !/^[a-z]{2,4}-[\w-]{1,30}:[0-9a-z]{3}\.\d{1,3}\.\d{1,3}:\d{1,3}$/.test(p.note) || !BOOKS.has(p.b) || !int(p.c) || !p.note.includes(`:${p.b}.${p.c}.`)) return bad(req, 'Which note?');
 					const del = await db.prepare('DELETE FROM note_likes WHERE note = ? AND device = ?').bind(p.note, d).run();
