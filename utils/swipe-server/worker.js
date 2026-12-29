@@ -4,7 +4,7 @@
 //   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, liked, mine, flagged, tr, audio, dur}],
 //                                           likes: [{v1, v2, n, mine}], notes: {id: {n, mine}} (the commentaries' comments' likes),
 //                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine, friend, flagged}], edits: [{id, tr, v, text, name, ts, mine, up, down, vote}] (vote: yours, 1 approved, 0 not, or null),
-//                                           needs: [{tr, b, c, v, why, name, ts, mine}] (as /v1/needs)}
+//                                           needs: [{tr, b, c, v, why, marks, name, ts, mine}] (as /v1/needs)}
 //                                           (mine: yours; liked, flagged: by you)
 //   GET  /v1/books -> {gen: 120, ...}: likes by book
 //   GET  /v1/audio/KEY: a recording (KEY: "km-ulb/gen/1/1/verse-....webm", filed under its translation)
@@ -19,10 +19,10 @@
 //   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio, master}: a verse read aloud (audio: its tnefar, what's
 //                                     played; master: the Opus it came from, kept); one per device a verse a translation (again: replaced)
 //   POST /v1/edit    {b, c, v, tr, text, name, d}: a correction; one per device a verse a translation (again: replaced; empty: taken back)
-//   POST /v1/need    {b, c, v, tr, why, name, d}: a verse flagged, that it needs correcting (why: if they say); again: replaced; off: true: taken back
+//   POST /v1/need    {b, c, v, tr, why, marks, name, d}: a verse flagged, that it needs correcting (why: if they say; marks: the words that are wrong, [[where they start, "the words"], ...]); again: replaced; off: true: taken back
 //   POST /v1/check   {b, c, v, tr, off, d}: a verse proofread, and good as it is (off: not after all); flagging it takes that back, and it the flag.
 //                                     How many have said so: GET /v1/chapter's checks: [{tr, v, n}]
-//   GET  /v1/needs?tr=km-ulb,en-ult&d= -> [{tr, b, c, v, why, name, ts, mine}]: the verses flagged and not corrected since, the oldest first
+//   GET  /v1/needs?tr=km-ulb,en-ult&d= -> [{tr, b, c, v, why, marks, name, ts, mine}]: the verses flagged and not corrected since, the oldest first
 //   POST /v1/like    {b, c, v1, v2, d} (a passage), {comment, d} or {note, b, c, d} (a commentary's paragraph): on, or off again (a passage: on: true or false, that, whatever it was)
 //   POST /v1/delete  {comment, recording or note: id, d}: yours, gone (its recording too); a note, by whose palace it's in too
 //   POST /v1/flag    {comment, recording or note: id, reason, d}: reported; FLAGS people reporting one hides it (README: moderation)
@@ -86,8 +86,9 @@ const ORIGINS = ['https://peakslab.org', 'http://localhost:8000'];
 const LIMIT = {comments: 120, recordings: 120, edits: 200, tags: 600, notes: 30, checks: 1200, per: 3600e3}; // At most these an hour from a device (and from an address)
 const VOTES = '(SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 1) AS up, (SELECT COUNT(*) FROM edit_votes x WHERE x.edit = e.id AND x.ok = 0) AS down'; // (an edit's approvals)
 // Verses flagged (n), till someone's corrected it since (and more haven't turned that down than approved it)
-const NEEDS = `SELECT tr, b, c, v, why, name, ts, device = ?1 AS mine FROM needs n WHERE hidden = 0 AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.tr = n.tr AND e.b = n.b AND e.c = n.c AND e.v = n.v
+const NEEDS = `SELECT tr, b, c, v, why, marks, name, ts, device = ?1 AS mine FROM needs n WHERE hidden = 0 AND NOT EXISTS (SELECT 1 FROM edits e WHERE e.tr = n.tr AND e.b = n.b AND e.c = n.c AND e.v = n.v
 	AND e.hidden = 0 AND e.ts > n.ts AND (SELECT COALESCE(SUM(ok * 2 - 1), 0) FROM edit_votes x WHERE x.edit = e.id) >= 0)`;
+const flagOut = x => ({...x, mine: !!x.mine, marks: x.marks ? JSON.parse(x.marks) : []});
 const ONLINE = 9 * 60e3; // Online: the app open (/v1/here, every 4 minutes) in the last 9
 const TRIES = {n: 20, i: 100, s: 20, r: 10, f: 20, m: 5}; // At most these an hour: passwords tried for a name, from an address; accounts made from
 // an address; reset codes tried for a name; codes asked for from an address; emails sent to an account
@@ -330,7 +331,7 @@ export default {
 				]);
 				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine, ...('liked' in x && {liked: !!x.liked}), ...('edited' in x && {edited: !!x.edited}), ...('flagged' in x && {flagged: !!x.flagged}), ...('friend' in x && {friend: !!x.friend})}));
 				return json(req, {
-					comments: ids(cs.results), recordings: ids(rs.results), edits: ids(es.results), needs: fs.results.map(x => ({...x, mine: !!x.mine})),
+					comments: ids(cs.results), recordings: ids(rs.results), edits: ids(es.results), needs: fs.results.map(flagOut),
 					likes: ls.results.map(x => ({...x, mine: !!x.mine})),
 					notes: Object.fromEntries(ns.results.map(x => [x.note, {n: x.n, mine: !!x.mine}])),
 					seen: vs.results[0]?.n || 0, checks: ks.results,
@@ -458,7 +459,7 @@ export default {
 				const trs = (url.searchParams.get('tr') || '').split(',').filter(trOk).slice(0, 20);
 				if (!trs.length) return bad(req, 'Which translation?');
 				const r = await db.prepare(`${NEEDS} AND tr IN (${trs.map((_, i) => '?' + (i + 2)).join(', ')}) ORDER BY ts LIMIT 500`).bind(user?.id || device(url.searchParams.get('d')) || '', ...trs).all();
-				return json(req, r.results.map(x => ({...x, mine: !!x.mine})));
+				return json(req, r.results.map(flagOut));
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/tags') { // A chapter's taggings (everyone's)
 				const tr = url.searchParams.get('tr'), b = url.searchParams.get('b'), c = +url.searchParams.get('c');
@@ -650,12 +651,13 @@ export default {
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/need') { // A verse flagged: it needs correcting; yours again replaces yours, off takes it back
-				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', why = String(p.why || '').trim(), key = [p.tr, p.b, p.c, p.v, d];
+				const name = String(p.name || '').trim().slice(0, 40) || 'Anonymous', why = String(p.why || '').trim(), marks = p.marks ?? [], key = [p.tr, p.b, p.c, p.v, d];
 				if (!BOOKS.has(p.b) || !int(p.c) || !int(p.v) || !trOk(p.tr)) return bad(req, 'Which verse?');
+				if (!Array.isArray(marks) || marks.length > 200 || !marks.every(m => Array.isArray(m) && m.length === 2 && Number.isInteger(m[0]) && m[0] >= 0 && m[0] < 3000 && typeof m[1] === 'string' && m[1]) || marks.reduce((n, m) => n + m[1].length, 0) > 3000) return bad(req, 'Which words?');
 				if (why.length > 300) return bad(req, 'What’s wrong is at most 300 characters');
 				if (p.off) await db.prepare('DELETE FROM needs WHERE tr = ? AND b = ? AND c = ? AND v = ? AND device = ?').bind(...key).run();
 				else if (await over(db, 'needs', d, ip, now, LIMIT.edits)) return bad(req, 'Too many for now: try again later', 429);
-				else await db.batch([db.prepare('INSERT OR REPLACE INTO needs (tr, b, c, v, device, why, name, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...key, why, name, ip, now), db.prepare('DELETE FROM checks WHERE tr = ? AND b = ? AND c = ? AND v = ? AND device = ?').bind(...key)]);
+				else await db.batch([db.prepare('INSERT OR REPLACE INTO needs (tr, b, c, v, device, why, marks, name, ip, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(...key, why, marks.length ? JSON.stringify(marks) : '', name, ip, now), db.prepare('DELETE FROM checks WHERE tr = ? AND b = ? AND c = ? AND v = ? AND device = ?').bind(...key)]);
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/check') { // A verse proofread: good as it is

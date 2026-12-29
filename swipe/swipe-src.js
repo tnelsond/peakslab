@@ -898,7 +898,7 @@ async function proofread(card, how) {
 			if (!isMine(path)) await social.post('edit', {b, c, v, tr, text, name: myName()});
 			toast(isMine(path) || !social.shared() ? 'Saved on this device' : 'Saved, and sent for the translators');
 		} else if (how === 'away') {
-			await need({tr, b, c, v, why: card.why || ''});
+			await need({tr, b, c, v, why: card.why || '', marks: card.marks || []});
 			toast(isMine(path) || !social.shared() ? 'Flagged, on this device' : 'Flagged, for others to correct');
 		} else {
 			deed('review', tr, b, c, v); persist();
@@ -1730,8 +1730,44 @@ async function refsHtml(b, c, v, path) {
 	const shown = await othersOf(b, c, v, path);
 	return shown.length ? `<div class="refs">${shown.map(([t, s]) => `<div class="sec">${esc(label(t.path))}</div><div class="plain" translate="no"${/[\u0590-\u05ff]/.test(s) ? ' dir="rtl"' : ''}>${esc(spoken(s))}</div>`).join('')}</div>` : '';
 }
-// A verse flagged as needing correction: who by, and why; correcting it answers it
-const needsHtml = xs => xs.map(x => `<div class="need">${ICON.flag}<span>${x.mine ? '<b>You flagged this verse</b>' : `<b class="who-f">${esc(x.name || 'Anonymous')}</b> <b>flagged this verse</b>`} <small>${ago(x.ts)}</small>${x.why ? `<br><span class="plain" translate="no">“${esc(x.why)}”</span>` : ''}</span>${x.mine ? '<button class="undo unflag">Take it back</button>' : ''}</div>`).join('');
+// What's wrong in a flagged verse, its words marked: [[where it starts, "the words"], …]. Found again by where they are, or
+// (the verse changed since) wherever they are now: a map of its words, for verseHtml
+const wrongIn = (text, lang, marks) => {
+	const m = new Map(), xs = wordsOf(text, lang).filter(x => x.word);
+	for (const [at, s] of marks || []) {
+		const a = text.startsWith(s, at) ? at : text.indexOf(s);
+		if (a >= 0) for (const x of xs) if (x.at < a + s.length && x.at + x.s.length > a) m.set(x.w, 'bad');
+	}
+	return m;
+};
+// A flag's form: the verse, its words to mark (tapped, or dragged over; again: unmarked), and why
+const flagForm = text => `${text ? '<div class="pickt">Tap or drag over the words you don’t like</div><div class="pick" translate="no"></div>' : ''}<input type="text" maxlength="300" placeholder="What’s wrong with it? (if you like)"><button class="btn">Flag it</button>`;
+function bindFlag(f, text, lang, done) {
+	const el = f.querySelector('.pick'), xs = wordsOf(text, lang).filter(x => x.word);
+	let sel = new Set(), was = null, from, to;
+	const draw = () => { el.innerHTML = verseHtml(text, lang, new Map([...sel].map(w => [w, 'bad']))) };
+	const over = e => { const w = document.elementFromPoint(e.clientX, e.clientY)?.closest('.pick [data-w]'); return w && el.contains(w) ? +w.dataset.w : null };
+	const mark = () => {
+		sel = new Set(was); const on = !was.has(from);
+		for (let w = Math.min(from, to); w <= Math.max(from, to); w++) on ? sel.add(w) : sel.delete(w);
+		el.querySelectorAll('[data-w]').forEach(x => sel.has(+x.dataset.w) ? x.dataset.hl = 'bad' : delete x.dataset.hl);
+	};
+	if (el) {
+		draw(); if (/[\u0590-\u05ff]/.test(text)) el.dir = 'rtl';
+		el.onpointerdown = e => { const w = over(e); if (w == null || e.button) return; e.preventDefault(); el.setPointerCapture(e.pointerId); was = sel; from = to = w; mark() };
+		el.onpointermove = e => { const w = was && over(e); if (w != null && w !== to) { to = w; mark() } };
+		el.onpointerup = () => { if (was) { was = null; draw() } }; // (drawn again: the spaces between them too)
+		el.onpointercancel = () => { if (was) { sel = was; was = null; draw() } }; // (it was a scroll: not a mark)
+	}
+	f.onsubmit = e => {
+		e.preventDefault();
+		const runs = []; // (words side by side: one mark)
+		for (const x of xs) if (sel.has(x.w)) sel.has(x.w - 1) ? runs.at(-1)[1] = x : runs.push([x, x]);
+		done({why: f.querySelector('input').value.trim(), marks: runs.map(([a, z]) => [a.at, text.slice(a.at, z.at + z.s.length)])});
+	};
+}
+// A verse flagged as needing correction: who by, what in it, and why; correcting it answers it
+const needsHtml = xs => xs.map(x => `<div class="need">${ICON.flag}<span>${x.mine ? '<b>You flagged this verse</b>' : `<b class="who-f">${esc(x.name || 'Anonymous')}</b> <b>flagged this verse</b>`} <small>${ago(x.ts)}</small>${x.marks?.length ? `<br><span class="wrong plain" translate="no">${x.marks.map(m => `<mark>${esc(spoken(m[1]))}</mark>`).join(' ')}</span>` : ''}${x.why ? `<br><span class="plain" translate="no">“${esc(x.why)}”</span>` : ''}</span>${x.mine ? '<button class="undo unflag">Take it back</button>' : ''}</div>`).join('');
 // Translate's stages, at the top of its cards and tagging's
 const segHtml = () => `<div class="seg">${['Proofread', 'Correct', 'Recheck', 'Tag'].map((l, i) => { const n = i + 1, c = n === 2 || n === 3 ? edList.filter(e => !e.done && stageOf(e) === n).length : 0; return `<button data-n="${n}" class="${n === stage() ? 'on' : ''}"><i>${n}</i> <span>${l}</span>${c ? ` <b>${c}</b>` : ''}</button>` }).join('')}</div>`;
 const bindSeg = el => el.querySelectorAll('.seg button').forEach(x => x.onclick = () => { const n = +x.dataset.n; if (n === stage()) return; if (n < 4) S.stage = n; setView(n < 4 ? 'edits' : 'tag', true) });
@@ -1755,7 +1791,7 @@ async function reviewEl(card) {
 		under = `<div class="edit"><textarea rows="5" maxlength="4000" placeholder="Write about this verse…"></textarea></div>` + cs.filter(m => m !== own).map(m => `<div class="note"><b translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}</small>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}<div class="plain" translate="no">${esc(m.text)}</div></div>`).join('');
 		btns = [['yes', ICON.check, own ? 'Save' : 'Post'], ['cms', ICON.bubble, 'Comments', 'Comments and commentaries']];
 	} else {
-		lines = M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>' : line(label(path), verseHtml(x?.text || '', langOf(path)), 0, x?.text);
+		lines = M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>' : line(label(path), verseHtml(x?.text || '', langOf(path), wrongIn(x?.text || '', langOf(path), needs.flatMap(n => n.marks || []))), 0, x?.text);
 		const good = P && d.checks?.find(y => y.tr === card.tr && y.v === v)?.n;
 		meta = M ? '<span>Not translated yet</span>' : good ? `<span>✓ ${good === 1 ? '1 person says it’s good' : `${good} people say it’s good`}</span>` : '';
 		if (needs.length) lines = lines.replace('<span class="vn">', `<span class="flagmark" title="Flagged">${ICON.flag}</span><span class="vn">`) + needsHtml(needs);
@@ -1780,8 +1816,8 @@ async function reviewEl(card) {
 	on('.fix', () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: path}, path, () => { if (!P) card.src.done = true; if (current === card) go('up') }));
 	on('.rail .no', () => {
 		if (!P && !card.own) return go('away');
-		const s = sheet('Needs changes', '<form class="row"><input type="text" id="why" maxlength="300" placeholder="What’s wrong with it? (if you like)" style="flex:1"><button class="btn">Flag it</button></form>'), i = s.querySelector('#why');
-		s.querySelector('form').onsubmit = e => { e.preventDefault(); card.why = i.value.trim(); s.close(); go('away') }; i.focus();
+		const text = card.own ? card.text : x?.text || '', s = sheet('Needs changes', `<form class="flagform">${flagForm(text)}</form>`);
+		bindFlag(s.querySelector('form'), text, langOf(path), o => { Object.assign(card, o); s.close(); go('away') });
 	});
 	on('.unflag', async () => { try { await need({tr: card.tr, b, c, v, off: true}); social.cache.delete(`${b} ${c}`); go('up') } catch (e) { toast(e.message) } });
 	if (ta) { const dk = W ? `comment ${b} ${c}:${v}` : k; ta.value = drafts.get(dk) ?? card.was ?? ''; ta.oninput = () => drafts.set(dk, ta.value) }
@@ -3121,7 +3157,7 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 	let d = await social.chapter(b, c, true);
 	// Under each verse: who's said it needs correcting, and a button to say so (what's typed above stays)
 	const flags = x => {
-		const v = +x.dataset.v, k = noteKey(tr), xs = needsIn(d, {b, c, v1: v, v2: v}).filter(n => n.tr === k), el = x.querySelector('.needs');
+		const v = +x.dataset.v, k = noteKey(tr), xs = needsIn(d, {b, c, v1: v, v2: v}).filter(n => n.tr === k), el = x.querySelector('.needs'), text = x.querySelector('textarea').defaultValue;
 		const post = async (o, said) => {
 			try {
 				if (!isMine(tr) && !await ready()) return;
@@ -3130,9 +3166,9 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 			} catch (e) { toast('Couldn’t send it: ' + e.message) }
 		};
 		el.innerHTML = needsHtml(xs) + (xs.some(n => n.mine) ? '' : `<button class="flagit">${ICON.flag}<span>Needs correction</span></button>
-			<form hidden><input maxlength="300" placeholder="What’s wrong with it? (if you like)"><button class="btn">Flag it</button></form>`);
+			<form class="flagform" hidden>${flagForm(text)}</form>`);
 		const f = el.querySelector('form'), bt = el.querySelector('.flagit');
-		if (f) { bt.onclick = () => { bt.hidden = true; f.hidden = false; f.firstElementChild.focus() }; f.onsubmit = e => { e.preventDefault(); post({why: f.firstElementChild.value.trim()}, isMine(tr) || !social.shared() ? 'Flagged, on this device' : 'Flagged, for others to correct') } }
+		if (f) { bt.onclick = () => { bt.hidden = true; f.hidden = false }; bindFlag(f, text, langOf(tr), o => post(o, isMine(tr) || !social.shared() ? 'Flagged, on this device' : 'Flagged, for others to correct')) }
 		el.querySelector('.unflag')?.addEventListener('click', () => post({off: true}, 'Taken back'));
 	};
 	// Others' corrections, voted up (approved, as in Review) or down; your vote tapped again: taken back
@@ -3467,7 +3503,7 @@ function holdable(b, tap, held) {
 function dragDown(bg) {
 	const sh = bg.querySelector('.sheet'), body = bg.querySelector('.sheet-body');
 	let y0 = null, dy = 0, on = false, t0 = 0;
-	const start = (y, t) => { if (t.closest('.compose, input, textarea') || (t.closest('.sheet-body') && body.scrollTop > 0)) return; y0 = y; dy = 0; on = false; t0 = performance.now() };
+	const start = (y, t) => { if (t.closest('.compose, .pick, input, textarea') || (t.closest('.sheet-body') && body.scrollTop > 0)) return; y0 = y; dy = 0; on = false; t0 = performance.now() };
 	const move = (y, e) => {
 		if (y0 == null) return;
 		dy = y - y0;

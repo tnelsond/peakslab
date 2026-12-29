@@ -51,6 +51,7 @@ CREATE INDEX IF NOT EXISTS edits_device ON edits (device, ts);
 CREATE TABLE IF NOT EXISTS needs ( -- a verse flagged: it needs correcting, in a translation (why: '' if they didn't say); answered by a correction after it
 	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL,
 	why TEXT NOT NULL, name TEXT NOT NULL,
+	marks TEXT NOT NULL DEFAULT '', -- the words that are wrong, as JSON: [[where they start, "the words"], ...]
 	device TEXT NOT NULL, ip TEXT, ts INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (tr, b, c, v, device)
 );
@@ -149,6 +150,8 @@ CREATE TABLE IF NOT EXISTS tag_votes ( -- a friend's tagging approved (ok 1) or 
 -- views-by-chapter.sql
 -- A database made before the masters (tnefar recordings, December 2026): add them, once
 --   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE recordings ADD COLUMN master TEXT; ALTER TABLE comments ADD COLUMN master TEXT"
+-- A database made before a flag's words (December 2026): add them, once
+--   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE needs ADD COLUMN marks TEXT NOT NULL DEFAULT ''"
 -- A rate limit's count by address (by device: each table's _device index)
 CREATE INDEX IF NOT EXISTS comments_ip ON comments (ip, ts);
 CREATE INDEX IF NOT EXISTS recordings_ip ON recordings (ip, ts);

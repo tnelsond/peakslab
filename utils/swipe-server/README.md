@@ -38,6 +38,9 @@ app known by a random device id. Either way a person (or an address) can only po
 A server from before friend requests, syncing, translations made together, visiting palaces, changing comments, flagging or proofreading verses (December 2026) needs their tables, before the new `worker.js` is deployed. `schema.sql`
 only adds what's missing: `npx wrangler d1 execute peakslab-swipe --remote --file schema.sql`, then `npx wrangler deploy`
 
+One that has flags (`needs`) but not the words marked in them needs their column, once, before the new `worker.js`:
+`npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE needs ADD COLUMN marks TEXT NOT NULL DEFAULT ''"`
+
 ## Set it up
 
 ```sh
