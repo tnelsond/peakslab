@@ -1669,11 +1669,10 @@ async function tagEl(card) {
 		ch.addEventListener('pointerdown', () => { held = false; stop(); t = setTimeout(() => { held = true; navigator.vibrate?.(12) }, 500) });
 		ch.addEventListener('pointerup', () => {
 			stop();
-			const o = ow[+ch.dataset.i], sn = /\{([GH]\d+)/.exec(o.s)?.[1] || /[GH]\d+/.exec(o.s)?.[0];
+			const o = ow[+ch.dataset.i], sn = snOf(o);
 			if (!held || !sn) return;
-			const eat = e => { e.stopPropagation(); e.preventDefault() }; // (the lift's click: not on the sheet, closing it)
-			document.addEventListener('click', eat, {capture: true, once: true}); setTimeout(() => document.removeEventListener('click', eat, {capture: true}), 500);
-			openStrongs(sn.replace(/^([GH])0*/, '$1'), o.w, 'en');
+			eatClick();
+			openStrongs(sn, o.w, 'en');
 		});
 		['pointercancel', 'pointerleave', 'pointermove'].forEach(k => ch.addEventListener(k, e => { if (k !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 3) stop() }));
 		ch.addEventListener('contextmenu', e => e.preventDefault());
@@ -1725,7 +1724,9 @@ async function openTnotes(card) {
 	body.querySelectorAll('[data-xref]').forEach(x => x.replaceWith(x.textContent));
 }
 // The verse in your other translations, under one you're reviewing, to go by, and the translation notes
-const othersOf = async (b, c, v, path) => (await Promise.all(activeTexts().filter(t => t.path !== path && t.books.has(b)).map(async t => [t, verseIn(t, await t.chapter(b, c), b, c, v)?.text]))).filter(([, s]) => s);
+const othersOf = async (b, c, v, path) => (await Promise.all(activeTexts().filter(t => t.path !== path && t.books.has(b)).map(async t => { const x = verseIn(t, await t.chapter(b, c), b, c, v); return [t, x?.text, x] }))).filter(([, s]) => s);
+// A verse's words in Create, as in Read: to look up and highlight (bad: those marked wrong)
+const wordsHtml = (path, x, b, c, v, bad = []) => `<span class="tx">${verseHtml(x?.text || '', langOf(path), new Map([...bad, ...hlOf(path, b, c, v)]), x?.strongs)}</span>`;
 async function refsHtml(b, c, v, path) {
 	const shown = await othersOf(b, c, v, path);
 	return shown.length ? `<div class="refs">${shown.map(([t, s]) => `<div class="sec">${esc(label(t.path))}</div><div class="plain" translate="no"${/[\u0590-\u05ff]/.test(s) ? ' dir="rtl"' : ''}>${esc(spoken(s))}</div>`).join('')}</div>` : '';
@@ -1775,30 +1776,30 @@ const bindSeg = el => el.querySelectorAll('.seg button').forEach(x => x.onclick 
 // to proofread (or, if the translation hasn't it yet, to write); your other translations under it
 async function reviewEl(card) {
 	const {b, c, v, path, kind} = card, t = texts.get(path), P = kind === 'proof', W = kind === 'write', x = verseIn(t, t.books.has(b) ? await t.chapter(b, c) : new Map(), b, c, v), k = editKey(path, b, c, v), el = document.createElement('div');
-	const M = card.missing = P && !x?.text, line = (l, html, i = 1, s = '') => `<span class="tr t${i}"${/[\u0590-\u05ff]/.test(s) ? ' dir="rtl"' : ''}>${i ? '' : `<span class="vn">${v}</span>`}${i || activeTexts().length > 1 ? `<span class="tl">${esc(l)}</span>` : ''}${html}</span>`;
+	const M = card.missing = P && !x?.text, line = (l, html, i = 1, s = '', p = path) => `<span class="tr t${i}"${p ? ` data-p="${esc(p)}"` : ''}${/[\u0590-\u05ff]/.test(s) ? ' dir="rtl"' : ''}>${i ? '' : `<span class="vn">${v}</span>`}${i || activeTexts().length > 1 ? `<span class="tl">${esc(l)}</span>` : ''}${html}</span>`;
 	const d = await social.chapter(b, c, W).catch(() => ({})), needs = kind === 'need' ? card.needs : P ? needsIn(d, card).filter(n => n.tr === card.tr) : [];
 	let lines, meta = '', under = '', btns;
 	const N = ['nts', ICON.book, 'Notes', 'Translation notes'], E = ['fix', ICON.pencil, 'Edit', 'Correct it'];
 	if (kind === 'edit') {
 		const was = (await t.chapter(b, c)).get(v)?.text || '', df = diffWords(was, card.text, langOf(path));
-		lines = line(label(path), `<span class="diff">${df.after}</span>`, 0) + (was ? `<span class="tr t1 was"><span class="tl">Before</span><span class="diff">${df.before}</span></span>` : '');
+		lines = line(label(path), `<span class="diff">${df.after}</span>`, 0) + (was ? `<span class="tr t1 was" data-p="${esc(path)}"><span class="tl">Before</span><span class="diff">${df.before}</span></span>` : '');
 		meta = `<span>✎ <b translate="no">${card.own ? 'You' : esc(card.name || 'Anonymous')}</b>${card.own ? '' : ` · ${ago(card.ts)}`}${card.up || card.down ? ` · ✓ ${card.up} · ✗ ${card.down}` : ''}</span>`;
 		btns = card.own ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], E, N] : [['yes', ICON.check, 'Approve'], ['no', ICON.cross, 'Reject'], N];
 	} else if (W) {
 		const cs = (await social.of(card)).comments.filter(m => !m.only && (m.text || m.audio)), own = cs.filter(m => m.mine && !m.audio && m.v1 === v && m.v2 === v).at(-1);
 		card.mine = own?.id; card.was = own?.text;
-		lines = line(label(path), verseHtml(x?.text || '', langOf(path)), 0, x?.text);
+		lines = line(label(path), wordsHtml(path, x, b, c, v), 0, x?.text);
 		under = `<div class="edit"><textarea rows="5" maxlength="4000" placeholder="Write about this verse…"></textarea></div>` + cs.filter(m => m !== own).map(m => `<div class="note"><b translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}</small>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}<div class="plain" translate="no">${esc(m.text)}</div></div>`).join('');
 		btns = [['yes', ICON.check, own ? 'Save' : 'Post'], ['cms', ICON.bubble, 'Comments', 'Comments and commentaries']];
 	} else {
-		lines = M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>' : line(label(path), verseHtml(x?.text || '', langOf(path), wrongIn(x?.text || '', langOf(path), needs.flatMap(n => n.marks || []))), 0, x?.text);
+		lines = M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>' : line(label(path), wordsHtml(path, x, b, c, v, card.bad = wrongIn(x?.text || '', langOf(path), needs.flatMap(n => n.marks || []))), 0, x?.text);
 		const good = P && d.checks?.find(y => y.tr === card.tr && y.v === v)?.n;
 		meta = M ? '<span>Not translated yet</span>' : good ? `<span>✓ ${good === 1 ? '1 person says it’s good' : `${good} people say it’s good`}</span>` : '';
 		if (needs.length) lines = lines.replace('<span class="vn">', `<span class="flagmark" title="Flagged">${ICON.flag}</span><span class="vn">`) + needsHtml(needs);
 		btns = M ? [['yes', ICON.check, 'Save'], N] : P ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], E, N] : [E, N];
 	}
-	if (x?.from != null && !activeTexts().some(y => y.path === S.collabs[path].base)) lines += line(label(S.collabs[path].base), esc(spoken(x.from)), 1, x.from);
-	lines += (await othersOf(b, c, v, path)).map(([t, s], i) => line(label(t.path), esc(spoken(s)), i + 1, s)).join('');
+	if (x?.from != null && !activeTexts().some(y => y.path === S.collabs[path].base)) lines += line(label(S.collabs[path].base), esc(spoken(x.from)), 1, x.from, '');
+	lines += (await othersOf(b, c, v, path)).map(([t, s, x], i) => line(label(t.path), wordsHtml(t.path, x, b, c, v), i + 1, s, t.path)).join('');
 	el.className = 'card revcard' + (card.seen ? ' was-read' : '');
 	el.innerHTML = `<div class="head">${W ? '' : segHtml()}${P || W ? '<div class="prog"></div>' : ''}
 			<button class="refbtn" title="Chapters of ${esc(BOOK[b].en)}">${avatar(b)}<span><b>${esc(bookName(b))} <span class="ref">${refText(b, c, v, v)}</span></b></span></button>
@@ -1829,11 +1830,12 @@ function diffWords(a, b, lang) {
 	const x = split(a), y = split(b), n = x.length, m = y.length;
 	const L = Array.from({length: n + 1}, () => new Uint16Array(m + 1));
 	for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-	let i = 0, j = 0, before = '', after = '';
+	let i = 0, j = 0, before = '', after = '', ax = 0, ay = 0;
+	const put = (s, at) => /\p{L}/u.test(s) ? `<span data-o="${at}">${esc(s)}</span>` : esc(s), X = () => { const s = x[i++]; ax += s.length; return put(s, ax - s.length) }, Y = () => { const s = y[j++]; ay += s.length; return put(s, ay - s.length) }; // (each word: where it starts, to look up)
 	while (i < n || j < m) {
-		if (i < n && j < m && x[i] === y[j]) { before += esc(x[i++]); after += esc(y[j++]) }
-		else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) after += `<ins>${esc(y[j++])}</ins>`;
-		else before += `<del>${esc(x[i++])}</del>`;
+		if (i < n && j < m && x[i] === y[j]) { before += X(); after += Y() }
+		else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) after += `<ins>${Y()}</ins>`;
+		else before += `<del>${X()}</del>`;
 	}
 	return {before: before.replace(/<\/del><del>/g, ''), after: after.replace(/<\/ins><ins>/g, '')};
 }
@@ -2332,13 +2334,15 @@ function showEmpty() {
 	const keep = async ({tr}) => {
 		const card = current, k = editKey(tr.dataset.p, card.b, card.c, +tr.closest('.verse').dataset.v);
 		const by = {};
-		tr.querySelectorAll('[data-w][data-hl]').forEach(w => (by[w.dataset.hl] ||= []).push(+w.dataset.w));
+		tr.querySelectorAll('[data-w][data-hl]:not([data-hl=bad])').forEach(w => (by[w.dataset.hl] ||= []).push(+w.dataset.w));
 		for (const c in by) by[c] = ranges(by[c]);
 		Object.keys(by).length ? S.hl[k] = by : delete S.hl[k];
 		const v = +tr.closest('.verse').dataset.v, x = {b: card.b, c: card.c, v1: v, v2: v};
 		if (S.hl[k]) deed('hl', '', card.b, card.c, v);
 		if (S.track !== 'tag') setLike(x, !!S.liked[likeKey(x)]).then(() => { if (current === card) fillCounts(deck.querySelector('.card:last-child'), card) }); // (highlighted: liked)
 		persist(); palaceSoon();
+		const tx = tr.querySelector('.tx'), t = texts.get(tr.dataset.p);
+		if (tx) return void (tx.outerHTML = wordsHtml(t.path, verseIn(t, await t.chapter(card.b, card.c), card.b, card.c, v), card.b, card.c, v, tr.matches('.t0') ? card.bad : []));
 		const body = deck.querySelector('.card:last-child .card-body'); // (drawn again: the spaces between highlighted words too)
 		if (body && current === card) body.innerHTML = (await verseBlocks(card.b, card.c, card.v1, card.v2, card.tr)).html;
 	};
@@ -2350,15 +2354,19 @@ function showEmpty() {
 		el = deck.querySelector('.card:last-child'); if (!el) return;
 		x0 = e.clientX; y0 = ys = yl = e.clientY; t0 = ts = tl = performance.now(); dx = dy = vel = 0; axis = null; hold = null;
 		cancelAnimationFrame(gliding); gliding = 0; sc = e.target.closest('.scroll');
-		const w = e.target.closest('.tr [data-w]');
+		const w = e.target.closest('.tr[data-p] :is([data-w], [data-o]), .tg-verse [data-w]');
 		clearTimeout(holdT);
 		pend = null;
-		// (held on a word with a Strong's number: let go, its entry)
-		if (w && current?.kind === 'passage') { if (hlMode) startHold(w, e.pointerId); else if (w.dataset.s) holdT = setTimeout(() => { pend = {w}; deck.setPointerCapture(e.pointerId); navigator.vibrate?.(12) }, 450) }
+		// (held on a word: let go, its Strong's entry; not let go but dragged over more, they're highlighted)
+		if (w) { if (hlMode && current?.kind === 'passage' && w.closest('.tr')) startHold(w, e.pointerId); else holdT = setTimeout(() => { pend = {w}; deck.setPointerCapture(e.pointerId); navigator.vibrate?.(12) }, 450) }
 	});
 	deck.addEventListener('pointermove', e => {
 		if (x0 == null || busy) return;
-		if (pend) return;
+		if (pend) {
+			const w = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-w]'), tr = pend.w.closest('.tr');
+			if (!w || w === pend.w || !pend.w.dataset.w || !tr?.contains(w)) return;
+			startHold(pend.w, e.pointerId); pend = null; // (and on, below)
+		}
 		if (hold) { const w = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-w]'); if (w && hold.tr.contains(w)) { hold.to = +w.dataset.w; paint() } return }
 		const ddx = e.clientX - x0, ddy = e.clientY - y0, my = e.clientY - yl; // (my: since the last move: what scrolls)
 		yl = e.clientY;
@@ -2383,7 +2391,7 @@ function showEmpty() {
 		x0 = null;
 		if (pend) { // (held, let go: its Strong's entry)
 			const w = pend.w; pend = null;
-			if (e?.type === 'pointerup') openStrongs(w.dataset.s, w.textContent, langOf(w.closest('.tr').dataset.p));
+			if (e?.type === 'pointerup') { eatClick(); lookUp(w).catch(err => toast(err.message)) }
 			return;
 		}
 		if (hold) { keep(hold); hold = null; return }
@@ -3472,7 +3480,7 @@ function help() {
 	h.innerHTML = `<div><h2>The Bible, a verse at a time</h2><div class="g">
 		<b>↑</b><span>Swipe up: the next verse</span><b>↓</b><span>Swipe down: the verse before</span>
 		<b>→</b><span>Swipe right: save it</span><b>←</b><span>Swipe left: another book</span></div>
-		<p class="hint">Tap the reference to go anywhere. Hold a word to look it up.</p><button>Start reading</button></div>`;
+		<p class="hint">Tap the reference to go anywhere. Hold a word to look it up; hold and drag to highlight.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist(); askNotes() };
 	document.body.append(h);
 }
@@ -3532,6 +3540,37 @@ async function lexEntry(path, sn) {
 	if (!lexHeads.has(did)) lexHeads.set(did, engine.heads(did).then(hs => new Map(hs.map((h, i) => [h, i]))));
 	const i = (await lexHeads.get(did)).get(sn.toLowerCase().replace(/^([gh])0*(\d+).*$/, '$1$2'));
 	return i == null ? null : (await engine.render(did, [i]))[0];
+}
+// (a hold's lift: its click isn't one, on the word or on the sheet it opened)
+function eatClick() {
+	const eat = e => { e.stopPropagation(); e.preventDefault() };
+	document.addEventListener('click', eat, {capture: true, once: true}); setTimeout(() => document.removeEventListener('click', eat, {capture: true}), 400);
+}
+const snOf = o => (/\{([GH]\d+)/.exec(o.s)?.[1] || /[GH]\d+/.exec(o.s)?.[0])?.replace(/^([GH])0*/, '$1');
+// A word held in a verse, on any card (Read's or Create's), its entry: by its translation's own Strong's numbers; else by how
+// it's been tagged (yours first); else the verse's Hebrew or Greek words, to pick from
+async function lookUp(el) {
+	const {b, c, v1} = current, tr = el.closest('.tr'), path = tr?.dataset.p || current.path, v = +(el.closest('.verse')?.dataset.v || v1), t = texts.get(path) || await openText(path), lang = langOf(path), ch = t.books.has(b) ? await t.chapter(b, c) : new Map();
+	const x = ch.get(v), word = el.textContent, text = el.dataset.o && !el.closest('.was') ? current.text : tr ? el.dataset.o ? x?.text || '' : verseIn(t, ch, b, c, v)?.text || '' : x?.text || '';
+	let at = +el.dataset.o || 0;
+	if (!el.dataset.o) for (const w of (tr || el.closest('.tg-verse')).querySelectorAll('[data-w]')) { at = text.indexOf(w.textContent, at); if (w === el) break; at += w.textContent.length }
+	const to = at + word.length;
+	if (el.dataset.s) return openStrongs(el.dataset.s, word, lang);
+	const ow = await origWords(b, c, v).catch(() => []);
+	if (text && text === x?.text) {
+		const own = x.strongs?.find(([a, z, sn]) => sn && a < to && z > at);
+		if (own) return openStrongs(own[2], word, lang);
+		const ts = (await tagsOf(path, b, c).catch(() => [])).filter(t => t.v === v).sort((p, q) => !!q.mine - !!p.mine);
+		if (!tr && current.links) ts.unshift({links: packTag(current)}); // (tagging it now)
+		for (const {links: l} of ts) {
+			const {links, cut} = unpackTag(l), ws = new Set(wordsOf(text, lang, cut).filter(w => w.word && w.at < to && w.at + w.s.length > at).map(w => w.w));
+			const o = ow[Object.keys(links).find(i => links[i].some(w => ws.has(w)))], sn = o && snOf(o);
+			if (sn) return openStrongs(sn, `${word} · ${o.w}`, lang);
+		}
+	}
+	if (!ow.length) return toast('The Hebrew and Greek aren’t on this device yet: try again with a connection');
+	const s = sheet(`<span class="lex-w">${esc(word)}</span>`, `<p class="legend">This word isn’t tagged yet. Which one is it from?</p><div class="ows" translate="no"${origOf(b) === ORIG.ot ? ' dir="rtl"' : ''}>${ow.map((o, i) => `<button data-i="${i}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small></button>`).join('')}</div>`);
+	s.querySelectorAll('.ows button').forEach(k => k.onclick = () => { const o = ow[+k.dataset.i], sn = snOf(o); if (sn) openStrongs(sn, o.w, lang) });
 }
 async function openStrongs(sn, word, lang) {
 	const f = await engine.files, lex = sn[0].toUpperCase() === 'H' ? 'biblical-hebrew/bible/dict/hbo-tbesh.peak.m77' : 'ancient-greek/bible/dict/grc-tbesg.peak.m77';

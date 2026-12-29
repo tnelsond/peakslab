@@ -37,7 +37,7 @@ i18n.add({
 	// Help
 	'Swipe up: the next verse': 'អូសឡើង៖ ខបន្ទាប់', 'Swipe down: the verse before': 'អូសចុះ៖ ខមុន',
 	'Swipe right: save it': 'អូសទៅស្តាំ៖ រក្សាទុក', 'Swipe left: another book': 'អូសទៅឆ្វេង៖ គម្ពីរផ្សេង',
-	'Tap the reference to go anywhere. Hold a word to look it up.': 'ចុចលើឈ្មោះគម្ពីរ និងលេខខខាងលើ ដើម្បីទៅកន្លែងណាក៏បាន។ ចុចជាប់លើពាក្យ ដើម្បីមើលក្នុងវចនានុក្រម។',
+	'Tap the reference to go anywhere. Hold a word to look it up; hold and drag to highlight.': 'ចុចលើឈ្មោះគម្ពីរ និងលេខខខាងលើ ដើម្បីទៅកន្លែងណាក៏បាន។ ចុចជាប់លើពាក្យ ដើម្បីមើលក្នុងវចនានុក្រម ចុចជាប់ហើយអូស ដើម្បីរំលេច។',
 	'Start reading': 'ចាប់ផ្តើមអាន',
 	// Comments
 	'Comments': 'មតិ', 'Commentaries': 'សេចក្តីអធិប្បាយ', 'Commentary': 'សេចក្តីអធិប្បាយ', 'About': 'អំពី', 'Post': 'ផ្សាយ',
@@ -430,5 +430,6 @@ i18n.add({
 	'No more flagged verses in {x}. Thank you!': 'គ្មានខដែលបានដាក់សញ្ញាទៀតទេក្នុង {x}។ អរគុណ!',
 	'Nothing to recheck': 'គ្មានអ្វីត្រូវពិនិត្យម្តងទៀត',
 	'No more corrections or taggings to look at in {x}. Thank you!': 'គ្មានការកែ ឬការភ្ជាប់ដែលត្រូវមើលទៀតទេក្នុង {x}។ អរគុណ!',
+	'This word isn’t tagged yet. Which one is it from?': 'ពាក្យនេះមិនទាន់បានភ្ជាប់ទេ។ តើវាមកពីពាក្យណា?', 'The Hebrew and Greek aren’t on this device yet: try again with a connection': 'ភាសាហេព្រើរ និងក្រិកមិនទាន់មាននៅលើឧបករណ៍នេះទេ៖ សូមព្យាយាមម្តងទៀតពេលមានអ៊ីនធឺណិត',
 	'Nothing left to record there: others have': 'គ្មានអ្វីនៅសល់ត្រូវថតនៅទីនោះទេ៖ អ្នកដទៃបានថតហើយ'
 });
