@@ -44,6 +44,7 @@
 //                                     open now, how many people have asked you, when a friend last left a message in your palace
 //   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress, stats}, friends: [{code, name, picture, progress, stats, ts, online}],
 //                                     requests: [{ref, name, picture, mutual}], suggested: [{ref, name, picture, mutual, asked}]}
+//                                     (?suggest=0: without suggested, which reads the most of the database: the app asks for it once a day)
 //                                     (stats: {comments, recordings, tags, since: {comments, recordings, translated}}: how many each has made, here;
 //                                     since: each since the times asked for: ?from=today's,the week's,the month's start (ms) -> [n, n, n])
 //   GET  /v1/palace?code=CODE&room=hall|gen|my:abc (room: only what's in it; else all) (signed in; a friend's, or yours without a code) -> {name, data, notes: [{id, room, name, text, ts, mine}]}:
@@ -281,7 +282,7 @@ const SUGGESTED = `WITH mut AS (${MUTUAL}),
 	FROM users u LEFT JOIN mut ON mut.id = u.id LEFT JOIN pub ON pub.id = u.id
 	WHERE u.id IN (SELECT id FROM mut UNION SELECT id FROM pub) AND u.id != ?1 AND u.banned = 0
 		AND NOT EXISTS (SELECT 1 FROM follows WHERE who = ?1 AND whom = u.id) AND NOT EXISTS (SELECT 1 FROM friend_requests WHERE who = u.id AND whom = ?1)
-	ORDER BY asked, mutual DESC, pub.ts DESC, u.id LIMIT 12`;
+	ORDER BY asked, mutual DESC, pub.ts DESC, u.id LIMIT ?2`;
 const REQUESTS = `WITH mut AS (${MUTUAL}) SELECT u.id, u.name, u.picture, COALESCE(mut.n, 0) AS mutual FROM friend_requests r JOIN users u ON u.id = r.who
 	LEFT JOIN mut ON mut.id = u.id WHERE r.whom = ?1 AND r.status = 'pending' AND u.banned = 0 ORDER BY r.ts DESC LIMIT 50`;
 // Friends both ways (off: not any more), and nothing left asked between them
@@ -364,9 +365,9 @@ export default {
 					(SELECT ${sums()} FROM (${[of('edits', ' AND hidden = 0'), of('needs', ' AND hidden = 0'), of('checks'), of('edit_votes'), of('tags', ' AND base IS NULL')].join(' UNION ALL ')})) AS st` : ''}
 					FROM users u JOIN progress p ON p.id = u.id`;
 				const [me, fs, rq, sg] = await db.batch([db.prepare(`${q} WHERE u.id = ?`).bind(user.id), db.prepare(`${q} JOIN follows f ON f.whom = u.id WHERE f.who = ? ORDER BY f.ts`).bind(user.id),
-					db.prepare(REQUESTS).bind(user.id), db.prepare(SUGGESTED).bind(user.id)]);
+					db.prepare(REQUESTS).bind(user.id), ...(url.searchParams.get('suggest') === '0' ? [] : [db.prepare(SUGGESTED).bind(user.id, 12)])]);
 				const people = xs => Promise.all(xs.map(async ({id, asked, ...x}) => ({ref: await refOf(env, user.id, id), ...x, ...(asked != null && {asked: !!asked})})));
-				return json(req, {me: me.results[0] ? row(me.results[0]) : null, friends: fs.results.map(row), requests: await people(rq.results), suggested: await people(sg.results)});
+				return json(req, {me: me.results[0] ? row(me.results[0]) : null, friends: fs.results.map(row), requests: await people(rq.results), ...(sg && {suggested: await people(sg.results)})});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/activity') { // A friend's comments, recordings, taggings and corrections (or yours)
 				if (!user) return bad(req, 'Sign in first', 401);
@@ -632,7 +633,7 @@ export default {
 				if (email ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200 : !p.to) return bad(req, 'Whose email?');
 				if (await db.prepare('SELECT COUNT(*) AS n FROM friend_requests WHERE who = ? AND ts > ?').bind(user.id, now - 864e5).first('n') >= ASKS) return bad(req, 'Too many friend requests for now: try again tomorrow', 429);
 				const to = email ? await db.prepare('SELECT id FROM users WHERE lower(email) = ? AND banned = 0').bind(email).first()
-					: await byRef(env, user.id, p.to, (await db.prepare(SUGGESTED).bind(user.id).all()).results);
+					: await byRef(env, user.id, p.to, (await db.prepare(SUGGESTED).bind(user.id, 60).all()).results);
 				if (!to) return email ? json(req, {ok: true}) : bad(req, 'They’re not suggested any more', 404);
 				if (to.id === user.id) return bad(req, 'That’s your own email');
 				if (await db.prepare('SELECT 1 FROM follows WHERE who = ? AND whom = ?').bind(user.id, to.id).first()) return bad(req, 'You’re already friends');

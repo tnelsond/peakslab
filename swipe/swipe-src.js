@@ -2364,7 +2364,15 @@ async function openFriends(add) {
 		await sync();
 		if (add) { const code = add; add = null; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { toast(e.message) } }
 		let j;
-		try { const r = await net(`${server()}/v1/friends?from=${[0, 6, 29].map(start)}`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
+		// (who you may know: the server's costliest question, so asked once a day, or when your friends or requests have changed)
+		const get = async more => { const r = await net(`${server()}/v1/friends?from=${[0, 6, 29].map(start)}${more ? '' : '&suggest=0'}`, {headers: authed()}), j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j };
+		const key = j => `${j.friends.length} ${j.requests?.length || 0}`;
+		try {
+			const old = was?.sugAt > Date.now() - DAY && was.suggested;
+			j = await get(!old);
+			if (!j.suggested && key(j) !== key(was)) j = await get(true);
+			if (j.suggested) j.sugAt = Date.now(); else Object.assign(j, {suggested: old, sugAt: was.sugAt});
+		}
 		catch (e) { if (was) paint(was, e.message); else body.innerHTML = `<div class="empty">Couldn’t load your friends: ${esc(e.message)}</div>`; return }
 		friendsKept(j); here.check();
 		if (!body.isConnected) return;
@@ -2408,7 +2416,7 @@ async function openFriends(add) {
 			if (v && await (v.includes('@') ? post(add1, 'ask', {email: v}, 'Asked, if they use Swipe with that email') : post(add1, 'follow', {code: v}, 'Friend added'))) draw();
 		};
 		fc.onkeydown = e => { if (e.key === 'Enter') add1.click() };
-		body.querySelectorAll('.askb').forEach(b => b.onclick = async () => { if (await post(b, 'ask', {to: b.closest('.friend').dataset.r}, 'Asked: they’re your friend once they accept')) b.textContent = 'Asked' });
+		body.querySelectorAll('.askb').forEach(b => b.onclick = async () => { if (await post(b, 'ask', {to: b.closest('.friend').dataset.r}, 'Asked: they’re your friend once they accept')) { b.textContent = 'Asked'; const x = j.suggested.find(x => x.ref === b.closest('.friend').dataset.r); if (x) { x.asked = true; friendsKept(j) } } });
 		body.querySelectorAll('.yes, .no').forEach(b => b.onclick = async () => { const ok = b.classList.contains('yes'); if (await post(b, 'answer', {from: b.closest('.friend').dataset.r, ok}, ok ? 'Friend added' : 'Request declined')) draw() });
 		body.querySelector('#inv').onclick = async e => {
 			e.preventDefault();
@@ -3982,7 +3990,7 @@ function collabForm(title, x, langs, go, onclose) {
 	};
 	s.querySelectorAll('.wh').forEach(c => c.onclick = () => { who = c.dataset.k; draw() });
 	s.querySelector('#ppl').onclick = e => { const f = e.target.closest('.trrow')?.dataset.f; if (!f) return; people.has(f) ? people.delete(f) : people.add(f); draw() };
-	if (S.auth) net(`${server()}/v1/friends`, {headers: authed()}).then(r => r.ok && r.json()).then(j => { if (j) { fs = friendsKept(j).friends; draw() } }).catch(() => {});
+	if (S.auth) net(`${server()}/v1/friends?suggest=0`, {headers: authed()}).then(r => r.ok && r.json()).then(j => { if (j) { const {suggested, sugAt} = friendsKept() || {}; fs = friendsKept({suggested, sugAt, ...j}).friends; draw() } }).catch(() => {});
 	draw();
 	s.querySelector('#cgo').onclick = async e => {
 		const b = e.target, name = s.querySelector('#cn').value.trim(), typed = s.querySelector('#cl')?.value.trim().toLowerCase();
