@@ -573,5 +573,8 @@ i18n.add({
 	'and {n} other': 'និងអ្នកដទៃ {n} នាក់',
 	'and {n} others': 'និងអ្នកដទៃ {n} នាក់',
 	'Couldn’t load who': 'មិនអាចបង្ហាញឈ្មោះបានទេ',
-	'Your friends see when you like or highlight a verse. Everyone else sees only how many do.': 'មិត្តភក្តិរបស់អ្នកឃើញពេលអ្នកចូលចិត្ត ឬគូសពណ៌ខមួយ។ អ្នកដទៃឃើញតែចំនួនប៉ុណ្ណោះ។'
+	'Your friends see when you like or highlight a verse. Everyone else sees only how many do.': 'មិត្តភក្តិរបស់អ្នកឃើញពេលអ្នកចូលចិត្ត ឬគូសពណ៌ខមួយ។ អ្នកដទៃឃើញតែចំនួនប៉ុណ្ណោះ។',
+	'Bold': 'ដិត',
+	'Italic': 'ទ្រេត',
+	'Couldn’t play it: no connection?': 'មិនអាចចាក់បាន៖ គ្មានអ៊ីនធឺណិតឬ?'
 });

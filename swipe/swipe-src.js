@@ -1050,24 +1050,31 @@ const blobs = (() => {
 	return {put: async (k, v) => req((await store('readwrite')).put(v, k)), get: async k => req((await store('readonly')).get(k)), del: async k => req((await store('readwrite')).delete(k)),
 		keys: async () => req((await store('readonly')).getAllKeys())};
 })();
-// A recording's address to play: the comments server's or this device's; a tnefar (what's posted now) decoded to a
-// WAV here first, only it fetched (its Opus master stays on the server). The last few decoded are kept
+// A recording's sound: {tn: its tnefar} (what's posted now; only it fetched, its Opus master stays on the server; about 1 KB), or
+// {url} for one from before that (Opus) or a take just made. The last few are kept
 const TNEFAR_TYPE = 'application/x-tnefar';
-const objectUrls = new Map();
+const soundsKept = new Map();
 const audioUrl = key => `${server()}/v1/audio/${key.split('/').map(encodeURIComponent).join('/')}`;
-async function audioSrc(key) {
-	if (key.startsWith('blob:')) return key;
+async function soundOf(key) {
+	if (key.startsWith('blob:')) return {url: key};
 	const here = key.startsWith('idb:'), tn = /\.tnefar$/.test(key);
-	if (!here && !tn) return audioUrl(key); // (an older recording: Opus, played as it is)
-	if (!objectUrls.has(key)) {
-		objectUrls.set(key, (async () => {
+	if (!here && !tn) return {url: audioUrl(key)}; // (played as it is)
+	if (!soundsKept.has(key)) {
+		soundsKept.set(key, (async () => {
 			const b = here ? await blobs.get(key) : await net(audioUrl(key)).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() });
 			if (!b) throw new Error('it isn’t on this device');
-			return URL.createObjectURL(tn || b.type === TNEFAR_TYPE ? await bibleAudio.wav(new Uint8Array(await b.arrayBuffer())) : b);
-		})().catch(err => { objectUrls.delete(key); throw err }));
-		for (const [k, u] of objectUrls) { if (objectUrls.size <= 24) break; objectUrls.delete(k); u.then(URL.revokeObjectURL, () => {}) } // (a WAV is 32 KB a second)
+			return tn || b.type === TNEFAR_TYPE ? {tn: new Uint8Array(await b.arrayBuffer())} : {url: URL.createObjectURL(b)};
+		})().catch(err => { soundsKept.delete(key); throw err }));
+		for (const [k, x] of soundsKept) { if (soundsKept.size <= 60) break; soundsKept.delete(k); x.then(x => x.url && URL.revokeObjectURL(x.url), () => {}) }
 	}
-	return objectUrls.get(key);
+	return soundsKept.get(key);
+}
+// Played: a tnefar heard as it's decoded (bibleAudio.clip), another by the media element a (blessed in the tap). begun(): it's
+// heard; ended(): its end (not if it's stopped)
+async function playSound(x, a, ended, {rate = 1, begun, ...more} = {}) {
+	if (x.tn) return bibleAudio.clip(x.tn, ended, {rate, begun, ...more});
+	a.onended = ended; a.src = x.url; a.playbackRate = a.defaultPlaybackRate = rate;
+	await a.play(); begun?.();
 }
 // ---- The outbox: what you send while there's no connection (likes, comments, recordings, edits, taggings, views),
 // in IndexedDB (a recording's sound too), sent in order once there is one. A comment, recording or tagging waiting
@@ -1228,10 +1235,11 @@ async function record(onTick, max = 300) {
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 // Phones let a media element sound only from a tap, and a recording is fetched and decoded first (the tap's over by
 // then): in the tap it plays a moment of silence, and is let play from then on
-const silence = n => { // (n bytes, 32000 a second)
+const silence = (n, hiss) => { // (n bytes, 32000 a second; hiss: the last bit of it flickers, unheard, for whatever ignores a sound that's nothing at all)
 	const b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, s) => [...s].forEach((c, i) => b[o + i] = c.charCodeAt(0));
 	w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
 	v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n, true);
+	if (hiss) for (let i = 44; i < b.length; i += 2) v.setInt16(i, Math.random() * 3 - 1 | 0, true);
 	return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
 };
 const SILENT = silence(320);
@@ -1239,9 +1247,8 @@ const bless = a => { if (a.blessed) return; a.blessed = true; a.src = SILENT; a.
 // One recording playing at a time; its button (a .aud) shows it
 const player = (() => {
 	const a = new Audio();
-	let btn = null, bible = false; // (bible: what's playing is an audio Bible's)
-	const off = () => { btn?.classList.remove('on'); btn = null; a.pause(); if (bible) { bible = false; bibleAudio.stop() } };
-	a.onended = () => { if (a.src !== SILENT) off() }; // (bless's silence over while a recording's still coming: not its end)
+	let btn = null, wa = false; // (wa: what's playing is bibleAudio's: an audio Bible's, or a tnefar)
+	const off = () => { btn?.classList.remove('on'); btn = null; a.pause(); if (wa) { wa = false; bibleAudio.stop() } };
 	return {
 		async toggle(bt, key) {
 			const was = btn;
@@ -1251,28 +1258,53 @@ const player = (() => {
 			btn = bt; bt.classList.add('on');
 			if (key.startsWith('bible:')) { // (a passage of an audio Bible: bibleKey)
 				const [path, b, c, v1, v2] = JSON.parse(key.slice(6)), end = () => { if (btn === bt) off() };
-				bible = true; bibleAudio.unlock();
+				wa = true; bibleAudio.unlock();
 				try { if (!await bibleAudio.play(texts.get(path), {b, c, v1, v2}, deck.querySelector('.card:last-child'), end) && btn === bt) { off(); toast('It hasn’t this passage') } } catch (e) { if (btn === bt) { off(); toast('Couldn’t play it: ' + e.message) } }
 				return;
 			}
-			bless(a);
-			try { a.src = await audioSrc(key); if (btn === bt) await a.play() } catch (e) { if (btn === bt) { off(); toast('Couldn’t play it: ' + e.message) } }
+			bless(a); bibleAudio.unlock();
+			try { const x = await soundOf(key); if (btn === bt) { wa = !!x.tn; await playSound(x, a, () => { if (btn === bt) off() }) } } catch (e) { if (btn === bt) { off(); toast('Couldn’t play it: ' + e.message) } }
 		},
 		stop: off,
 	};
 })();
 const bibleKey = (path, {b, c, v1, v2}) => 'bible:' + JSON.stringify([path, b, c, v1, v2]);
 const audBtn = (key, dur) => `<button class="aud" data-a="${esc(key)}"><span class="pl">${ICON.tri}</span><span class="ps">${ICON.pause}</span>${key.startsWith('bible:') ? '' : mmss(dur || 0)}</button>`;
+// A comment's words as shown: **bold**, *italic* (or __ and _), ~~struck out~~, `as it is`, > a quote; the rest as written
+const md = t => esc(t).split(/(`[^`\n]+`)/).map((x, i) => i % 2 ? `<code>${x.slice(1, -1)}</code>` : x
+	.replace(/\*\*\*(?=[^\s*])([^*\n]*?[^\s*])\*\*\*/g, '<b><i>$1</i></b>')
+	.replace(/^&gt; ?(.*)\n?/gm, '<q>$1</q>')
+	.replace(/\*\*(?=\S)([^\n]*?[^\s*])\*\*(?!\*)|(?<![\p{L}\p{N}_])__(?=\S)([^\n]*?[^\s_])__(?![\p{L}\p{N}_])/gu, (_, a, z) => `<b>${a ?? z}</b>`)
+	.replace(/\*(?=[^\s*])([^*\n]*?[^\s*])\*|(?<![\p{L}\p{N}_])_(?=[^\s_])([^_\n]*?[^\s_])_(?![\p{L}\p{N}_])/gu, (_, a, z) => `<i>${a ?? z}</i>`)
+	.replace(/~~(?=\S)([^\n]*?\S)~~/g, '<s>$1</s>')).join('');
+const mdText = t => `<div class="c-text plain" translate="no" data-md="${esc(t)}">${md(t)}</div>`;
+// B and I for a comment being written in ta (Ctrl+B, Ctrl+I too): around what's selected, or off again; put in row
+function mdBar(ta, row) {
+	const bar = document.createElement('span'); bar.className = 'mdbar';
+	bar.innerHTML = '<button type="button" title="Bold"><b>B</b></button><button type="button" title="Italic"><i>I</i></button>';
+	const wrap = m => {
+		ta.focus();
+		const n = m.length, v = ta.value; let a = ta.selectionStart, z = ta.selectionEnd;
+		while (a < z && /\s/.test(v[a])) a++; while (z > a && /\s/.test(v[z - 1])) z--;
+		const l = /\**$/.exec(v.slice(0, a))[0].length, on = l >= n && v.slice(z, z + n) === m && (n === 2 || l !== 2); // (italic: not one of bold's two)
+		on ? ta.setRangeText(v.slice(a, z), a - n, z + n, 'select') : ta.setRangeText(m + v.slice(a, z) + m, a, z, 'select');
+		const at = on ? a - n : a + n; ta.setSelectionRange(at, at + z - a);
+		ta.dispatchEvent(new Event('input', {bubbles: true}));
+	};
+	bar.querySelectorAll('button').forEach((b, i) => { b.onpointerdown = e => e.preventDefault(); b.onclick = () => wrap(i ? '*' : '**') });
+	ta.addEventListener('keydown', e => { const k = (e.ctrlKey || e.metaKey) && !e.altKey && {b: '**', i: '*'}[e.key.toLowerCase()]; if (k) { e.preventDefault(); wrap(k) } });
+	row.append(bar);
+}
 // Yours: delete it; another's: report it (once)
 // Your private comments: never sent to the comments server; only in your own reading kept on your devices. S.jots: {id: {b, c,
 // v1, v2, tr, text, at, ts}} (text '': deleted). Shown among a verse's comments, to you: their id 'me:' and this
 // (re: what it's a reply to)
 const replyBtn = (re, x) => x.pending || x.only ? '' : `<button class="c-act" data-act="reply" data-re="${esc(re)}" data-to="${esc(x.name || 'Anonymous')}" data-at="${esc(x.re ? '@' : '')}">Reply</button>`;
-const threadHtml = (re, xs) => xs?.length ? `<div class="thread">${xs.map(m => `<div class="c-main"><b class="who-f" translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}</small><div class="c-text plain" translate="no">${esc(m.text)}</div>${replyBtn(re, m)}${acts('comment', m)}</div>`).join('')}</div>` : '';
+const threadHtml = (re, xs) => xs?.length ? `<div class="thread">${xs.map(m => `<div class="c-main"><b class="who-f" translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}</small>${mdText(m.text)}${replyBtn(re, m)}${acts('comment', m)}</div>`).join('')}</div>` : '';
 // Writing something: a reply, a comment on a translation; post(text), then it's closed
 function say(title, hint, post, was = '') {
-	const s = sheet(title, `<form class="flagform"><textarea rows="4" maxlength="4000" placeholder="${esc(hint)}"></textarea><button class="btn">Post</button></form>`), f = s.querySelector('form'), ta = f.querySelector('textarea'), bt = f.querySelector('button');
-	ta.value = was; ta.focus();
+	const s = sheet(title, `<form class="flagform"><div class="mdrow"></div><textarea rows="4" maxlength="4000" placeholder="${esc(hint)}"></textarea><button class="btn">Post</button></form>`), f = s.querySelector('form'), ta = f.querySelector('textarea'), bt = f.querySelector('.btn');
+	mdBar(ta, f.querySelector('.mdrow')); ta.value = was; ta.focus();
 	f.onsubmit = async e => {
 		e.preventDefault(); const text = ta.value.trim(); if (!text || text === was.trim()) return ta.focus();
 		bt.disabled = true;
@@ -1303,13 +1335,13 @@ const bindActs = (el, redraw, at) => el.querySelectorAll('.c-act[data-act]').for
 });
 // Your comment's words, to change where they are
 function editComment(bt, redraw) {
-	const main = bt.closest('.c-main'), t = main.querySelector('.c-text'), was = t?.textContent || '', bts = main.querySelectorAll('.c-act');
+	const main = bt.closest('.c-main'), t = main.querySelector('.c-text'), was = t?.dataset.md || '', bts = main.querySelectorAll('.c-act');
 	const f = document.createElement('div');
-	f.className = 'c-edit'; f.innerHTML = '<textarea maxlength="4000" rows="1"></textarea><button class="c-act">Save</button> <button class="c-act">Cancel</button>';
-	const ta = f.firstChild, [save, cancel] = f.querySelectorAll('button'), off = on => { if (t) t.hidden = on; bts.forEach(b => b.hidden = on) }, end = () => { f.remove(); off(false) };
+	f.className = 'c-edit'; f.innerHTML = '<textarea maxlength="4000" rows="1"></textarea><span class="mdrow"></span><button class="c-act">Save</button> <button class="c-act">Cancel</button>';
+	const ta = f.firstChild, [save, cancel] = f.querySelectorAll('.c-act'), off = on => { if (t) t.hidden = on; bts.forEach(b => b.hidden = on) }, end = () => { f.remove(); off(false) };
 	off(true); main.append(f);
 	const size = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px' };
-	ta.value = was; ta.oninput = size; size(); ta.focus();
+	mdBar(ta, f.querySelector('.mdrow')); ta.value = was; ta.oninput = size; size(); ta.focus();
 	ta.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); end() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save.click() };
 	cancel.onclick = end;
 	save.onclick = async () => {
@@ -1322,7 +1354,7 @@ function editComment(bt, redraw) {
 		try { await social.post('recomment', {comment: bt.dataset.id, text}); await redraw() } catch (e) { save.disabled = false; toast(`Couldn’t save it: ${e.message}`) }
 	};
 }
-const bindAud = el => el.querySelectorAll('.aud').forEach(b => b.onclick = () => player.toggle(b, b.dataset.a));
+const bindAud = el => { el.querySelectorAll('.aud').forEach(b => b.onclick = () => player.toggle(b, b.dataset.a)); if (el.querySelector('.aud[data-a$=".tnefar"]')) bibleAudio.ready().catch(() => {}) }; // (a tnefar to play: the decoder ready for it)
 // ---- Who you are: signed in (when the comments server has it), else a name you type ----
 const authed = () => S.auth ? {Authorization: 'Bearer ' + S.auth.token} : {};
 const myName = () => S.auth?.name || S.name;
@@ -1776,7 +1808,7 @@ function bindFlag(f, text, lang, done, marks) {
 // A verse flagged as needing correction: who by, what in it, and why; correcting it answers it
 const needsHtml = xs => xs.map(x => `<div class="need">${ICON.flag}<span>${x.mine ? '<b>You flagged this verse</b>' : `<b class="who-f">${esc(x.name || 'Anonymous')}</b> <b>flagged this verse</b>`} <small>${ago(x.ts)}</small>${x.marks?.length ? `<br><span class="wrong plain" translate="no">${x.marks.map(m => `<mark>${esc(spoken(m[1]))}</mark>`).join(' ')}</span>` : ''}${x.why ? `<br><span class="plain" translate="no">“${esc(x.why)}”</span>` : ''}<span class="c-acts">${x.id ? replyBtn('n' + x.id, x) : ''}${x.mine ? '<button class="c-act reflag">Edit</button><button class="c-act unflag">Take it back</button>' : ''}</span>${threadHtml('n' + x.id, x.replies)}</span></div>`).join('');
 // ...and the comments on its translation, under them
-const talkHtml = ({needs, notes}) => needsHtml(needs) + notes.map(m => `<div class="note"><div class="c-main"><b class="who-f" translate="no">${m.mine ? 'You' : esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}${m.only ? ' · <span>🔒 only you</span>' : ''}</small><div class="c-text plain" translate="no">${esc(m.text)}</div>${replyBtn('c' + m.id, m)}${acts('comment', m)}</div>${threadHtml('c' + m.id, m.replies)}</div>`).join('');
+const talkHtml = ({needs, notes}) => needsHtml(needs) + notes.map(m => `<div class="note"><div class="c-main"><b class="who-f" translate="no">${m.mine ? 'You' : esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}${m.only ? ' · <span>🔒 only you</span>' : ''}</small>${mdText(m.text)}${replyBtn('c' + m.id, m)}${acts('comment', m)}</div>${threadHtml('c' + m.id, m.replies)}</div>`).join('');
 // (at: {b, c, v, tr, path}, text: the verse as it's read; redraw(), after each change; gone(): your flag taken back)
 function bindTalk(el, at, text, needs, redraw, gone = redraw) {
 	const {b, c, v, tr, path} = at;
@@ -1817,7 +1849,7 @@ async function reviewEl(card) {
 		const cs = (await social.of(card)).comments.filter(m => !m.only && !m.topic && (m.text || m.audio)), own = cs.filter(m => m.mine && !m.audio && m.v1 === v && m.v2 === v).at(-1);
 		card.mine = own?.id; card.was = own?.text;
 		lines = line(label(path), wordsHtml(path, x, b, c, v), 0, x?.text);
-		under = `<div class="edit"><textarea rows="5" maxlength="4000" placeholder="Write about this verse…"></textarea></div>` + cs.filter(m => m !== own).map(m => `<div class="note"><div class="c-main"><b translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}</small>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}<div class="c-text plain" translate="no">${esc(m.text)}</div>${replyBtn('c' + m.id, m)}</div>${threadHtml('c' + m.id, m.replies)}</div>`).join('');
+		under = `<div class="edit"><div class="mdrow"></div><textarea rows="5" maxlength="4000" placeholder="Write about this verse…"></textarea></div>` + cs.filter(m => m !== own).map(m => `<div class="note"><div class="c-main"><b translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}</small>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${mdText(m.text)}${replyBtn('c' + m.id, m)}</div>${threadHtml('c' + m.id, m.replies)}</div>`).join('');
 		btns = [['yes', ICON.check, own ? 'Save' : 'Post'], ['cms', ICON.bubble, 'Comments', 'Comments and commentaries']];
 	} else {
 		lines = M && !may ? line(label(path), '<span class="missing">Not translated yet</span>', 0) : M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>' : line(label(path), wordsHtml(path, x, b, c, v, card.bad = wrongIn(x?.text || '', langOf(path), needs.flatMap(n => n.marks || []))), 0, x?.text);
@@ -1841,6 +1873,7 @@ async function reviewEl(card) {
 		<div class="stamp yes">${kind === 'edit' ? card.own ? 'Good' : 'Approve' : M || W ? 'Save' : P ? 'Good' : 'Skip'}</div><div class="stamp no">${kind === 'edit' ? card.own ? 'Needs changes' : 'Reject' : P && !M ? 'Needs changes' : 'Skip'}</div>`;
 	const on = (q, f) => el.querySelector(q)?.addEventListener('click', f), ta = el.querySelector('textarea');
 	bindSeg(el); bindAud(el); if (P || W) drawProgress(el, card);
+	if (el.querySelector('.mdrow')) mdBar(ta, el.querySelector('.mdrow'));
 	on('.refbtn', () => openChapters(b, c)); on('.fresh', () => go('up')); on('.nts', () => openTnotes(card));
 	on('.rail .yes', () => ta && !ta.value.trim() ? ta.focus() : go('save'));
 	on('.cms', () => openComments({kind: 'passage', b, c, v1: v, v2: v}));
@@ -2437,7 +2470,7 @@ async function openActivity(code, name, me) {
 	const draw = () => {
 		const shown = xs.filter(x => (!only || x.kind === only) && BOOK[x.b]);
 		body.innerHTML = `<div class="chips"><button class="chip kd${only ? '' : ' on'}" data-k="">All · ${xs.length}</button>${Object.entries(KINDS).map(([k, [, l]]) => { const n = xs.filter(x => x.kind === k).length; return n ? `<button class="chip kd${only === k ? ' on' : ''}" data-k="${k}">${l} · ${n}</button>` : '' }).join('')}</div>
-			${shown.map(x => `<div class="act" data-i="${xs.indexOf(x)}"><span class="ic">${KINDS[x.kind][0]}</span><span class="what"><b>${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</b><small>${x.tr ? `${esc(x.tr.toUpperCase())} · ` : ''}${ago(x.ts)}</small>${x.text ? `<em>${esc(x.text)}</em>` : ''}${x.audio ? audBtn(x.audio, x.dur) : ''}</span><b class="go">›</b></div>`).join('') || `<div class="empty">${me ? 'You haven’t posted anything yet.' : 'Nothing posted yet.'}</div>`}`;
+			${shown.map(x => `<div class="act" data-i="${xs.indexOf(x)}"><span class="ic">${KINDS[x.kind][0]}</span><span class="what"><b>${esc(bookName(x.b))} ${refText(x.b, x.c, x.v1, x.v2)}</b><small>${x.tr ? `${esc(x.tr.toUpperCase())} · ` : ''}${ago(x.ts)}</small>${x.text ? `<em>${x.kind === 'comment' ? md(x.text) : esc(x.text)}</em>` : ''}${x.audio ? audBtn(x.audio, x.dur) : ''}</span><b class="go">›</b></div>`).join('') || `<div class="empty">${me ? 'You haven’t posted anything yet.' : 'Nothing posted yet.'}</div>`}`;
 		body.querySelectorAll('.kd').forEach(c => c.onclick = () => { only = c.dataset.k || null; draw() });
 		body.querySelectorAll('.act').forEach(a => a.onclick = e => { if (!e.target.closest('.aud')) visit(xs[a.dataset.i], me ? 'You' : name) });
 		bindAud(body);
@@ -2766,7 +2799,7 @@ function burst() {
 // books, so only the one with the chapter is downloaded. It's coded with the general codebook and played through its
 // neural decoder, every language's (tnefar/aux/tnefar-codebook.slab, tnefar-decoder.slab) ----
 const bibleAudio = (() => {
-	let x = null, ac = null, job = 0, srcs = [], held = null, marked = [];
+	let x = null, ac = null, out = null, job = 0, srcs = [], held = null, marked = [];
 	const wasm = () => x ??= (async () => {
 		const m = await WebAssembly.compileStreaming(fetch(`/tnefar.wasm?v=${await engine.ts('tnefar.wasm')}`)), imports = {};
 		for (const {module, name} of WebAssembly.Module.imports(m)) (imports[module] ??= {})[name] = /exit|abort|assert/.test(name) ? () => { throw new Error('tnefar.wasm: ' + name) } : () => 0;
@@ -2868,6 +2901,7 @@ const bibleAudio = (() => {
 			try { navigator.audioSession.type = 'playback' } catch (e) { /* (iOS: heard with the ringer off) */ }
 			const AC = window.AudioContext || window.webkitAudioContext;
 			try { ac = new AC({sampleRate: 16000, latencyHint: 'playback'}) } catch (e) { ac = new AC({latencyHint: 'playback'}) }
+			out = new GainNode(ac); out.connect(ac.destination);
 		}
 		ac.resume();
 	}
@@ -2945,10 +2979,16 @@ const bibleAudio = (() => {
 		const rate = S.ttsRate || 1;
 		e.tnefar_seek(h, from);
 		e.tnefar_speed(h, rate);
-		unlock();
-		let at = 0, first = null, left = to ? Math.round((to - from) * 160 / rate) : Infinity;
+		if (r) follow(me, el, t, r, () => now(), lo);
+		// (a word on its own: it stays marked a moment after it's said)
+		await run(me, e, h, from, to ? Math.round((to - from) * 160 / rate) : Infinity, rate, () => { if (from_?.only) { const j = ++job; srcs = []; setTimeout(() => { if (j === job) unmark() }, 900) } else stop(); then() }, from_?.begun);
+		return true;
+	}
+	// Stream h heard as it's made, from frame from, left samples of it at most; then ended()
+	async function run(me, e, h, from, left, rate, ended, begun) {
+		unlock(); out.gain.value = 1;
+		let at = 0, first = null;
 		now = () => me !== job || first == null ? -1 : from + Math.max(0, ac.currentTime - (ac.outputLatency || 0) - first) * 100 * rate;
-		if (r) follow(me, el, t, r, now, lo);
 		for (let k; left > 0 && me === job && (k = e.tnefar_run(h, 16)) > 0;) {
 			const pcm = new Float32Array(e.memory.buffer, e.tnefar_pcm(h), Math.min(k, left)).slice();
 			left -= pcm.length;
@@ -2956,8 +2996,9 @@ const bibleAudio = (() => {
 			const buf = ac.createBuffer(1, pcm.length, 16000), s = ac.createBufferSource();
 			buf.copyToChannel(pcm, 0);
 			s.buffer = buf;
-			s.connect(ac.destination);
+			s.connect(out);
 			const late = Math.max(at, ac.currentTime + .05); // (behind: from now, and the words with it)
+			if (first == null) begun?.();
 			first = first == null ? late : first + late - at;
 			s.start(late);
 			at = late + buf.duration;
@@ -2965,13 +3006,23 @@ const bibleAudio = (() => {
 			while (me === job && at - ac.currentTime > 5) await wait(300); // (made a few seconds ahead of what's heard)
 			await wait(0);
 		}
-		if (me !== job) return true;
+		if (me !== job) return;
 		const last = srcs.at(-1);
-		// (a word on its own: it stays marked a moment after it's said)
-		if (last) last.onended = () => { if (me === job) { if (from_?.only) { const j = ++job; srcs = []; setTimeout(() => { if (j === job) unmark() }, 900) } else stop(); then() } };
-		else then();
-		return true;
+		if (last) last.onended = () => { if (me === job) ended() }; else ended();
 	}
+	// A recording's tnefar, in the general voice (frame: from there on)
+	async function clip(bytes, then, {rate, frame = 0, begun}) {
+		stop();
+		const me = job, e = await wasm(), [vp, vn] = await voiceOf(e);
+		if (me !== job) return;
+		const p = toWasm(e, bytes), h = e.tnefar_open(p, bytes.length, vp, vn);
+		e.free(p);
+		if (h < 0) throw new Error(`can’t decode it (${h})`);
+		try { if (frame > 0) e.tnefar_seek(h, Math.round(frame)); e.tnefar_speed(h, rate); await run(me, e, h, Math.max(0, frame), Infinity, rate, () => { stop(); then() }, begun) }
+		finally { e.tnefar_close(h) }
+	}
+	// The decoder and its voice here before they're needed; how loud (as you walk away from the cassette player)
+	const ready = async () => { await voiceOf(await wasm()) }, volume = v => { if (out) out.gain.value = v };
 	// A take (any audio the browser reads) as a .tnefar Blob at 1000 bps: 16 kHz, its speech brought to about -16 dBFS
 	// (its loudest tenth of 10 ms frames; peaks under -1 dBFS), then the wasm's encoder
 	async function encode(blob) {
@@ -2992,22 +3043,6 @@ const bibleAudio = (() => {
 			return new Blob([new Uint8Array(e.memory.buffer, e.tnefar_enc_out(h), n).slice()], {type: TNEFAR_TYPE});
 		} finally { e.tnefar_enc_close(h) }
 	}
-	// A recording's tnefar, decoded in the general voice, as a 16 kHz WAV Blob
-	async function wav(bytes) {
-		const e = await wasm(), [vp, vn] = await voiceOf(e), p = toWasm(e, bytes), h = e.tnefar_open(p, bytes.length, vp, vn);
-		e.free(p);
-		if (h < 0) throw new Error(`can’t decode it (${h})`);
-		const parts = [];
-		let n = 0;
-		try { for (let k, i = 0; (k = e.tnefar_run(h, 64)) > 0; i++) { parts.push(new Float32Array(e.memory.buffer, e.tnefar_pcm(h), k).slice()); n += k; if (i % 4 === 3) await wait(0) } }
-		finally { e.tnefar_close(h) }
-		const out = new DataView(new ArrayBuffer(44 + n * 2)), str = (o, t) => [...t].forEach((c, i) => out.setUint8(o + i, c.charCodeAt(0)));
-		str(0, 'RIFF'); out.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
-		out.setUint32(24, 16000, true); out.setUint32(28, 32000, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); str(36, 'data'); out.setUint32(40, n * 2, true);
-		let o = 44;
-		for (const a of parts) for (const v of a) { out.setInt16(o, Math.max(-32768, Math.min(32767, Math.round(v * 32767))), true); o += 2 }
-		return new Blob([out], {type: 'audio/wav'});
-	}
 	// Text t's audio Bible for book b's chapter c: {path, name} (who reads it, from its description: "... read by Bob Souer (...")
 	async function of(t, b, c) {
 		if (t.full) t = t.base; // (an open translation that began as another: its)
@@ -3016,7 +3051,7 @@ const bibleAudio = (() => {
 		const d = (await engine.files).dicts.find(d => d[0] === path), m = /read by ([^(<,.;:]+)/i.exec(stripTags(d?.[2] || ''));
 		return {path, name: m ? m[1].trim() : 'Audio Bible'};
 	}
-	return {play, stop, unlock, of, encode, wav, warm, frame: () => now()};
+	return {play, clip, stop, unlock, of, encode, ready, volume, warm, frame: () => now()};
 })();
 
 // ---- Whose voice Listen plays: an order (Settings, or holding Listen), and a voice you picked, kept to where it reads ----
@@ -3038,6 +3073,21 @@ async function voicesOf(c, t) {
 	// (the voice you picked first, where it has this passage: a person by their name, the audio Bible, the phone)
 	const pick = c.voice ? all.find(v => v.key === c.voice) : S.voice != null ? all.find(v => v.who === S.voice) : null;
 	return {all, order: pick ? [pick, ...order.filter(v => v !== pick)] : order};
+}
+// Passage c heard once, away from its card (the palace's walls), in the first of its voices that plays; false if none does
+async function playPassage(c, a, begun, live) {
+	const t = activeTexts().find(t => t.books.has(c.b));
+	if (!t) return false;
+	for (const v of (await voicesOf(c, t)).order) {
+		if (!live()) return false;
+		try {
+			if (v.kind === 'rec') { const x = await soundOf(v.rec.audio); if (!live()) return false; await new Promise((ok, no) => { a.onerror = no; playSound(x, a, ok, {begun}).catch(no) }); return true }
+			if (v.kind === 'bible') { if (await new Promise((ok, no) => bibleAudio.play(t, c, document.createElement('div'), () => ok(true), {begun}).then(did => did || ok(false), no))) return true; continue }
+			const ch = await t.chapter(c.b, c.c), s = spoken(versesOf(c.b, c.c).filter(v => v >= c.v1 && v <= c.v2).map(v => verseIn(t, ch, c.b, c.c, v)?.text || '').join(' '));
+			if (live() && window.speechSynthesis) { await speech.aloud(t, c, 'p', s, begun); return true }
+		} catch (e) { console.warn('Its voice:', e) }
+	}
+	return false;
 }
 // Holding Listen: its options (speed, repeat, stop after, a sleep timer), the order, and this passage's voices (one
 // tapped plays now, and is kept to on the cards after)
@@ -3084,7 +3134,7 @@ async function openListen(card) {
 const AWAKE = 30 * 60e3, ALONE = 3 * 60e3; // (ALONE: listening so long with nothing touched, what's read counts less: purse())
 const speech = (() => {
 	const syn = window.speechSynthesis, rec = new Audio();
-	let on = false, card = null, lock = null, voices = [], who = '', kind = '', sleepT = null, sleepAt = 0, begun = 0, touched = Date.now(), idled = '', toldNoVoice = false; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
+	let on = false, stopped = 0, card = null, recX = null, lock = null, voices = [], who = '', kind = '', sleepT = null, sleepAt = 0, begun = 0, touched = Date.now(), idled = '', toldNoVoice = false; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
 	for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { touched = Date.now() }, {capture: true, passive: true});
 	const loadVoices = () => { voices = syn?.getVoices() || [] };
 	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
@@ -3096,7 +3146,7 @@ const speech = (() => {
 	function hold() {
 		if (!ms) return;
 		if (!under.src) {
-			under.src = silence(32e4); under.loop = true;
+			under.src = silence(32e4, true); under.loop = true;
 			const inPalace = () => document.querySelector('#palace');
 			for (const [k, f] of Object.entries({
 				play() { if (on || inPalace()) return; const b = document.querySelector('.sheet .resume'); b ? b.click() : current?.kind === 'passage' && speech.toggle() },
@@ -3127,8 +3177,8 @@ const speech = (() => {
 		for (const v of fromWord ? [] : order) {
 			if (card !== c || !on) return;
 			if (v.kind === 'rec') {
-				rec.onended = next; who = v.label; kind = 'rec'; button();
-				try { rec.src = await audioSrc(v.rec.audio); rec.playbackRate = rec.defaultPlaybackRate = S.ttsRate || 1; if (card === c && on) await rec.play() } catch (e) { toast('Couldn’t play the recording: ' + e.message); stop() }
+				who = v.label; kind = 'rec'; button();
+				try { const x = await soundOf(v.rec.audio); if (card === c && on) await playSound(recX = x, rec, next, {rate: S.ttsRate || 1}) } catch (e) { toast('Couldn’t play the recording: ' + e.message); stop() }
 				return;
 			}
 			if (v.kind === 'bible') {
@@ -3175,9 +3225,10 @@ const speech = (() => {
 		if (S.listenStop) return stop();
 		setTimeout(() => { if ((on || over) && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350);
 	};
-	function stop() { if (!on) return; on = false; syn?.cancel(); rec.pause(); under.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; clearTimeout(sleepT); sleepT = null; sleepAt = 0; button() }
+	function stop() { if (!on) return; on = false; stopped = Date.now(); syn?.cancel(); rec.pause(); under.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; clearTimeout(sleepT); sleepT = null; sleepAt = 0; button() }
 	return {
 		get on() { return on },
+		get held() { return on || Date.now() - stopped < 30 * 60e3 }, // (the headphones' buttons are its own)
 		idle: (b, c, v1) => on && idled === `${b} ${c} ${v1}`, // (that passage: only listened to)
 		get sleepAt() { return sleepAt },
 		// Stop in min minutes (0: no timer)
@@ -3185,7 +3236,8 @@ const speech = (() => {
 		// The speed changed: what's playing goes on at it (the audio Bible from where it was; the phone's from the start)
 		rate() {
 			if (!on) return;
-			if (kind === 'rec') rec.playbackRate = S.ttsRate || 1;
+			if (kind === 'rec' && recX?.tn) playSound(recX, rec, nextOf(card), {rate: S.ttsRate || 1, frame: bibleAudio.frame()}).catch(e => console.warn(e));
+			else if (kind === 'rec') rec.playbackRate = S.ttsRate || 1;
 			else if (kind === 'bible') { const f = bibleAudio.frame(), c = card, t = primary(c.b); bibleAudio.play(t, c, deck.querySelector('.card:last-child'), nextOf(c), {frame: f}).catch(e => console.warn(e)) }
 			else say(card);
 		},
@@ -3263,10 +3315,11 @@ async function openComments(card) {
 	const hint = `Add a comment${myName() ? ` as ${esc(myName())}` : ''}…`;
 	const trs = activeTexts().filter(t => t.books.has(card.b));
 	let ctr = sentKey(primary(card.b).path); // (the translation your comment's about)
-	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${sentKey(t.path)}">${esc(label(t.path))}</button>`).join('')}<button class="chip who-sees" title="Who sees your comment"></button></div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="4000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
+	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${sentKey(t.path)}">${esc(label(t.path))}</button>`).join('')}<span class="mdrow"></span><button class="chip who-sees" title="Who sees your comment"></button></div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="4000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
 	let take = null, cancel = null, only = false;
 	const s = sheet(`Comments · ${name}`, '<div class="empty">Loading…</div>', {foot, onclose: () => cancel?.()});
 	const body = s.querySelector('.sheet-body'), ta = s.querySelector('textarea'), btn = s.querySelector('.post'), tk = s.querySelector('.take');
+	mdBar(ta, s.querySelector('.mdrow'));
 	// A spoken comment: the take, to hear or drop, posted with the words (if any)
 	const setTake = t => {
 		take = t; ta.placeholder = t ? 'Add words too, or just post it' : hint; sees.hidden = !!t; // (a spoken one: for everyone)
@@ -3289,7 +3342,7 @@ async function openComments(card) {
 			: x.offline ? "<div class=\"banner\">Can't reach the comments server right now.</div>" : '';
 		const person = m => `
 			<div class="comment"><div class="av" style="background:hsl(${hue(m.name)} 55% 48%)">${esc((m.name || '?')[0].toUpperCase())}</div>
-			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<span class="c-tr">${esc((m.tr || '').toUpperCase())}</span><small>${m.topic ? '<span>On the translation</span> · ' : ''}${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}${m.only ? ' · <span>🔒 only you</span>' : ''}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}${replyBtn('c' + m.id, m)}${acts('comment', m)}${m.mine && !m.audio && !m.replies.length ? ` <button class="c-act" data-sees="${esc(m.id)}">${m.only ? 'Post it for everyone' : 'Make it private'}</button>` : ''}</div>
+			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<span class="c-tr">${esc((m.tr || '').toUpperCase())}</span><small>${m.topic ? '<span>On the translation</span> · ' : ''}${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}${m.only ? ' · <span>🔒 only you</span>' : ''}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${m.text ? `${mdText(m.text)}` : ''}${replyBtn('c' + m.id, m)}${acts('comment', m)}${m.mine && !m.audio && !m.replies.length ? ` <button class="c-act" data-sees="${esc(m.id)}">${m.only ? 'Post it for everyone' : 'Make it private'}</button>` : ''}</div>
 			<button${m.only ? ' hidden' : ''} class="c-like${m.liked ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>${threadHtml('c' + m.id, m.replies)}`;
 		const book = (n, i) => {
 			const ps = paragraphs(n.notes), av = `<div class="av book" style="background:hsl(${hue(n.name)} 45% 40%)">${esc(n.name.replace(/[^\p{L}]/gu, '')[0] || '?')}</div>`;
@@ -3767,7 +3820,7 @@ const palace = () => loadScript('/swipe/palace.js').then(() => Palace);
 // Yours sent again for your friends, if you've one here and it's changed (what you've saved or highlighted since): a little
 // after the app's opened, and after you save or highlight something
 const palaceSoon = (ms = 60e3) => { palaceSoon.t ||= setTimeout(() => { palaceSoon.t = 0; const L = load('swipe-palace', {}); if (S.auth && server() && navigator.onLine && (L.told || Object.keys(L.seen || {}).length)) palace().then(p => p.publish()).catch(e => console.warn('Palace:', e)) }, ms) };
-const openPalace = (b, opts) => palace().then(p => p.open(b, opts)).catch(e => toast('Couldn’t open your palace: ' + e.message));
+const openPalace = (b, opts) => (speech.stop(), player.stop(), palace()).then(p => p.open(b, opts)).catch(e => toast('Couldn’t open your palace: ' + e.message));
 // A chapter finished: anything earned for the palace since the last is given now, not in the middle of reading (a moment
 // later: the swipe first); or something posted, counted for it
 const earn = x => setTimeout(() => palace().then(p => p.news(x)).catch(e => console.warn('Palace:', e)), 600);
@@ -4294,7 +4347,7 @@ const langFile = l => `/swipe/lang/${l}.js`, uiLangs = f => f.core.map(c => /^sw
 const i18n = (() => {
 	let dict = null, pats = [];
 	const missing = new Set(), done = new WeakMap();
-	const SKIP = '[translate="no"], .verse, .tr, .tg-verse, .og, .lex-body, .lex-w, .tg-name, .cutter, .c-text, .c-name b, .read-me, .diff, .ed-who b, .refbtn b, .who b, .voice small, .lang-h, textarea, script, style, .saved-item b';
+	const SKIP = '[translate="no"], .mdbar, .verse, .tr, .tg-verse, .og, .lex-body, .lex-w, .tg-name, .cutter, .c-text, .c-name b, .read-me, .diff, .ed-who b, .refbtn b, .who b, .voice small, .lang-h, textarea, script, style, .saved-item b';
 	const match = t => {
 		if (!/[A-Za-z]/.test(t)) return t;
 		if (dict[t] != null) return dict[t];
@@ -4371,7 +4424,8 @@ if ('serviceWorker' in navigator) {
 		if (data?.type === 'filesupdated') status();
 		else if (data?.type === 'status' && data.appUpdated > performance.timeOrigin && !reloading) {
 			reloading = true; persist();
-			touched ? document.addEventListener('visibilitychange', () => document.hidden && location.reload()) : location.reload();
+			// (not while it's listened to, or paused from the headphones or a locked screen: reloaded, their buttons would do nothing)
+			touched ? document.addEventListener('visibilitychange', () => document.hidden && !speech.held && location.reload()) : location.reload();
 		}
 	});
 	status();

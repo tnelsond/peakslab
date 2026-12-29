@@ -925,7 +925,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			const c = await caches.open(NET);
 			for (const [, ch, v1, v2, path, audio] of (taped.get(b) || []).slice(0, 300)) {
 				if (!on()) return void warmed.delete(k);
-				const a = audio || (await recordingsOf({b, c: ch, v1, v2}, path)).find(r => r.mine)?.audio;
+				const a = await keyOf_([b, ch, v1, v2, path, audio]);
 				if (/\.tnefar$/.test(a || '') && !/^(idb|blob):/.test(a) && !await c.match(audioUrl(a), {ignoreVary: true})) await net(audioUrl(a));
 			}
 		} catch (e) { warmed.delete(k) }
@@ -1023,7 +1023,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	async function arrive() {
 		const at = guest, still_ = () => el && guest === at;
 		const again = () => { if (still_() && !carry && !going) enter(place_.key, null, true) };
-		loadTaped().then(rs => { if (!still_()) return; tapes(rs); if (taped.has(place_.key) || place_.key === 'hall') again() }).catch(e => console.warn('Recordings:', e));
+		loadTaped().then(rs => { if (!still_()) return; tapes(rs); if (rs.length) bibleAudio.ready().catch(() => {}); hud(); if (taped.has(place_.key) || place_.key === 'hall') again() }).catch(e => console.warn('Recordings:', e));
 		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; const pet = takeGifts(ns), by = !lab && fedBy(ns) || pet; ns = ns.filter(x => x.room !== 'pet' && x.room !== 'gift'); petNews(); if (by && !ns.length) again(); notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
 	}
 	const hasNotes = () => !!guest || !!demo || mineShown();
@@ -1058,31 +1058,42 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (fresh_(room)) { (L.read ||= {})[room] = Date.now(); save('swipe-palace', L); enter(place_.key, null, true) }
 	}
 
-	// ---- The cassette player: what you've recorded of the book, one after another ----
+	// ---- What you've recorded, played: all of the book's, one after another (the cassette player), or a verse's on the wall ----
+	const keyOf_ = async ([b, c, v1, v2, path, audio]) => audio || (await recordingsOf({b, c, v1, v2}, path)).find(r => r.mine)?.audio;
 	const tape = (() => {
 		const a = new Audio();
-		let job = 0, on = null;
-		const stop = () => { job++; on = null; a.pause(); hud() };
-		async function play(b) {
-			stop(); hush();
-			const me = ++job;
-			on = 'Rewinding…'; hud();
-			bless(a); // (in the tap: phones play sound only from one)
-			try {
-				for (const [, c, v1, v2, path, audio] of taped.get(b)) {
-					const r = audio ? {audio} : (await recordingsOf({b, c, v1, v2}, path)).find(r => r.mine), src = r && await audioSrc(r.audio);
-					if (me !== job) return;
-					if (!r) continue;
-					a.src = src; on = `${bookName(b)} ${refText(b, c, v1, v2)}`; hud();
-					const over = new Promise(res => { a.onended = a.onerror = res });
-					await a.play(); await over;
-					if (me !== job) return;
-				}
-			} catch (e) { if (me === job) toast('Couldn’t play it: ' + e.message) }
-			if (me === job) stop();
+		let job = 0, on = null, id = null, at = null, loading = false; // (id: whose it is, what you pressed; at: where it's heard from)
+		const stop = () => { job++; a.pause(); if (on) speech.quiet(); on = id = at = null; loading = false; hud() };
+		async function play(id_, list, at_, any) { // (any: a verse, played in someone else's voice if there's none of these)
+			stop(); hush(); speech.stop(); player.stop();
+			const me = ++job, got = [];
+			// (one that can't be had is passed over; the next one's fetched while this one plays)
+			const get = i => i < list.length ? got[i] ||= keyOf_(list[i]).then(k => k && soundOf(k)).catch(e => void console.warn('Recording:', e)) : null;
+			on = 'Rewinding…'; id = id_; at = at_; loading = true; hud();
+			bless(a); bibleAudio.unlock(); // (in the tap: phones play sound only from one)
+			let n = 0;
+			const begun = (b, c, v1, v2) => { if (me !== job) return; n++; loading = false; on = `${bookName(b)} ${refText(b, c, v1, v2)}`; hud() };
+			for (let i = 0; i < list.length; i++) {
+				const x = await get(i), [b, c, v1, v2] = list[i];
+				if (me !== job) return;
+				if (!x) continue;
+				get(i + 1);
+				try {
+					await new Promise((ok, no) => { a.onerror = no; playSound(x, a, ok, {begun: () => begun(b, c, v1, v2)}).catch(no) });
+				} catch (e) { console.warn('Recording:', e) }
+				if (me !== job) return;
+			}
+			if (!n && any) await playPassage(any, a, () => begun(any.b, any.c, any.v1, any.v2), () => me === job);
+			if (me !== job) return;
+			stop();
+			if (!n) toast('Couldn’t play it: no connection?');
 		}
-		return {toggle: b => on ? stop() : play(b), stop, get on() { return on }, near(d) { a.volume = Math.min(1, 2.2 / Math.max(2.2, d)) }};
+		return {stop, get on() { return on }, get id() { return id }, get loading() { return loading },
+			toggle: (id_, list, at_, any) => id !== id_ ? play(id_, list, at_, any) : loading || stop(), // (pressed again while it's coming: still coming)
+			near(x, z) { if (at) { const v = Math.min(1, 2.2 / Math.max(2.2, Math.hypot(x - at.x, z - at.z))); a.volume = v; bibleAudio.volume(v) } }};
 	})();
+	// The recordings of a verse on the wall, yours (or whose palace it is): they're played before anyone else's
+	const heard = x => x.id ? [] : (taped.get(x.b) || []).filter(([, c, v1, v2]) => c === x.c && v1 <= x.v2 && v2 >= x.v1);
 
 	// ---- A place: its triangles (in F), doors, what you can look at, what you bump into, what's written ----
 	const hex = (h, s, l) => { const f = n => { const k = (n + h / 30 + 120) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))) }; return f(0) << 16 | f(8) << 8 | f(4) };
@@ -1307,7 +1318,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				at(tx, 0, z, 0, 1, () => { slab(1.1, .55, .8); at(0, .8, 0, -.12, 1, () => THINGS.cassette()); for (let i = 0; i < Math.min(8, P.tapes.length); i++) box(-.42 + (i >> 2) * .02, .8 + (i % 4) * .035, .12 - (i >> 2) * .16, .16, .03, .1, [RED, 0x3a6ad0, 0xe0b040, 0x3f8f5a][i % 4]) });
 				P.solids.push([tx, z, .6]);
 				const n = P.tapes.length;
-				P.tape = {x: tx, z}; say(tx, 1, z, .5, 'The cassette player', `${n} recording${n === 1 ? '' : 's'} ${guest ? `by ${guest.name}` : 'of yours'}`, () => tape.toggle(key), 'Play');
+				say(tx, 1, z, .5, 'The cassette player', `${n} recording${n === 1 ? '' : 's'} ${guest ? `by ${guest.name}` : 'of yours'}`, () => tape.toggle(key, taped.get(key), {x: tx, z}), 'Play', {tape: key});
 			}
 		} else if (key !== 'hall') {
 			for (const [i, z] of between.entries()) for (const s of [-1, 1]) at(s * (rx - .22), i ? 2.32 : 1.75, z, -s * Math.PI / 2, i ? .5 : .7, () => { cyl(0, 0, 0, .04, .16, .2, IRON, GOLD); at(0, .18, 0, 0, .7, () => fire()) });
@@ -1373,7 +1384,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			at(px, y, pz, w.ry, k, () => { box(0, -.5, .02, 1.3, 1, .05, big ? AU : 0x6a4426, big ? GOLD : PLANK); if (!x) box(0, -.45, .05, 1.2, .9, .01, 0x3a2a1c, CLOTH) }, 0, a);
 			if (!x) return guest ? 0 : say(px, y, pz, r, 'An empty frame', 'For a verse, or words of your own', () => chooseVerse(null, i), 'Find a verse', {far, alt: ['Write on it', () => writeWords(null, i)]});
 			P.papers.push({...x, q: [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([p, q]) => on(w, t + p * .6 * c - q * .45 * s, y + p * .6 * s + q * .45 * c, .052 * k))});
-			say(px, y, pz, r, titleOf(x), x.id ? guest ? `${guest.name} wrote it` : 'You wrote it' : guest ? `${guest.name} ${x.at ? 'saved' : 'highlighted'} it` : x.at ? 'You saved it' : demo ? 'As if you’d saved it' : 'You highlighted it', () => openVerse(x, i), x.id && !guest ? 'Edit' : 'Read', {far, ...(guest ? {} : {alt: ['Change it', () => chooseVerse(x, i)]}), raw: !!x.id});
+			say(px, y, pz, r, titleOf(x), x.id ? guest ? `${guest.name} wrote it` : 'You wrote it' : guest ? `${guest.name} ${x.at ? 'saved' : 'highlighted'} it` : x.at ? 'You saved it' : demo ? 'As if you’d saved it' : 'You highlighted it', () => openVerse(x, i), x.id && !guest ? 'Edit' : 'Read', {far, ...(guest ? {} : {alt: ['Change it', () => chooseVerse(x, i)]}), raw: !!x.id, x_: x});
 		});
 		P.papers.push(...pinned);
 		box(0, -90, 0, 220, 200, 220, 0, SKY); // (last: only where nothing's in front)
@@ -1462,7 +1473,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 #palace .btns{position:absolute;right:12px;top:calc(env(safe-area-inset-top) + 10px);display:flex;gap:8px}#palace button{border:0;border-radius:999px;background:#0008;color:#fff;padding:9px 15px;font:600 14px/1 var(--font)}@media(max-width:560px){#palace .btns{gap:4px;right:8px}#palace .btns button{padding-left:7px;padding-right:7px}}
 #palace .dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#fffc;box-shadow:0 0 3px #000;pointer-events:none}
 #palace .card_{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);max-width:min(440px,88vw);background:#0b0910cc;border-radius:16px;padding:11px 18px;text-align:center}#palace .card_[hidden]{display:none}#palace .card_ b{font-size:17px;display:block}#palace .card_ small{opacity:.8;display:block}#palace .card_ button{background:var(--accent);margin:8px 2px 0}#palace .card_ button~button{background:#fff3}#palace kbd{font:600 11px/1 system-ui;opacity:.7;border:1px solid #fff6;border-radius:4px;padding:1px 4px;margin-left:3px}#palace [data-b=new]:not([hidden]){display:flex;align-items:center;gap:5px}#palace [data-b=new] i{font-style:normal}#palace [hidden]{display:none}#palace .card_.slim{bottom:calc(env(safe-area-inset-bottom) + 8px);padding:6px 12px;display:flex;align-items:center;gap:8px;white-space:nowrap}#palace .card_.slim[hidden]{display:none}#palace .card_.slim small,#palace .card_.slim button{margin:0}#palace .card_.slim small{white-space:normal}
-#palace .card_{width:max-content;max-width:min(94vw,440px)}
+#palace .card_{width:max-content;max-width:min(94vw,440px)}#palace .card_ button.mine{background:#f2b632;color:#2a1c00}#palace .card_ button.other{background:#5a6478}
 .purse{display:flex;align-items:baseline;gap:8px;margin:0 0 10px}.purse b{font-size:26px}.good{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}.good>span{flex:1;min-width:0}.good.many{flex-wrap:wrap}.good.many>span{flex:1 1 180px}.good.many>div{display:flex;flex-wrap:wrap;gap:6px}.good b{display:block;font-size:15px}.good small{color:var(--dim);display:block;font-size:13px}.good img{width:72px;height:72px;flex:none;border-radius:10px;background:#8883}.good .ink{width:40px;height:40px;border-radius:50%;flex:none;border:1px solid var(--line)}.good .btn{flex:none;margin:0;padding:9px 13px;white-space:nowrap}.good .btn[disabled]{opacity:.55}.good .play,.good .sell{background:none;border:1px solid var(--line);color:var(--text)}.good .play{display:flex;align-items:center;gap:5px}.good .play svg{width:15px;height:15px}.good .fee{flex:none}.btn.ask{outline:3px solid var(--accent);outline-offset:1px}
 .sw button,.sw input{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);padding:0;margin-top:8px}.sw button.on{box-shadow:0 0 0 2px var(--accent)}
 #palace .say{position:absolute;left:0;top:0;max-width:min(300px,76vw);background:#fff;color:#2a1d10;border-radius:14px;padding:7px 12px;font-size:14px;line-height:1.3;box-shadow:0 2px 8px #0006;pointer-events:none}#palace .say[hidden]{display:none}.ink{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 2px;vertical-align:-1px}.petb .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.petb .bar i{display:block;height:100%;background:var(--accent)}.sl{display:grid;grid-template-columns:minmax(90px,1fr) 2fr 26px;gap:8px;align-items:center;font-size:13px;padding:2px 0}.sl input{width:100%}
@@ -2041,12 +2052,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (!el) return;
 		const c = q$('.card_'), t = target, mouse = matchMedia('(any-pointer: fine)').matches, k = x => mouse ? ` <kbd>${x}</kbd>` : '';
 		c.hidden = !t && !carry; c.classList.toggle('slim', !carry && !!t?.pet);
+		const playing = id => tape.id !== id ? 'Play' : tape.loading ? 'Rewinding…' : 'Stop';
 		const bs = carry ? [['Put it here' + k('E'), () => drop()], ['Turn' + k('R'), turnIt], ...(carry.home === 'shop' ? [] : [['Send it to its room' + k('X'), () => drop(true)]]), ['Put away' + k('Q'), () => stow(carry.key)]]
-			: t ? [...(t.act ? [[(t.verb === 'Play' && tape.on ? 'Stop' : t.verb) + k('E'), t.act]] : []), ...(t.alt ? [[t.alt[0] + k('G'), t.alt[1]]] : []), ...(t.key && !guest ? [['Move it' + k('G'), () => pickUp(t.key)], ...(K().put[t.key] && home(t.key) !== 'shop' ? [['Send it to its room', () => { sendHome([t.key]); redraw() }]] : []), ['Put away' + k('Q'), () => stow(t.key)]] : [])] : [];
-		if (carry || t) { c.innerHTML = `<b${!carry && t.raw ? ' translate="no"' : ''}>${esc((carry || t).name)}</b><small>${carry ? 'Where would you like it? Take it to any room' : esc(t.sub || '')}</small>${bs.map(([l]) => `<button>${l}</button>`).join(' ')}`; c.querySelectorAll('button').forEach((b, i) => b.onclick = bs[i][1]) }
+			: t ? [...(t.act ? [[(t.tape ? playing(t.tape) : t.verb) + k('E'), t.act]] : []), ...(t.x_ && !t.x_.id ? [[playing(vid(t)) + k('P'), () => playWall(t), heard(t.x_).length ? 'mine' : 'other']] : []), ...(t.alt ? [[t.alt[0] + k('G'), t.alt[1]]] : []), ...(t.key && !guest ? [['Move it' + k('G'), () => pickUp(t.key)], ...(K().put[t.key] && home(t.key) !== 'shop' ? [['Send it to its room', () => { sendHome([t.key]); redraw() }]] : []), ['Put away' + k('Q'), () => stow(t.key)]] : [])] : [];
+		if (carry || t) { c.innerHTML = `<b${!carry && t.raw ? ' translate="no"' : ''}>${esc((carry || t).name)}</b><small>${carry ? 'Where would you like it? Take it to any room' : esc(t.sub || '')}</small>${bs.map(([l, , cls]) => `<button${cls ? ` class="${cls}"` : ''}>${l}</button>`).join(' ')}`; c.querySelectorAll('button').forEach((b, i) => b.onclick = bs[i][1]) }
 		const n = K().queue.length + K().bag.length; q$('[data-b=new]').hidden = !n || !!carry || !!guest; q$('[data-b=new] i').textContent = n;
 		q$('.tape').hidden = !tape.on; if (tape.on) q$('.tape').textContent = '▶ ' + tape.on;
 	}
+	const vid = t => `wall ${likeKey(t.x_)}`, playWall = t => { if (!t.x_.id) tape.toggle(vid(t), heard(t.x_), {x: t.x, z: t.z}, t.x_) };
 	const turnIt = () => { carry.r += Math.PI / 4; wake() };
 	function step(dt) {
 		const has_ = (...ks) => ks.some(k => keys.has(k)) ? 1 : 0;
@@ -2079,7 +2092,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (beings.length) live(t, Math.min(.1, gap / 1000));
 		drawn = t; draw(t);
 		const h = carry ? null : look(); if (h !== target) { target = h; hud() }
-		if (place_?.tape) tape.near(Math.hypot(x - place_.tape.x, z - place_.tape.z));
+		tape.near(x, z);
 		if (!el) return void (raf = 0);
 		const busy = t < awake, on = !document.hidden && (busy || t < stir || !still.matches && !sheetOn), next = () => { rest = 0; raf = requestAnimationFrame(frame) };
 		raf = on && busy ? -1 : 0; rest = on ? setTimeout(next, until(t, busy ? quality().every : t < stir ? 50 : 100)) : 0;
@@ -2555,22 +2568,22 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// Verses you've recorded, said back out loud in your own voice, the more the more you've recorded
 	const va = new Audio();
 	async function repeat(o, [b, c, v1, v2, path, audio], blessed) {
-		const me = va.on = {}; if (!blessed) bless(va); // (in a tap: phones play sound only from one)
+		if (speech.on) return void (va.on = null);
+		const me = va.on = {}; if (!blessed) { bless(va); bibleAudio.unlock() } // (in a tap: phones play sound only from one)
 		try {
-			const r = audio ? {audio} : (await recordingsOf({b, c, v1, v2}, path)).find(r => r.mine), src = r && await audioSrc(r.audio); if (va.on !== me) return;
-			if (!src) throw new Error('not here');
+			const key = await keyOf_([b, c, v1, v2, path, audio]), snd = key && await soundOf(key); if (va.on !== me) return;
+			if (!snd) throw new Error('not here');
 			const tx = activeTexts().find(t => t.path === path && t.books.has(b)) || activeTexts().find(t => t.books.has(b)), ch = tx && await tx.chapter(b, c); let s = '';
 			for (let v = v1; ch && v <= v2; v++) if (ch.has(v)) s += spoken(ch.get(v).text) + ' ';
 			if (va.on !== me) return;
-			const over = new Promise(res => { va.onended = va.onerror = res }); va.src = src; await va.play();
-			bubble(o, `${s.length > 180 ? s.slice(0, s.lastIndexOf(' ', 180)) + '…' : s.trim()} (${bookName(b)} ${refText(b, c, v1, v2)})`); o.say.till = Infinity;
+			const over = new Promise((ok, no) => { va.onerror = no; playSound(snd, va, ok, {begun() { if (va.on !== me) return; bubble(o, `${s.length > 180 ? s.slice(0, s.lastIndexOf(' ', 180)) + '…' : s.trim()} (${bookName(b)} ${refText(b, c, v1, v2)})`); o.say.till = Infinity }}).catch(no) });
 			await over; if (o.say) o.say.till = performance.now() + 900; wake();
 		} catch (e) { if (va.on === me) { console.warn('What you recorded:', e); bubble(o, i18n.tr(PETS[o.p.k][3]) + '!') } }
 		if (va.on === me) va.on = null;
 	}
 	// What a friend recorded of a chapter they fed it, in their voice (as anyone reading it can hear it)
 	async function parrot(o, [b, c, name]) {
-		const me = va.on = {}; bless(va);
+		const me = va.on = {}; bless(va); bibleAudio.unlock();
 		const rs = ((await social.chapter(b, c).catch(() => null))?.recordings || []).filter(r => !r.mine && r.friend && r.name === name), r = rs[Math.random() * rs.length | 0]; if (va.on !== me) return;
 		if (!r) { va.on = null; return bubble(o, i18n.tr(PETS[o.p.k][3]) + '!') }
 		repeat(o, [b, c, r.v1, r.v2, activeTexts().find(t => noteKey(t.path) === r.tr)?.path, r.audio], true);
@@ -2803,6 +2816,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (['KeyE', 'KeyF', 'Enter'].includes(k) && !e.repeat) { e.preventDefault(); return carry ? drop() : target?.act?.() }
 		if (carry && k === 'KeyR') return turnIt();
 		if (carry && carry.home !== 'shop' && k === 'KeyX') return drop(true);
+		if (target?.x_ && k === 'KeyP') return playWall(target);
 		if (target?.alt && k === 'KeyG') return target.alt[1]();
 		if (target?.key && k === 'KeyG') return pickUp(target.key);
 		if (/^(Key[WASD]|Shift(Left|Right)|Arrow\w+)$/.test(k)) { keys.add(k); e.preventDefault(); wake() }
