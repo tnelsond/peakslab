@@ -72,6 +72,10 @@ CREATE TABLE IF NOT EXISTS edit_votes ( -- a correction approved (ok 1) or not (
 	edit INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (edit, device)
 );
+CREATE TABLE IF NOT EXISTS orig_votes ( -- the same of a verse's original, in an open translation that started as another's text
+	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
+	PRIMARY KEY (b, c, tr, v, device)
+);
 CREATE TABLE IF NOT EXISTS users ( -- signed in (the email: from Google, else ''; for moderation and for friends to find you by, never sent out)
 	id TEXT PRIMARY KEY, -- "g:" and the Google id; "u:" and a random one without Google
 	name TEXT NOT NULL, email TEXT NOT NULL, picture TEXT NOT NULL,

@@ -557,5 +557,12 @@ i18n.add({
 	'Another: a language, a name': 'ផ្សេងទៀត៖ ភាសា ឬឈ្មោះ',
 	'Only for what’s under Create. The Bibles you read stay as they are (Settings).': 'សម្រាប់តែអ្វីដែលនៅក្រោម «បង្កើត»។ ព្រះគម្ពីរដែលអ្នកអាននៅដដែល (ការកំណត់)។',
 	'It’s what Create works on now': 'ឥឡូវ «បង្កើត» ធ្វើការលើវា',
-	'Couldn’t open it: are you offline?': 'បើកមិនបាន៖ តើអ្នកគ្មានអ៊ីនធឺណិតឬ?'
+	'Couldn’t open it: are you offline?': 'បើកមិនបាន៖ តើអ្នកគ្មានអ៊ីនធឺណិតឬ?',
+	'Original': 'ដើម',
+	'Shown now': 'កំពុងបង្ហាញ',
+	'on this device': 'លើឧបករណ៍នេះ',
+	'Edits · {n}': 'ការកែ · {n}',
+	'Approved': 'បានយល់ព្រម',
+	'Rejected': 'បានបដិសេធ',
+	'Delete your edit?': 'លុបការកែរបស់អ្នកឬ?'
 });

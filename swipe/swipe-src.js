@@ -211,15 +211,16 @@ class Merged {
 }
 // An open translation (Settings: Start an open translation): the verses of the one it's made from, each as people have
 // translated it (their corrections, under its id: the most approved, then the newest); not yet: blank, or (full) as it was
+// (of a verse's versions, the one shown: the most approved, then the newest; its original, if it began as another's text, is
+// one of them, the oldest: firstText, with its votes)
+const byVotes = (x, y) => (y.up || 0) - (y.down || 0) - (x.up || 0) + (x.down || 0) || y.ts - x.ts;
+const firstText = (d, tr, v, text) => ({up: 0, down: 0, vote: null, ...d.origs?.find(o => o.tr === tr && o.v === v), id: 'orig', v, text, ts: 0});
 class Collab {
 	constructor(path, base, full) { Object.assign(this, {path, base, full, books: base.books, chapters: base.chapters, names: full ? base.names : {}}) }
 	async chapter(b, c) {
 		const [from, d] = await Promise.all([this.base.chapter(b, c), social.chapter(b, c)]), best = new Map(), lang = langOf(this.path);
-		const score = e => [(e.up || 0) - (e.down || 0), e.ts];
-		for (const e of d.edits || []) if (e.tr === this.path && e.text) {
-			const o = best.get(e.v), [a, t] = score(e); if (this.full && a < 0) continue;
-			if (!o || a > score(o)[0] || (a === score(o)[0] && t > o.ts)) best.set(e.v, e);
-		}
+		if (this.full) for (const o of d.origs || []) if (o.tr === this.path) best.set(o.v, firstText(d, o.tr, o.v, ''));
+		for (const e of d.edits || []) if (e.tr === this.path && e.text) best.set(e.v, [best.get(e.v) || (this.full ? firstText(d, e.tr, e.v, '') : e), e].sort(byVotes)[0]);
 		return new Map([...from].map(([v, x]) => { const text = best.get(v)?.text || ''; return [v, this.full && !text ? x : {para: x.para, text, strongs: null,
 			html: text ? verseHtml(text, lang) : '<span class="missing">Not translated yet: Edit, to translate it</span>'}] }));
 	}
@@ -3415,49 +3416,66 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 	};
 	// Others' corrections, voted up (approved, as in Review) or down; your vote tapped again: taken back
 	const votes = el => {
-		const e = d.edits.find(x => x.id === el.dataset.id);
+		const v = +el.closest('.edit').dataset.v, e = versOf(v).find(x => x.id === el.dataset.id);
+		if (e.mine || !mayEdit(tr)) return el.innerHTML = `<span title="Approved">▲ <b>${e.up || 0}</b></span><span title="Rejected">▼ <b>${e.down || 0}</b></span>`; // (your own, or one you can't edit: just the count)
 		el.innerHTML = [[1, 'Approve', '▲', e.up], [0, 'Reject', '▼', e.down]].map(([ok, l, s, n]) => `<button class="${ok ? 'up' : 'down'}${e.vote === ok ? ' on' : ''}" title="${l}" aria-pressed="${e.vote === ok}">${s}<b>${n || ''}</b></button>`).join('');
 		[...el.children].forEach((bt, i) => bt.onclick = async () => {
 			if (!await ready()) return;
 			const was = {...e}, ok = 1 - i, next = e.vote === ok ? null : ok;
 			if (e.vote != null) e[e.vote ? 'up' : 'down']--;
 			if (next != null) e[next ? 'up' : 'down']++;
-			e.vote = next; votes(el);
+			e.vote = next; votes(el); mark(el.closest('.edit'));
 			if (next != null) { deed('review', noteKey(tr), b, c, e.v); worked('recheck', noteKey(tr), b, c, e.v) }
-			try { await social.post('review', {edit: e.id, ok: next == null ? null : !!next}) } catch (x) { Object.assign(e, was); votes(el); toast('Couldn’t send it: ' + x.message) }
+			try { await social.post('review', {...(e.id === 'orig' ? {tr: noteKey(tr), b, c, v} : {edit: e.id}), ok: next == null ? null : !!next}) } catch (x) { Object.assign(e, was); votes(el); mark(el.closest('.edit')); toast('Couldn’t send it: ' + x.message) }
 		});
 	};
+	// A verse's versions, the most approved first: everyone's edits of it (yours too, sent or not), and its original, if the
+	// translation began as another's text (never deleted)
+	const origs = new Map(), texts0 = new Map(), versOf = v => {
+		const es = (d.edits || []).filter(e => e.tr === noteKey(tr) && e.v === v && e.text), own = S.edits[editKey(tr, b, c, v)];
+		if (own != null && !es.some(e => e.mine)) es.push({id: 'own', v, text: own, mine: true, ts: Date.now(), up: 0, down: 0});
+		return [...es, ...(origs.has(v) ? [origs.get(v)] : [])].sort(byVotes);
+	};
+	const mark = el => { const on = versOf(+el.dataset.v)[0]; el.querySelectorAll('.comment[data-e]').forEach(x => x.classList.toggle('shown', x.dataset.e === on.id)) }; // (which one's shown now)
 	const draw = async () => {
-		const t = texts.get(tr), ch = await t.chapter(b, c), k = noteKey(tr), may = mayEdit(tr), x = S.collabs?.[tr], refs = new Map(S.collabs?.[tr] ? await Promise.all(vs.map(async v => [v, await othersOf(b, c, v, tr)])) : []);
+		const t = texts.get(tr), ch = await t.chapter(b, c), base = t.base ? t.full ? await t.base.chapter(b, c) : new Map() : ch, k = noteKey(tr), may = mayEdit(tr), x = S.collabs?.[tr], refs = new Map(S.collabs?.[tr] ? await Promise.all(vs.map(async v => [v, await othersOf(b, c, v, tr)])) : []);
 		body.innerHTML = (ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${esc(x.path)}">${esc(label(x.path))}</button>`).join('')}</div>` : '') + (may || !x ? '' : `<p class="legend">${esc(whoText(x))}</p>`) + TNOTES + vs.map(v => {
-			const o = ch.get(v), mine = S.edits[editKey(tr, b, c, v)];
-			const others = (d.edits || []).filter(e => e.tr === k && e.v === v && !e.mine).sort((x, y) => (y.up - y.down) - (x.up - x.down) || y.ts - x.ts);
-			return `<div class="edit" data-v="${v}"><div class="sec">${esc(label(tr))}${vs.length > 1 ? ` · ${v}` : ''}${mine != null ? ' · ✎ yours' : ''}</div>
+			const o = base.get(v)?.text || '';
+			texts0.set(v, o); origs.delete(v); if (o && (t.full || isMine(tr) && S.edits[editKey(tr, b, c, v)] != null)) origs.set(v, firstText(d, k, v, o));
+			const xs = versOf(v), n = xs.filter(e => e.id !== 'orig').length, now = xs.find(e => e.mine)?.text ?? (ch.get(v)?.text || '');
+			const ver = e => { const O = e.id === 'orig', name = O ? '' : e.mine ? 'You' : e.name || 'Anonymous'; return `<div class="comment" data-e="${esc(e.id)}"><div class="av" style="background:${O ? '#777' : `hsl(${hue(name)} 55% 48%)`}">${O ? ICON.book : esc(name[0].toUpperCase())}</div>
+				<div class="c-main"><div class="c-name">${O ? '<span>Original</span>' : `<span${e.mine ? '' : ' translate="no"'}>${esc(name)}</span>`}<small>${O ? t.base ? `<span translate="no">${esc(label(t.base.path))}</span>` : '' : e.id === 'own' ? 'on this device' : ago(e.ts)}</small><em>Shown now</em></div><div class="c-text plain" translate="no">${esc(e.text)}</div>${!may ? '' : e.mine ? '<button class="use del">Delete</button>' : `<button class="use" data-t="${esc(e.text)}">Use this</button>`}</div>${e.id === 'own' || isMine(tr) ? '' : `<div class="votes" data-id="${esc(e.id)}"></div>`}</div>` };
+			return `<div class="edit" data-v="${v}"><div class="sec">${esc(label(tr))}${vs.length > 1 ? ` · ${v}` : ''}</div>
 				<div class="needs"></div>
 				${(refs.get(v) || []).map(([r, s]) => `<div class="orig" translate="no">${esc(label(r.path))}: ${esc(spoken(s))}</div>`).join('')}
-				<textarea rows="3" data-orig="${esc(o?.text || '')}"${may ? '' : ' readonly'}${o?.text ? '' : ' placeholder="Your translation"'}>${esc(mine ?? o?.text ?? '')}</textarea>
-				${mine != null ? `<div class="orig">Was: ${o?.html || ''}${may ? ' <button class="undo back">Put it back</button>' : ''}</div>` : ''}
-				${others.map(e => `<div class="comment"><div class="av" style="background:hsl(${hue(e.name)} 55% 48%)">${esc((e.name || '?')[0].toUpperCase())}</div>
-					<div class="c-main"><div class="c-name">${esc(e.name || 'Anonymous')}<small>${ago(e.ts)}</small></div><div class="c-text plain">${esc(e.text)}</div>${may ? `<button class="use" data-t="${esc(e.text)}">Use this</button>` : ''}</div><div class="votes" data-id="${esc(e.id)}"></div></div>`).join('')}
+				<textarea rows="3" data-was="${esc(now)}"${may ? '' : ' readonly'}${now ? '' : ' placeholder="Your translation"'}>${esc(now)}</textarea>
+				${n ? `<div class="sec">Edits · ${n}</div>` : ''}${xs.map(ver).join('')}
 			</div>`;
 		}).join('');
 		body.querySelector('.tn').onclick = () => openTnotes(card); s.querySelector('.post').hidden = !may;
-		body.querySelectorAll('.votes').forEach(votes);
+		body.querySelectorAll('.votes').forEach(votes); body.querySelectorAll('.edit').forEach(mark);
 		body.querySelectorAll('.trp').forEach(x => x.onclick = () => { tr = x.dataset.p; draw() });
 		body.querySelectorAll('.edit').forEach(x => {
 			const ta = x.querySelector('textarea');
 			flags(x);
-			x.querySelector('.back')?.addEventListener('click', () => { ta.value = ta.dataset.orig });
-			x.querySelectorAll('.use').forEach(u => u.onclick = () => { ta.value = u.dataset.t });
+			x.querySelectorAll('.use:not(.del)').forEach(u => u.onclick = () => { ta.value = u.dataset.t; ta.focus() });
+			x.querySelector('.del')?.addEventListener('click', async () => {
+				if (!confirm(i18n.tr('Delete your edit?'))) return;
+				const v = +x.dataset.v, key = editKey(tr, b, c, v), was = S.edits[key];
+				delete S.edits[key]; persist();
+				try { if (!isMine(tr)) await social.post('edit', {b, c, v, tr: noteKey(tr), text: '', name: myName()}); d = await social.chapter(b, c, true); await draw() } catch (e) { if (was != null) S.edits[key] = was; persist(); toast('Couldn’t send it: ' + e.message) }
+			});
 		});
 	};
 	await draw();
 	s.querySelector('.post').onclick = async () => {
 		if (!mayEdit(tr)) return s.close();
 		const changed = [...body.querySelectorAll('.edit')].map(x => {
-			const ta = x.querySelector('textarea'), k = editKey(tr, b, c, +x.dataset.v), text = ta.value.replace(/\s+/g, ' ').trim();
-			const next = text && text !== ta.dataset.orig ? text : null;
-			return next === (S.edits[k] ?? null) ? null : {k, next, v: +x.dataset.v};
+			// (as it was: nothing to do; the same as the original, or as another's edit, or empty: yours is taken back, and theirs approved)
+			const ta = x.querySelector('textarea'), v = +x.dataset.v, clean = t => t.replace(/\s+/g, ' ').trim(), text = clean(ta.value), es = versOf(v), same = es.find(e => !e.mine && e.id !== 'orig' && clean(e.text) === text);
+			if (text === clean(ta.dataset.was)) return null;
+			const next = text && !same && text !== clean(texts0.get(v)) ? text : null;
+			return next == null && !same && !es.some(e => e.mine) ? null : {k: editKey(tr, b, c, v), next, v, same: same?.vote === 1 ? null : same, had: es.some(e => e.mine)};
 		}).filter(Boolean);
 		if (!changed.length) return s.close();
 		if (!isMine(tr) && !await ready()) return;
@@ -3468,7 +3486,8 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 		try {
 			for (const x of changed) if (x.next) local.need({tr: noteKey(tr), b, c, v: x.v, off: true}); // (corrected: a flag kept on this device is answered)
 			if (isMine(tr)) return toast('Saved on this device');
-			for (const x of changed) await social.post('edit', {b, c, v: x.v, tr: noteKey(tr), text: x.next || '', name: myName()});
+			for (const x of changed) if (x.same) await social.post('review', {edit: x.same.id, ok: true});
+			for (const x of changed) if (x.next || x.had) await social.post('edit', {b, c, v: x.v, tr: noteKey(tr), text: x.next || '', name: myName()});
 			toast(social.shared() ? 'Saved, and sent for the translators' : 'Saved on this device');
 		} catch (e) { toast('Saved here; couldn’t send it: ' + e.message) }
 	};

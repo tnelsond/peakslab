@@ -4,7 +4,7 @@
 //   GET  /v1/chapter?b=gen&c=1&d=DEVICE  -> {comments: [{id, v1, v2, name, text, ts, likes, liked, mine, flagged, tr, audio, dur, re, topic}],
 //                                           (re: a reply, to a comment "c12" or a flag "nID"; topic 'tr': on the translation itself)
 //                                           likes: [{v1, v2, n, mine}], notes: {id: {n, mine}} (the commentaries' comments' likes),
-//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine, friend, flagged}], edits: [{id, tr, v, text, name, ts, mine, up, down, vote}] (vote: yours, 1 approved, 0 not, or null),
+//                                           recordings: [{id, tr, v1, v2, name, audio, dur, ts, mine, friend, flagged}], edits: [{id, tr, v, text, name, ts, mine, up, down, vote}] (vote: yours, 1 approved, 0 not, or null), origs: [{tr, v, up, down, vote}] (the same of originals, where voted on),
 //                                           needs: [{id, tr, b, c, v, why, marks, name, ts, mine}] (as /v1/needs)}
 //                                           (mine: yours; liked, flagged: by you)
 //   GET  /v1/books -> {gen: 120, ...}: likes by book
@@ -14,7 +14,8 @@
 //                                     commented on in its language (comment): progress made together
 //   GET  /v1/recorded?tr=km-ulb&d= -> [[b, c, v1, v2, mine, n]]: which verses have a recording, yours or not, and how many (for Record mode)
 //   GET  /v1/review?tr=km-ulb,en-ult (signed in) -> [{id, tr, b, c, v, text, name, ts, up, down}]: others' corrections you haven't judged yet
-//   POST /v1/review  {edit, ok, d} (signed in): a correction approved (ok: true) or not; ok: null: your vote taken back
+//   POST /v1/review  {edit, ok, d} (signed in): a correction approved (ok: true) or not; ok: null: your vote taken back;
+//                                     for {tr, b, c, v} in place of edit: the original, in an open translation that started as another's text
 //   POST /v1/comment {b, c, v1, v2, tr, name, text, d} (JSON; tr: the translation it's about), or with audio (a file: its tnefar, and master, the Opus it came from): multipart form
 //   POST /v1/recomment {comment, text, d}: your comment's words changed (the chapter has it with edited: true)
 //   POST /v1/recording (multipart) {b, c, v1, v2, tr, name, dur, d, audio, master}: a verse read aloud (audio: its tnefar, what's
@@ -322,7 +323,7 @@ export default {
 			if (req.method === 'GET' && url.pathname === '/v1/chapter') {
 				const b = url.searchParams.get('b'), c = +url.searchParams.get('c'), d = user?.id || device(url.searchParams.get('d')) || '';
 				if (!BOOKS.has(b) || !int(c)) return bad(req, 'Which chapter?');
-				const [cs, ls, ns, rs, es, vs, fs, ks] = await db.batch([
+				const [cs, ls, ns, rs, es, vs, fs, ks, os] = await db.batch([
 					db.prepare(`SELECT id, v1, v2, name, text, ts, tr, audio, dur, re, topic,
 						(SELECT COUNT(*) FROM comment_likes WHERE comment = comments.id) AS likes,
 						EXISTS (SELECT 1 FROM comment_likes WHERE comment = comments.id AND device = ?3) AS liked, device = ?3 AS mine,
@@ -338,13 +339,14 @@ export default {
 					db.prepare('SELECT n FROM chapter_views WHERE b = ? AND c = ?').bind(b, c),
 					db.prepare(`${NEEDS} AND b = ?2 AND c = ?3 ORDER BY ts`).bind(d, b, c),
 					db.prepare('SELECT tr, v, COUNT(*) AS n FROM checks WHERE b = ? AND c = ? GROUP BY tr, v').bind(b, c),
+					db.prepare('SELECT tr, v, SUM(ok) AS up, SUM(1 - ok) AS down, MAX(CASE WHEN device = ?3 THEN ok END) AS vote FROM orig_votes WHERE b = ?1 AND c = ?2 GROUP BY tr, v').bind(b, c, d),
 				]);
 				const ids = xs => xs.map(x => ({...x, id: String(x.id), mine: !!x.mine, ...('liked' in x && {liked: !!x.liked}), ...('edited' in x && {edited: !!x.edited}), ...('flagged' in x && {flagged: !!x.flagged}), ...('friend' in x && {friend: !!x.friend})}));
 				return json(req, {
 					comments: ids(cs.results), recordings: ids(rs.results), edits: ids(es.results), needs: fs.results.map(flagOut),
 					likes: ls.results.map(x => ({...x, mine: !!x.mine})),
 					notes: Object.fromEntries(ns.results.map(x => [x.note, {n: x.n, mine: !!x.mine}])),
-					seen: vs.results[0]?.n || 0, checks: ks.results,
+					seen: vs.results[0]?.n || 0, checks: ks.results, origs: os.results,
 				});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/friends') { // You and the people you follow, how far each has read
@@ -735,6 +737,13 @@ export default {
 				return json(req, {ok: true});
 			}
 			if (url.pathname === '/v1/review') { // A correction approved, or not (again: changed)
+				if (p.edit == null) { // (the original)
+					if (!OPEN.test(p.tr) || !BOOKS.has(p.b) || !int(p.c) || !int(p.v) || !(await db.prepare('SELECT full FROM collabs WHERE id = ?').bind(p.tr).first())?.full) return bad(req, 'Which verse?');
+					if (!await mayEdit(db, p.tr, d)) return bad(req, NOT_YOURS, 403);
+					if (p.ok === null) await db.prepare('DELETE FROM orig_votes WHERE b = ? AND c = ? AND tr = ? AND v = ? AND device = ?').bind(p.b, p.c, p.tr, p.v, d).run();
+					else await db.prepare('INSERT OR REPLACE INTO orig_votes (b, c, tr, v, device, ok, ts) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(p.b, p.c, p.tr, p.v, d, p.ok ? 1 : 0, now).run();
+					return json(req, {ok: true});
+				}
 				const id = +p.edit, x = Number.isInteger(id) && await db.prepare('SELECT device, tr FROM edits WHERE id = ?').bind(id).first();
 				if (!x) return bad(req, 'It’s gone', 404);
 				if (x.device === d) return bad(req, 'Not your own');

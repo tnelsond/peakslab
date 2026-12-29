@@ -35,7 +35,7 @@ these stop working too. A forgotten one is reset with a code by email, if they g
 Without `GOOGLE_CLIENT_ID` there's no signing in: anyone can post, under whatever name they type, each copy of the
 app known by a random device id. Either way a person (or an address) can only post so much in an hour.
 
-A server from before friend requests, syncing, translations made together, visiting palaces, changing comments, flagging or proofreading verses (December 2026) needs their tables, before the new `worker.js` is deployed. `schema.sql`
+A server from before friend requests, syncing, translations made together, visiting palaces, changing comments, flagging or proofreading verses, voting on an original (December 2026) needs their tables, before the new `worker.js` is deployed. `schema.sql`
 only adds what's missing: `npx wrangler d1 execute peakslab-swipe --remote --file schema.sql`, then `npx wrangler deploy`
 
 One that has flags (`needs`) but not the words marked in them needs their column, once, before the new `worker.js`:
