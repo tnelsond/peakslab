@@ -333,10 +333,10 @@ i18n.add({
 	'The moving background and the Bible palace: lower is easier on the battery, higher is sharper and smoother.': 'ផ្ទៃខាងក្រោយដែលមានចលនា និងវិមានព្រះគម្ពីរ៖ ទាបជាងសន្សំថ្ម ខ្ពស់ជាងច្បាស់ និងរលូនជាង។',
 	'Correct it, or say it needs correcting': 'កែវា ឬប្រាប់ថាវាត្រូវការកែ', 'Needs correction': 'ត្រូវការកែ', 'What’s wrong with it? (if you like)': 'មានអ្វីខុស? (បើចង់ប្រាប់)', 'Flag it': 'ដាក់សញ្ញា', 'Tap or drag over the words you don’t like': 'ប៉ះ ឬអូសលើពាក្យដែលអ្នកមិនពេញចិត្ត', 'Take it back': 'ដកវិញ', 'Flagged, for others to correct': 'បានដាក់សញ្ញា ដើម្បីឲ្យអ្នកដទៃកែ', 'Flagged, on this device': 'បានដាក់សញ្ញា នៅលើឧបករណ៍នេះ', 'Taken back': 'បានដកវិញ',
 	'Still listening?': 'នៅស្តាប់ឬទេ?', 'It pauses after 30 minutes.': 'វាផ្អាកក្រោយ ៣០ នាទី។', 'Resume': 'បន្ត',
-	'Shown together, in this order: the first is the one you read, listen, record and correct in.': 'បង្ហាញជាមួយគ្នា តាមលំដាប់នេះ៖ ទីមួយគឺសម្រាប់អាន ស្តាប់ ថត និងកែ។',
+	'Shown together, in this order: the first is the one you read and listen to. What you work on under Create is chosen there.': 'បង្ហាញជាមួយគ្នា តាមលំដាប់នេះ៖ ទីមួយគឺសម្រាប់អាន និងស្តាប់។ អ្វីដែលអ្នកធ្វើក្រោម «បង្កើត» ជ្រើសនៅទីនោះ។',
 	'Translation notes': 'កំណត់ចំណាំសម្រាប់អ្នកបកប្រែ', 'Some notes couldn’t be downloaded: try again with a connection.': 'កំណត់ចំណាំខ្លះមិនអាចទាញយកបានទេ៖ សូមព្យាយាមម្តងទៀតពេលមានអ៊ីនធឺណិត។', 'No notes on this verse': 'គ្មានកំណត់ចំណាំលើខនេះទេ', 'Translation notes · {x}': 'កំណត់ចំណាំសម្រាប់អ្នកបកប្រែ · {x}',
 	'It hasn’t this passage': 'វាគ្មានខគម្ពីរនេះទេ',
-	'Every verse of {x} has a recording. To help where there are none, put another Bible first (Settings → Bibles).': 'គ្រប់ខនៃ {x} មានសំឡេងថតហើយ។ ដើម្បីជួយកន្លែងដែលមិនទាន់មាន សូមដាក់ព្រះគម្ពីរមួយទៀតជាទីមួយ (ការកំណត់ → ព្រះគម្ពីរ)។', 'Every verse, myself': 'គ្រប់ខ ដោយខ្លួនខ្ញុំ',
+	'Every verse of {x} has a recording. To help where there are none, pick another Bible above.': 'គ្រប់ខនៃ {x} មានសំឡេងថតហើយ។ ដើម្បីជួយកន្លែងដែលមិនទាន់មាន សូមជ្រើសព្រះគម្ពីរមួយទៀតខាងលើ។', 'Every verse, myself': 'គ្រប់ខ ដោយខ្លួនខ្ញុំ',
 	'Music box': 'ប្រអប់តន្ត្រី', 'Flute': 'ខ្លុយ', 'Harp': 'ពិណ', 'Bamboo xylophone': 'រនាតឫស្សី', 'Dulcimer': 'ឃឹម', 'Bells': 'កណ្ដឹង', 'Pipe organ': 'អូហ្គង់បំពង់', 'Marble bench': 'បង់ថ្មម៉ាប', 'Potted palm': 'ដើមត្នោតក្នុងផើង',
 	'Urn of flowers': 'ផើងផ្កា', 'Floor lanterns': 'ចង្កៀងគោម', 'Hourglass': 'នាឡិកាខ្សាច់', 'Bookcase': 'ទូសៀវភៅ', 'Tall candelabra': 'ជើងទៀនខ្ពស់', 'Low table and cushions': 'តុទាប និងខ្នើយ', 'Couch': 'សាឡុង',
 	'Stained glass window': 'បង្អួចកញ្ចក់ពណ៌', 'Stone lion': 'តោថ្ម', 'Little fountain': 'ប្រភពទឹកតូច', 'Ball of wool': 'ដុំអំបោះ', 'Ball': 'បាល់', 'Pet bed': 'គ្រែសត្វ', 'Hoop to jump through': 'កង់សម្រាប់លោត', 'Paddling pool': 'អាងទឹកលេង',
@@ -552,5 +552,11 @@ i18n.add({
 	'From scratch': 'ចាប់ពីដំបូង',
 	'From a Bible’s text': 'ពីអត្ថបទព្រះគម្ពីរ',
 	'Pick the Bible to start from': 'ជ្រើសព្រះគម្ពីរដែលត្រូវចាប់ផ្ដើមពីវា',
-	'Edited': 'បានកែ'
+	'Edited': 'បានកែ',
+	'What you’re working on': 'អ្វីដែលអ្នកកំពុងធ្វើ',
+	'What you’re working on: change it': 'អ្វីដែលអ្នកកំពុងធ្វើ៖ ប្ដូរវា',
+	'Another: a language, a name': 'ផ្សេងទៀត៖ ភាសា ឬឈ្មោះ',
+	'Only for what’s under Create. The Bibles you read stay as they are (Settings).': 'សម្រាប់តែអ្វីដែលនៅក្រោម «បង្កើត»។ ព្រះគម្ពីរដែលអ្នកអាននៅដដែល (ការកំណត់)។',
+	'It’s what Create works on now': 'ឥឡូវ «បង្កើត» ធ្វើការលើវា',
+	'Couldn’t open it: are you offline?': 'បើកមិនបាន៖ តើអ្នកគ្មានអ៊ីនធឺណិតឬ?'
 });
