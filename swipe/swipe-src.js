@@ -2346,6 +2346,8 @@ async function openFriends(add) {
 	// What's compared (the four at the top), and since when (the buttons under them)
 	const WHEN = {day: ['Today', 0], week: ['This week', 6], month: ['This month', 29], all: ['All time']}, start = n => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return +d };
 	const readSince = (x, n) => { const p = x.progress || {}; if (p.log) return p.log[1].reduce((m, k, i) => { const d = new Date(p.log[0] + 'T00:00'); d.setDate(d.getDate() - i); return m + (+d >= start(n) ? k : 0) }, 0); return (x.ts || Date.now()) < start(n) ? 0 : (n ? p.week : p.today) || 0 }; // (an older app's: only its week)
+	// Days in a row, now: a friend's as last sent, till it must have lapsed (by how long ago, as their day may not be yours)
+	const row = x => x.me ? progress().streak : Date.now() - (x.ts || 0) < (x.progress?.today ? 2 : 1) * DAY ? x.progress?.streak || 0 : 0;
 	const TYPES = {all: ['📖', 'read', vs, x => x.progress?.reads ?? x.progress?.verses ?? 0], tag: ['✍️', 'translated', vs, tlOf, 'translated'], rec: ['🎙', 'recorded', vs, x => x.stats?.recordings || 0, 'recordings'],
 		cmt: ['💬', 'comments', n => `${n.toLocaleString()} comment${n === 1 ? '' : 's'}`, x => x.stats?.comments || 0, 'comments']};
 	const count = (k, w, x) => w === 'all' ? TYPES[k][3](x) : k === 'all' ? readSince(x, WHEN[w][1]) : x.stats?.since?.[TYPES[k][4]]?.[['day', 'week', 'month'].indexOf(w)] || 0;
@@ -2385,7 +2387,7 @@ async function openFriends(add) {
 			+ prof + `<div class="chips">${Object.entries(WHEN).map(([k, [l]]) => `<button class="chip when${k === when ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>${by === 'tag' ? '<p class="legend">A verse for each stage of translating it.</p>' : ''}
 			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}" data-c="${esc(x.code)}" data-n="${esc(x.name)}" title="What they’ve posted"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
 				${pic(x)}
-				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : x.online && navigator.onLine ? '<i class="dot" title="Online"></i>' : ''}</b><small>${(p.pct || 0).toFixed(1)}% of the Bible · ${p.streak || 0} day${p.streak === 1 ? '' : 's'} in a row${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
+				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : x.online && navigator.onLine ? '<i class="dot" title="Online"></i>' : ''}${row(x) ? `<span class="days" title="Days in a row">🔥 ${row(x)}</span>` : ''}</b><small>${(p.pct || 0).toFixed(1)}% of the Bible${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
 				<span class="score">${fmt(val(x))}</span>${x.me ? '' : `<button class="call" title="Visit their Bible palace"><svg viewBox="0 0 24 24"><path d="M4 9l8-5 8 5zM5 20h14M7 12v5M12 12v5M17 12v5"/></svg></button><button class="unf" data-c="${esc(x.code)}" title="Remove">×</button>`}</div>` }).join('')}
 			${j.friends.length ? '' : '<p class="legend">No friends yet: send them an invite, or add theirs.</p>'}
 			${j.suggested?.length ? `<div class="sec">People you may know</div>${j.suggested.map(x => person(x, 'Posts on Swipe', `<button class="btn askb"${x.asked ? ' disabled' : ''}>${x.asked ? 'Asked' : 'Add'}</button>`)).join('')}
