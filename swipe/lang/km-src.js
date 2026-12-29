@@ -99,7 +99,7 @@ i18n.add({
 	'You and your friends': 'អ្នក និងមិត្តភក្តិរបស់អ្នក', 'Friends': 'មិត្តភក្តិ', 'Reading': 'ការអាន', 'This week': 'សប្តាហ៍នេះ', 'Days in a row': 'ថ្ងៃជាប់គ្នា',
 	'Tagging': 'ការភ្ជាប់', 'read': 'បានអាន', 'tagged': 'បានភ្ជាប់', 'recorded': 'បានថត', 'comments': 'មតិ',
 	'#{n} of {m}': 'ទី {n} នៃ {m}', '{n} read': 'អាន {n}', '{n} tagged': 'ភ្ជាប់ {n}', '{n} recorded': 'ថត {n}', '{n} this week': '{n} សប្តាហ៍នេះ',
-	'{n} days in a row': '{n} ថ្ងៃជាប់គ្នា', '{n} day 🔥': '{n} ថ្ងៃ 🔥', '{n} days 🔥': '{n} ថ្ងៃ 🔥', '{n}% of the Bible': '{n}% នៃព្រះគម្ពីរ',
+	'{n} day in a row': '{n} ថ្ងៃជាប់គ្នា', '{n} days in a row': '{n} ថ្ងៃជាប់គ្នា', '{n} day 🔥': '{n} ថ្ងៃ 🔥', '{n} days 🔥': '{n} ថ្ងៃ 🔥', '{n}% of the Bible': '{n}% នៃព្រះគម្ពីរ',
 	'{n} verse': '{n} ខ', '{n} verses': '{n} ខ', '{n}%': '{n}%', 'in {x}': 'ក្នុង {x}', '{x} (you)': '{x} (អ្នក)', 'Remove': 'ដកចេញ', 'Remove this friend?': 'ដកមិត្តនេះចេញ?',
 	'No friends yet: send them an invite, or add theirs.': 'មិនទាន់មានមិត្តនៅឡើយ៖ ផ្ញើការអញ្ជើញទៅពួកគេ ឬបន្ថែមលេខកូដរបស់ពួកគេ។',
 	'Add a friend': 'បន្ថែមមិត្ត', 'Their email or friend code': 'អ៊ីមែល ឬលេខកូដមិត្តរបស់ពួកគេ', 'Add': 'បន្ថែម', 'Your friend code:': 'លេខកូដមិត្តរបស់អ្នក៖', 'Send an invite': 'ផ្ញើការអញ្ជើញ',
