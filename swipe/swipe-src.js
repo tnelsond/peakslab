@@ -1228,12 +1228,13 @@ async function record(onTick, max = 300) {
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 // Phones let a media element sound only from a tap, and a recording is fetched and decoded first (the tap's over by
 // then): in the tap it plays a moment of silence, and is let play from then on
-const SILENT = (() => {
-	const b = new Uint8Array(44 + 320), v = new DataView(b.buffer), w = (o, s) => [...s].forEach((c, i) => b[o + i] = c.charCodeAt(0));
-	w(0, 'RIFF'); v.setUint32(4, 36 + 320, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-	v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, 320, true);
+const silence = n => { // (n bytes, 32000 a second)
+	const b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, s) => [...s].forEach((c, i) => b[o + i] = c.charCodeAt(0));
+	w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+	v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n, true);
 	return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
-})();
+};
+const SILENT = silence(320);
 const bless = a => { if (a.blessed) return; a.blessed = true; a.src = SILENT; a.play().catch(() => {}) };
 // One recording playing at a time; its button (a .aud) shows it
 const player = (() => {
@@ -3081,7 +3082,27 @@ const speech = (() => {
 	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
 	const lang = p => p.split('/').pop().split('-')[0];
 	const voice = l => voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith(l + '-') && v.localService) || voices.find(v => v.lang.toLowerCase().replace('_', '-').split('-')[0] === l);
+	// The headphones' buttons (and the lock screen's): play and pause, the next verse, the one before. They go to a page only
+	// while it has a sound of its own, over 5 seconds long: the phone's voice and Web Audio aren't one, so silence plays under them
+	const ms = navigator.mediaSession, under = new Audio();
+	function hold() {
+		if (!ms) return;
+		if (!under.src) {
+			under.src = silence(32e4); under.loop = true;
+			const inPalace = () => document.querySelector('#palace');
+			for (const [k, f] of Object.entries({
+				play() { if (on || inPalace()) return; const b = document.querySelector('.sheet .resume'); b ? b.click() : current?.kind === 'passage' && speech.toggle() },
+				pause() { if (on) stop(); else { player.stop(); if (inPalace()) Palace.quiet() } },
+				nexttrack() { if (!inPalace()) go('up') }, previoustrack() { if (!inPalace()) goBack() },
+			})) try { ms.setActionHandler(k, () => { touched = Date.now(); f() }) } catch (e) { /* (not one it knows) */ }
+		}
+		under.play().catch(() => {});
+	}
 	function button() {
+		if (ms && under.src) {
+			ms.playbackState = on ? 'playing' : 'paused';
+			if (on && card?.kind === 'passage') ms.metadata = new MediaMetadata({title: `${bookName(card.b)} ${refText(card.b, card.c, card.v1, card.v2)}`, artist: who || label(primary(card.b).path), album: 'PeakSlab Swipe', artwork: [{src: '/peak512x512.png', sizes: '512x512', type: 'image/png'}]});
+		}
 		const b = deck.querySelector('.card:last-child .tts');
 		if (b) { b.classList.toggle('on', on); b.innerHTML = (on ? ICON.pause : ICON.play) + `<span>${on ? 'Pause' : 'Listen'}</span>` + (on && who ? `<small class="nb">${esc(who)}</small>` : '') }
 	}
@@ -3146,7 +3167,7 @@ const speech = (() => {
 		if (S.listenStop) return stop();
 		setTimeout(() => { if ((on || over) && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350);
 	};
-	function stop() { if (!on) return; on = false; syn?.cancel(); rec.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; clearTimeout(sleepT); sleepT = null; sleepAt = 0; button() }
+	function stop() { if (!on) return; on = false; syn?.cancel(); rec.pause(); under.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; clearTimeout(sleepT); sleepT = null; sleepAt = 0; button() }
 	return {
 		get on() { return on },
 		idle: (b, c, v1) => on && idled === `${b} ${c} ${v1}`, // (that passage: only listened to)
@@ -3185,7 +3206,7 @@ const speech = (() => {
 		async toggle() {
 			if (on) return stop();
 			player.stop();
-			bibleAudio.unlock(); bless(rec); // (in the tap: phones play sound only from one)
+			bibleAudio.unlock(); bless(rec); hold(); // (in the tap: phones play sound only from one)
 			on = true; begun = Date.now(); button();
 			try { lock = await navigator.wakeLock?.request('screen') } catch (e) { /* not here */ }
 			say(current);
