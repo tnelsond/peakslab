@@ -564,5 +564,8 @@ i18n.add({
 	'Edits · {n}': 'ការកែ · {n}',
 	'Approved': 'បានយល់ព្រម',
 	'Rejected': 'បានបដិសេធ',
-	'Delete your edit?': 'លុបការកែរបស់អ្នកឬ?'
+	'Delete your edit?': 'លុបការកែរបស់អ្នកឬ?',
+	'Today': 'ថ្ងៃនេះ',
+	'This month': 'ខែនេះ',
+	'All time': 'គ្រប់ពេល'
 });

@@ -2072,6 +2072,7 @@ function progress() {
 	const verses = seq.reduce((n, b) => n + readCount(b, R), 0), week = st => [0, 1, 2, 3, 4, 5, 6].reduce((n, i) => n + (st.days?.[today(i)] || 0), 0);
 	// reads: all time, every verse you've read (from before the app kept days too) and each time again
 	return {pct: +bibleTotal(R).toFixed(3), verses, reads: verses + Object.values(R.again).reduce((n, k) => n + k, 0), week: week(R),
+		log: [today(), Array.from({length: 30}, (_, i) => R.days[today(i)] || 0)], // (the last 30 days', today first)
 		today: R.days[today()] || 0, streak, books: seq.filter(b => isDone(b, R)).length, at: R.readAt ? `${R.readAt.b} ${R.readAt.c}:${R.readAt.v1}` : '',
 		tagPct: +bibleTotal(T).toFixed(3), tagWeek: week(T), tl: translated()};
 }
@@ -2326,9 +2327,13 @@ const here = (() => {
 async function openFriends(add) {
 	const s = sheet('You and your friends', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	const vs = n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`;
-	const tlOf = x => x.progress?.tl ?? x.stats?.tags ?? 0; // (an older app's: only what it tagged)
-	const RANK = {all: ['Reading', x => x.progress?.reads ?? x.progress?.verses ?? 0, vs], week: ['This week', x => x.progress?.week || 0, vs], streak: ['Days in a row', x => x.progress?.streak || 0, n => `${n} day${n === 1 ? '' : 's'} 🔥`], pct: ['Bible', x => x.progress?.pct || 0, n => `${n.toFixed(1)}%`],
-		tag: ['Translating', tlOf, vs], rec: ['Recording', x => x.stats?.recordings || 0, vs], cmt: ['Comments', x => x.stats?.comments || 0, n => `${n.toLocaleString()} comment${n === 1 ? '' : 's'}`]};
+	const tlOf = x => Math.max(x.progress?.tl ?? x.stats?.tags ?? 0, x.stats?.since?.translated?.[2] || 0); // (an older app's: only what it tagged)
+	// What's compared (the four at the top), and since when (the buttons under them)
+	const WHEN = {day: ['Today', 0], week: ['This week', 6], month: ['This month', 29], all: ['All time']}, start = n => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return +d };
+	const readSince = (x, n) => { const p = x.progress || {}; if (p.log) return p.log[1].reduce((m, k, i) => { const d = new Date(p.log[0] + 'T00:00'); d.setDate(d.getDate() - i); return m + (+d >= start(n) ? k : 0) }, 0); return (x.ts || Date.now()) < start(n) ? 0 : (n ? p.week : p.today) || 0 }; // (an older app's: only its week)
+	const TYPES = {all: ['📖', 'read', vs, x => x.progress?.reads ?? x.progress?.verses ?? 0], tag: ['✍️', 'translated', vs, tlOf, 'translated'], rec: ['🎙', 'recorded', vs, x => x.stats?.recordings || 0, 'recordings'],
+		cmt: ['💬', 'comments', n => `${n.toLocaleString()} comment${n === 1 ? '' : 's'}`, x => x.stats?.comments || 0, 'comments']};
+	const count = (k, w, x) => w === 'all' ? TYPES[k][3](x) : k === 'all' ? readSince(x, WHEN[w][1]) : x.stats?.since?.[TYPES[k][4]]?.[['day', 'week', 'month'].indexOf(w)] || 0;
 	const draw = async () => {
 		if (!server()) { body.innerHTML = '<div class="empty">Friends need the comments server (Settings).</div>'; return }
 		if (!S.auth) {
@@ -2341,7 +2346,7 @@ async function openFriends(add) {
 		await sync();
 		if (add) { const code = add; add = null; try { await social.post('follow', {code}); toast('Friend added') } catch (e) { toast(e.message) } }
 		let j;
-		try { const r = await net(`${server()}/v1/friends`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
+		try { const r = await net(`${server()}/v1/friends?from=${[0, 6, 29].map(start)}`, {headers: authed()}); j = await r.json(); if (!r.ok) throw new Error(j.error || r.status) }
 		catch (e) { if (was) paint(was, e.message); else body.innerHTML = `<div class="empty">Couldn’t load your friends: ${esc(e.message)}</div>`; return }
 		friendsKept(j); here.check();
 		if (!body.isConnected) return;
@@ -2351,18 +2356,18 @@ async function openFriends(add) {
 	const paint = (j, stale) => {
 		const pic = x => x.picture ? `<img src="${esc(x.picture)}" referrerpolicy="no-referrer" alt="">` : `<span class="av" style="background:hsl(${hue(x.name)} 55% 48%)">${esc((x.name || '?')[0])}</span>`;
 		const person = (x, why, btns) => `<div class="friend ask" data-r="${esc(x.ref)}">${pic(x)}<span class="who"><b>${esc(x.name)}</b><small>${x.mutual ? `${x.mutual} mutual friend${x.mutual === 1 ? '' : 's'}` : why}</small></span><span class="btns">${btns}</span></div>`;
-		const by = RANK[S.friendsBy] ? S.friendsBy : 'all', [, val, fmt] = RANK[by];
+		const by = TYPES[S.friendsBy] ? S.friendsBy : 'all', when = WHEN[S.friendsIn] ? S.friendsIn : 'all', val = x => count(by, when, x), fmt = TYPES[by][2];
 		const all = [...(j.me ? [{...j.me, me: true}] : []), ...j.friends].sort((x, y) => val(y) - val(x));
 		// Your profile: each thing you do, and where you stand among your friends in it
-		const place = k => { const v = RANK[k][1]; return 1 + all.filter(x => !x.me && v(x) > v(j.me || {})).length };
-		const prof = j.me ? `<div class="profile">${[['all', '📖', 'read'], ['tag', '✍️', 'translated'], ['rec', '🎙', 'recorded'], ['cmt', '💬', 'comments']].map(([k, ic, w]) =>
-			`<button class="stat" data-k="${k}"><span>${ic}</span><b>${RANK[k][1](j.me).toLocaleString()}</b><small>${w}</small>${j.friends.length ? `<em>#${place(k)} of ${all.length}</em>` : ''}</button>`).join('')}</div>` : '';
+		const place = k => { const v = x => count(k, when, x); return 1 + all.filter(x => !x.me && v(x) > v(j.me || {})).length };
+		const prof = j.me ? `<div class="profile">${Object.entries(TYPES).map(([k, [ic, w]]) =>
+			`<button class="stat${k === by ? ' on' : ''}" data-k="${k}" aria-pressed="${k === by}"><span>${ic}</span><b>${count(k, when, j.me).toLocaleString()}</b><small>${w}</small>${j.friends.length ? `<em>#${place(k)} of ${all.length}</em>` : ''}</button>`).join('')}</div>` : '';
 		const where = p => { const b = (p.at || '').split(' ')[0]; return BOOK[b] ? ` · in ${esc(bookName(b))}` : '' };
 		body.innerHTML = (stale ? `<p class="legend">As they were when last loaded (couldn’t now: ${esc(stale)})</p>` : '') + (j.requests?.length ? `<div class="sec">Friend requests</div>${j.requests.map(x => person(x, 'Wants to be your friend', '<button class="btn yes">Accept</button><button class="unf no" title="Decline">×</button>')).join('')}` : '')
 			+ `<div class="sec">Add a friend</div>
 			<div class="row"><input id="fc" placeholder="Their email or friend code" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="send"><button class="btn" id="add">Add</button></div>
 			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a></p>`
-			+ prof + `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>${by === 'tag' ? '<p class="legend">A verse for each stage of translating it.</p>' : ''}
+			+ prof + `<div class="chips">${Object.entries(WHEN).map(([k, [l]]) => `<button class="chip when${k === when ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>${by === 'tag' ? '<p class="legend">A verse for each stage of translating it.</p>' : ''}
 			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}" data-c="${esc(x.code)}" data-n="${esc(x.name)}" title="What they’ve posted"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
 				${pic(x)}
 				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : x.online && navigator.onLine ? '<i class="dot" title="Online"></i>' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} read · ${tlOf(x).toLocaleString()} translated · ${(x.stats?.recordings || 0).toLocaleString()} recorded · ${(x.stats?.comments || 0).toLocaleString()} comments · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
@@ -2370,7 +2375,7 @@ async function openFriends(add) {
 			${j.friends.length ? '' : '<p class="legend">No friends yet: send them an invite, or add theirs.</p>'}
 			${j.suggested?.length ? `<div class="sec">People you may know</div>${j.suggested.map(x => person(x, 'Posts on Swipe', `<button class="btn askb"${x.asked ? ' disabled' : ''}>${x.asked ? 'Asked' : 'Add'}</button>`)).join('')}
 			<p class="legend">They’re your friend once they accept.</p>` : ''}`;
-		body.querySelectorAll('.by, .stat').forEach(c => c.onclick = () => { S.friendsBy = c.dataset.k; persist(); draw() });
+		body.querySelectorAll('.when, .stat').forEach(c => c.onclick = () => { S[c.classList.contains('stat') ? 'friendsBy' : 'friendsIn'] = c.dataset.k; persist(); paint(j, stale) });
 		body.querySelectorAll('.call').forEach(b => b.onclick = () => { const f = b.closest('.friend'); palace().then(p => p.callOn(f.dataset.c, f.dataset.n)).then(ok => ok && s.close()).catch(e => toast(e.message)) });
 		body.querySelectorAll('.friend:not(.ask)').forEach(f => f.onclick = e => { if (!e.target.closest('.unf, .call')) openActivity(f.dataset.c, f.dataset.n, f.classList.contains('me')) });
 		body.querySelectorAll('.unf:not(.no)').forEach(u => u.onclick = async () => { if (!confirm('Remove this friend?')) return; try { await social.post('follow', {code: u.dataset.c, off: true}) } catch (e) { toast(e.message) } draw() });

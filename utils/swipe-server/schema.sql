@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS edit_votes ( -- a correction approved (ok 1) or not (
 	edit INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (edit, device)
 );
+CREATE INDEX IF NOT EXISTS edit_votes_device ON edit_votes (device, ts);
 CREATE TABLE IF NOT EXISTS orig_votes ( -- the same of a verse's original, in an open translation that started as another's text
 	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL, device TEXT NOT NULL, ok INTEGER NOT NULL, ts INTEGER NOT NULL,
 	PRIMARY KEY (b, c, tr, v, device)

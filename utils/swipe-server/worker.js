@@ -44,7 +44,8 @@
 //                                     open now, how many people have asked you, when a friend last left a message in your palace
 //   GET  /v1/friends (signed in) -> {me: {code, name, picture, progress, stats}, friends: [{code, name, picture, progress, stats, ts, online}],
 //                                     requests: [{ref, name, picture, mutual}], suggested: [{ref, name, picture, mutual, asked}]}
-//                                     (stats: {comments, recordings, tags}: how many each has made, here)
+//                                     (stats: {comments, recordings, tags, since: {comments, recordings, translated}}: how many each has made, here;
+//                                     since: each since the times asked for: ?from=today's,the week's,the month's start (ms) -> [n, n, n])
 //   GET  /v1/palace?code=CODE&room=hall|gen|my:abc (room: only what's in it; else all) (signed in; a friend's, or yours without a code) -> {name, data, notes: [{id, room, name, text, ts, mine}]}:
 //                                     their Bible palace (the app's own JSON; null: none to visit), and the messages left in it
 //   POST /v1/palace  {data} (signed in): yours, for your friends to visit; null: not any more
@@ -351,9 +352,14 @@ export default {
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/friends') { // You and the people you follow, how far each has read
 				if (!user) return bad(req, 'Sign in first', 401);
-				const row = x => ({code: x.code, name: x.name, picture: x.picture, progress: JSON.parse(x.data || '{}'), stats: {comments: x.nc, recordings: x.nr || 0, tags: x.nt}, ts: x.ts, online: x.seen > Date.now() - ONLINE});
+				const from = (url.searchParams.get('from') || '').split(',').map(Number), asked = from.length === 3 && from.every(n => Number.isSafeInteger(n) && n > 0), since = Math.min(...from); // (whole numbers: safe in the query)
+				const sums = (n = '1') => `json_array(${from.map(t => `COALESCE(SUM(CASE WHEN ts >= ${t} THEN ${n} END), 0)`).join(', ')})`, of = (t, and = '') => `SELECT ts FROM ${t} WHERE device = u.id AND ts >= ${since}${and}`;
+				const row = x => ({code: x.code, name: x.name, picture: x.picture, progress: JSON.parse(x.data || '{}'), stats: {comments: x.nc, recordings: x.nr || 0, tags: x.nt, ...(asked && {since: {comments: JSON.parse(x.sc), recordings: JSON.parse(x.sr), translated: JSON.parse(x.st)}})}, ts: x.ts, online: x.seen > Date.now() - ONLINE});
 				const q = `SELECT u.name, u.picture, u.seen, p.code, p.data, p.ts, (SELECT COUNT(*) FROM comments WHERE device = u.id AND hidden = 0) AS nc,
-					(SELECT SUM(v2 - v1 + 1) FROM recordings WHERE device = u.id AND hidden = 0) AS nr, (SELECT COUNT(*) FROM tags WHERE device = u.id AND base IS NULL) AS nt
+					(SELECT SUM(v2 - v1 + 1) FROM recordings WHERE device = u.id AND hidden = 0) AS nr, (SELECT COUNT(*) FROM tags WHERE device = u.id AND base IS NULL) AS nt${asked ? `,
+					(SELECT ${sums()} FROM comments WHERE device = u.id AND hidden = 0 AND ts >= ${since}) AS sc,
+					(SELECT ${sums('v2 - v1 + 1')} FROM recordings WHERE device = u.id AND hidden = 0 AND ts >= ${since}) AS sr,
+					(SELECT ${sums()} FROM (${[of('edits', ' AND hidden = 0'), of('needs', ' AND hidden = 0'), of('checks'), of('edit_votes'), of('tags', ' AND base IS NULL')].join(' UNION ALL ')})) AS st` : ''}
 					FROM users u JOIN progress p ON p.id = u.id`;
 				const [me, fs, rq, sg] = await db.batch([db.prepare(`${q} WHERE u.id = ?`).bind(user.id), db.prepare(`${q} JOIN follows f ON f.whom = u.id WHERE f.who = ? ORDER BY f.ts`).bind(user.id),
 					db.prepare(REQUESTS).bind(user.id), db.prepare(SUGGESTED).bind(user.id)]);
