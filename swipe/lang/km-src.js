@@ -12,7 +12,7 @@ i18n.add({
 	'Friends: see how far they’ve read': 'មិត្តភក្តិ៖ មើលថាពួកគេអានដល់ណា',
 	'Settings': 'ការកំណត់', 'Close': 'បិទ',
 	// A card
-	'Like': 'ចូលចិត្ត', 'Like it: saved, as swiping right does. Hold it: your categories': 'ចូលចិត្ត៖ រក្សាទុក ដូចអូសទៅស្តាំ។ ចុចឲ្យជាប់៖ ប្រភេទរបស់អ្នក',
+	'Like': 'ចូលចិត្ត', 'Like it: saved, as a double tap does. Hold it: your categories': 'ចូលចិត្ត៖ រក្សាទុក ដូចចុចពីរដង។ ចុចឲ្យជាប់៖ ប្រភេទរបស់អ្នក',
 	'Listen': 'ស្តាប់', 'Pause': 'ផ្អាក', 'Listen (it reads on by itself)': 'ស្តាប់ (វាអានបន្តដោយខ្លួនឯង)',
 	'Record it (read it aloud)': 'ថតវា (អានឮៗ)', 'Comments and commentaries': 'មតិ និងសេចក្តីអធិប្បាយ',
 	'Edit': 'កែ', 'Correct it': 'កែវា', 'Share': 'ចែករំលែក',
@@ -21,7 +21,8 @@ i18n.add({
 	'{n} commentary': 'សេចក្តីអធិប្បាយ {n}', '{n} commentaries': 'សេចក្តីអធិប្បាយ {n}',
 	'{n} notes': 'កំណត់ចំណាំ {n}', '{n} voice': 'សំឡេង {n}', '{n} voices': 'សំឡេង {n}', '{n} edit': 'ការកែ {n}', '{n} edits': 'ការកែ {n}',
 	'✓ Read before': '✓ ធ្លាប់អានហើយ', '✓ Read {n} times': '✓ បានអាន {n} ដង', 'Read something new ›': 'អានអ្វីថ្មី ›',
-	'Saved ♥': 'រក្សាទុក ♥', 'Other book': 'គម្ពីរផ្សេង', 'Later ♥': 'ពេលក្រោយ ♥', 'Forget': 'បំភ្លេច', 'Skip': 'រំលង', 'Liked ♥': 'ចូលចិត្ត ♥',
+	'The beginning': 'ដើមដំបូង', 'This is where your history begins': 'ប្រវត្តិអានរបស់អ្នកចាប់ផ្តើមនៅទីនេះ', '⇤ Chapter {n}': '⇤ ជំពូក {n}', '⇤ Verse {n}': '⇤ ខ {n}',
+	'Other book': 'គម្ពីរផ្សេង', 'Later ♥': 'ពេលក្រោយ ♥', 'Forget': 'បំភ្លេច', 'Skip': 'រំលង',
 	'Where you are in chapter {n}': 'កន្លែងអ្នកនៅក្នុងជំពូក {n}',
 	'{x}: {n}% read': '{x}៖ បានអាន {n}%',
 	'Bible': 'ព្រះគម្ពីរ', '🎙 Bible': '🎙 ព្រះគម្ពីរ', '🏷 Bible': '🏷 ព្រះគម្ពីរ',
@@ -36,8 +37,8 @@ i18n.add({
 	'You’ve read the rest of {x}': 'អ្នកបានអាន {x} ដែលនៅសល់រួចហើយ',
 	// Help
 	'Swipe up: the next verse': 'អូសឡើង៖ ខបន្ទាប់', 'Swipe down: the verse before': 'អូសចុះ៖ ខមុន',
-	'Swipe right: save it': 'អូសទៅស្តាំ៖ រក្សាទុក', 'Swipe left: another book': 'អូសទៅឆ្វេង៖ គម្ពីរផ្សេង',
-	'Tap the reference to go anywhere. Hold a word to look it up; hold and drag to highlight.': 'ចុចលើឈ្មោះគម្ពីរ និងលេខខខាងលើ ដើម្បីទៅកន្លែងណាក៏បាន។ ចុចជាប់លើពាក្យ ដើម្បីមើលក្នុងវចនានុក្រម ចុចជាប់ហើយអូស ដើម្បីរំលេច។',
+	'Swipe right: back to where you were': 'អូសទៅស្តាំ៖ ត្រឡប់ទៅកន្លែងមុន', 'Swipe left: another book': 'អូសទៅឆ្វេង៖ គម្ពីរផ្សេង',
+	'Swiping right goes back now. Double tap a verse to save it': 'ឥឡូវ អូសទៅស្តាំគឺត្រឡប់ក្រោយ។ ចុចពីរដងលើខ ដើម្បីរក្សាទុក', 'Double tap a verse to save it. Tap the reference to go anywhere. Hold a word to look it up; hold and drag to highlight.': 'ចុចពីរដងលើខ ដើម្បីរក្សាទុក។ ចុចលើឈ្មោះគម្ពីរ និងលេខខខាងលើ ដើម្បីទៅកន្លែងណាក៏បាន។ ចុចជាប់លើពាក្យ ដើម្បីមើលក្នុងវចនានុក្រម ចុចជាប់ហើយអូស ដើម្បីរំលេច។',
 	'Start reading': 'ចាប់ផ្តើមអាន',
 	// Comments
 	'Comments': 'មតិ', 'Commentaries': 'សេចក្តីអធិប្បាយ', 'Commentary': 'សេចក្តីអធិប្បាយ', 'About': 'អំពី', 'Post': 'ផ្សាយ',
@@ -119,8 +120,8 @@ i18n.add({
 	'Your name, as others will see it:': 'ឈ្មោះរបស់អ្នក ដូចដែលអ្នកដទៃនឹងឃើញ៖', 'Couldn’t sign in: {x}': 'មិនអាចចូលបាន៖ {x}',
 	// Saved
 	'Saved verses': 'ខដែលបានរក្សាទុក', 'Saved · {n}': 'បានរក្សាទុក · {n}', 'Nothing saved yet': 'មិនទាន់មានអ្វីរក្សាទុក', 'All caught up': 'តាមទាន់ទាំងអស់ហើយ',
-	'Swipe right on a verse (or double tap it) while reading to save it. It comes back here, spaced out like flash cards.': 'អូសទៅស្តាំលើខណាមួយ (ឬចុចពីរដង) ពេលកំពុងអាន ដើម្បីរក្សាទុក។ វានឹងត្រឡប់មកទីនេះវិញ ម្តងម្កាល ដូចកាតរំលឹក។',
-	'Swipe right (or double tap) on a passage to save it.': 'អូសទៅស្តាំ (ឬចុចពីរដង) លើអត្ថបទមួយ ដើម្បីរក្សាទុក។',
+	'Double tap a verse while reading to save it. It comes back here, spaced out like flash cards.': 'ចុចពីរដងលើខណាមួយ ពេលកំពុងអាន ដើម្បីរក្សាទុក។ វានឹងត្រឡប់មកទីនេះវិញ ម្តងម្កាល ដូចកាតរំលឹក។',
+	'Double tap a passage to save it.': 'ចុចពីរដងលើអត្ថបទមួយ ដើម្បីរក្សាទុក។',
 	'Go through them again': 'មើលវាម្តងទៀត',
 	'Go through them in Saved (at the top): the due ones first. Swipe right on one and it comes back later than last time; left and it’s forgotten.': 'មើលវានៅ «បានរក្សាទុក» (ខាងលើ)៖ ខដែលដល់ពេលមុនគេ។ អូសទៅស្តាំ វានឹងត្រឡប់មកវិញយឺតជាងលើកមុន អូសទៅឆ្វេង វានឹងត្រូវបំភ្លេច។',
 	'See all {n} saved verses': 'មើលខទាំង {n} ដែលបានរក្សាទុក',

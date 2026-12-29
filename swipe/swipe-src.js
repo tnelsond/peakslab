@@ -1,7 +1,7 @@
 "use strict";
 // PeakSlab Swipe: the Bible a passage a screen, like reels. Swipe up for the next passage, down to go back,
-// right to save it (it comes back now and then, spaced out), left for another book (always somewhere you
-// haven't read yet). The plan is every book in Bible order (or, in Settings, roughly chronological):
+// left for another book (always somewhere you haven't read yet), right back to where you were (left again: on through
+// where you've been, then another book). A double tap saves it (it comes back now and then, spaced out). The plan is every book in Bible order (or, in Settings, roughly chronological):
 // wherever you wander it keeps your place in each book and brings you back to your journey. When you go to another book it tries a passage from inside one, and watches what
 // you do with it (how long you stay, whether you read on, save it or swipe it away) to learn which books
 // to bring you more of. Every book has its own look (themes.js). Read with the PeakSlab engine
@@ -435,13 +435,13 @@ const today = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago);
 // ---- Two tracks, each its own place in every book, likes, swipes and progress: reading, and tagging (a
 // verse done there when you've linked its words to the Hebrew or Greek). The one in use is in S itself;
 // the other waits in S.tracks. ----
-const TRACK = ['pos', 'read', 'mode', 'detour', 'streak', 'bored', 'interest', 'taste', 'recent', 'readAt', 'patience', 'again', 'days', 'liked', 'gone', 'since', 'readDay'];
+const TRACK = ['pos', 'read', 'mode', 'detour', 'streak', 'bored', 'interest', 'taste', 'recent', 'readAt', 'patience', 'again', 'days', 'liked', 'gone', 'since', 'readDay', 'trail'];
 function useTrack(t) {
 	const was = S.track || 'read';
 	if (was === t) return;
 	S.tracks ||= {};
 	S.tracks[was] = Object.fromEntries(TRACK.map(k => [k, S[k]]));
-	Object.assign(S, {pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], readAt: null, patience: undefined, again: {}, days: {}, liked: {}, gone: {}, since: {}}, S.tracks[t]);
+	Object.assign(S, {pos: {}, read: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: [], readAt: null, patience: undefined, again: {}, days: {}, liked: {}, gone: {}, since: {}, trail: null}, S.tracks[t]);
 	delete S.tracks[t];
 	S.track = t;
 	linkTag();
@@ -517,7 +517,7 @@ const journeyPassage = () => { S.mode = 'journey'; S.streak = S.bored = 0; retur
 
 // ---- What you like: interest in each book, learned from what you do ----
 // Each passage is timed: long enough to read it (for its length) counts as attention. Reading on (up)
-// counts, saving (right) counts most, going back (down) a little, opening its comments or sharing it too;
+// counts, saving counts most, going back (down) a little, opening its comments or sharing it too;
 // swiping it away (left) counts against, less so after reading it, more so at a glance.
 const ATTN = card => {
 	const chars = card.chars || 200, expected = Math.max(2500, Math.min(45000, chars * 55));
@@ -682,7 +682,7 @@ function breakCard() {
 }
 
 // ---- What comes next ----
-// Up: the next verse (into the next chapter, the next book); right: saved, then the next verse; left:
+// Up: the next verse (into the next chapter, the next book); left (at the end of where you've been: the trail, below):
 // another book (or a break, or a saved verse back again); a break: on to its end, then another book.
 async function nextCard(card, how) {
 	if (S.view === 'review') {
@@ -1511,7 +1511,7 @@ async function passageEl(card) {
 	el.innerHTML = `<div class="head">
 			<div class="prog"></div>
 			<button class="refbtn" title="Chapters of ${esc(en)}">${avatar(b)}<span><b>${esc(name)} <span class="ref"></span></b>${name !== en ? ` <small>${esc(en)}</small>` : ''} <i><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></i></span></button>
-			${card.seen ? `<div class="seen">✓ ${card.times > 1 ? `Read ${card.times} times` : 'Read before'} <button class="fresh">Read something new ›</button></div>` : ''}
+			<div class="under">${card.rec || card.review ? '' : startsHtml(card)}${card.seen ? `<div class="seen">✓ ${card.times > 1 ? `Read ${card.times} times` : 'Read before'} <button class="fresh">Read something new ›</button></div>` : ''}</div>
 		</div>
 		<div class="card-body ${cols ? 'cols' : ''}">${html}</div>
 		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
@@ -1522,7 +1522,7 @@ async function passageEl(card) {
 			${card.rec ? `<div class="voices"></div><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
 		</div>
 		<div class="rail">
-			<button class="lk" title="Like it: saved, as swiping right does. Hold it: your categories">${ICON.heart}<span>Like</span></button>
+			<button class="lk" title="Like it: saved, as a double tap does. Hold it: your categories">${ICON.heart}<span>Like</span></button>
 			<button class="tts${speech.on ? ' on' : ''}" title="Listen (it reads on by itself). Hold it: speed, repeat, a sleep timer, whose voice">${speech.on ? ICON.pause : ICON.play}<span>${speech.on ? 'Pause' : 'Listen'}</span></button>
 			<button class="rec" title="Record it (read it aloud)"${card.rec ? ' hidden' : ''}>${ICON.mic}<span>Record</span></button>
 			<button class="cmt" title="Comments and commentaries">${ICON.bubble}<span class="n">·</span><small class="nb"></small></button>
@@ -1530,7 +1530,8 @@ async function passageEl(card) {
 			<button class="edt" title="Correct it, or say it needs correcting">${ICON.pencil}<span>Edit</span><small class="nb fl"></small></button>
 			<button class="shr" title="Share">${ICON.share}<span>Share</span></button>
 		</div>
-		<div class="stamp yes">${card.rec ? 'Skip' : card.review ? 'Later ♥' : 'Saved ♥'}</div><div class="stamp no">${card.rec ? 'Skip' : card.review ? 'Forget' : 'Other book'}</div>`;
+		${card.rec || card.review ? `<div class="stamp yes">${card.rec ? 'Skip' : 'Later ♥'}</div><div class="stamp no">${card.rec ? 'Skip' : 'Forget'}</div>` : trailStamps()}`;
+	bindStarts(el, b);
 	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
 	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
@@ -1640,13 +1641,14 @@ async function tagEl(card) {
 			${R ? `<div class="ed-who">🏷 <b>${esc(card.name || 'Anonymous')}</b> · ${ago(card.ts)} · ${card.base ? 'a change to yours' : 'their tagging'}</div>` : ''}
 			${built ? `<div class="ed-who">✓ <b>${esc(label(path))}</b> is tagged already: its words come linked to the ${heb ? 'Hebrew' : 'Greek'} by its own Strong’s numbers. Nothing to tag here. To tag, read a translation without them (Settings → Bibles).</div>` : ''}
 			<div class="tg-verse scroll"></div>
-			<div class="tg-tools"><button class="edtag" title="Correct it, or say it needs correcting">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${TNOTES}${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
+			<div class="tg-tools">${R ? '' : startsHtml(card)}<button class="edtag" title="Correct it, or say it needs correcting">✎ Edit</button><button class="cutbtn"${built ? ' hidden' : ''}>✂ Split a word</button>${TNOTES}${others.length ? `<button class="who on" data-i="-1">You</button>${others.map((x, i) => `<button class="who" data-i="${i}"><span class="tg-name">${esc(x.name || 'Anonymous')}</span></button>`).join('')}<button class="take" hidden>Use theirs</button>` : ''}</div>
 			${R ? await refsHtml(b, c, v, path) : ''}
 			<div class="tg-orig scroll" dir="${heb ? 'rtl' : 'ltr'}">${ow.map((o, i) => `<button class="og" data-i="${i}" title="${esc(o.s)} · ${esc(o.tr)}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small><i></i></button>`).join('') || `<div class="empty">No ${heb ? 'Hebrew' : 'Greek'} for this verse</div>`}</div>
 		</div>
 		<div class="caption">${card.reason && !R ? `<span class="why">${esc(card.reason)}</span>` : ''}<div class="metarow"><div class="meta"></div></div></div>
 		${R ? '<div class="judge"><button class="no">✗ Reject</button><button class="skip">Change</button><button class="yes">✓ Approve</button></div>' : ''}
-		<div class="stamp yes">${R ? 'Approve' : 'Liked ♥'}</div><div class="stamp no">${R ? 'Reject' : 'Other book'}</div>`;
+		${R ? '<div class="stamp yes">Approve</div><div class="stamp no">Reject</div>' : trailStamps()}`;
+	bindStarts(el, b);
 	bindSeg(el); el.querySelector('.tn')?.addEventListener('click', () => openTnotes(card));
 	const vEl = el.querySelector('.tg-verse'), chips = [...el.querySelectorAll('.og')];
 	let words = [];
@@ -1932,6 +1934,12 @@ function fit(el, card) {
 	}
 	done(el, card);
 }
+// To the first verse of the chapter, and of the book (none: you're there)
+function startsHtml({b, c, v1}) {
+	const c1 = chaptersOf(b)[0], bt = (c, l) => `<button class="start" data-c="${c}">⇤ ${l}</button>`;
+	return (c > c1 ? bt(c1, `Chapter ${c1}`) : '') + (v1 > versesOf(b, c)[0] ? bt(c, 'Verse 1') : '');
+}
+const bindStarts = (el, b) => el.querySelectorAll('.start').forEach(x => x.onclick = () => { if (!busy) pick(b, +x.dataset.c, versesOf(b, +x.dataset.c)[0]) });
 // The passage's range known: its reference, how long it is (for attention), its counts
 function done(el, card) {
 	el.querySelector('.ref').textContent = refText(card.b, card.c, card.v1, card.v2);
@@ -2319,8 +2327,59 @@ async function visit(x, who) {
 	(x.re?.startsWith('n') ? openEdit : {comment: openComments, recording: openRecord, edit: openEdit}[x.kind])?.(card, tr); // (a reply to a flag: where the flag is)
 }
 
+// ---- Where you've been: S.trail = {i, xs: [{a, at, z}]}, a stretch each time you jump (another book, a passage picked, a cross
+// reference): a: where you came in, at: where you are in it (or were, when you left), z: where you'd read to when you swiped
+// right to its start. Right: the start of this stretch, then where you left the one before; left: the same way back, and at the
+// end another book. A jump from the middle forgets what was after it, as a browser does. Not in Create's or Saved's lists ----
+const TRAIL = 100, placeOf = ({b, c, v1, v2, reason, side, fixed, ad, adEnd, adStart}) => ({b, c, v1, v2, reason, side, fixed, ad, adEnd, adStart});
+const samePlace = (x, y) => !!x && !!y && ['b', 'c', 'v1', 'v2'].every(k => x[k] === y[k]);
+function trace(card, step) { // (step: read on, or back a verse: the same stretch)
+	const p = placeOf(card), T = S.trail ||= {i: -1, xs: []}, x = T.xs[T.i], n = p => p.c * 1000 + p.v1;
+	if (samePlace(x?.at, p)) return;
+	if (x && step && x.at.b === p.b) { x.at = p; if (x.z && (n(p) - n(x.z)) * (n(x.z) - n(x.a)) >= 0) delete x.z; return }
+	if (x) delete x.z;
+	T.xs = [...T.xs.slice(0, T.i + 1), {a: p, at: p}].slice(-TRAIL); T.i = T.xs.length - 1;
+}
+// The place a swipe goes to (d: -1 back, 1 forward): [which stretch, a, at or z]; null: none (past those your Bibles haven't got)
+function along(d) {
+	const {i, xs} = S.trail || {i: 0, xs: []}, x = xs[i];
+	if (d < 0 ? x && !samePlace(x.at, x.a) : x?.z && !samePlace(x.at, x.z)) return [i, d < 0 ? 'a' : 'z'];
+	for (let j = i + d; xs[j]; j += d) if (has(xs[j].a.b)) return [j, d < 0 ? 'at' : 'a'];
+	return null;
+}
+const trailStamps = () => {
+	const [l, r] = [-1, 1].map(d => { const w = along(d), p = w && S.trail.xs[w[0]][w[1]]; return p && `${bookName(p.b)} ${refText(p.b, p.c, p.v1, p.v2)}` });
+	return `<div class="stamp yes back"${l ? ' translate="no"' : ''}>${l ? `‹ ${esc(l)}` : 'The beginning'}</div><div class="stamp no"${r ? ' translate="no"' : ''}>${r ? `${esc(r)} ›` : 'Other book'}</div>`;
+};
+// Swiped right or left, reading or tagging
+async function travel(d) {
+	if (busy || !current || current.kind === 'empty') return;
+	const w = along(d), el = deck.querySelector('.card:last-child');
+	if (!w) {
+		if (d > 0) return go('away');
+		if (el) { el.classList.add('snap'); el.style.transform = ''; el.querySelectorAll('.stamp').forEach(s => s.style.opacity = 0) }
+		return toast('This is where your history begins');
+	}
+	busy = true;
+	const T = S.trail, [i, k] = w, x = T.xs[i];
+	if (i === T.i && k === 'a') x.z = x.at;
+	if (d < 0 && !S.backTold) { S.backTold = 1; toast('Swiping right goes back now. Double tap a verse to save it') } // (it used to save)
+	T.i = i; x.at = x[k]; if (k === 'z') delete x.z;
+	S.mode = x.at.b === journeyBook() ? 'journey' : 'detour'; S.detour = S.mode === 'detour' ? x.at.b : null; S.streak = S.bored = 0;
+	if (el) {
+		el.classList.remove('snap', 'in-up', 'in-down', 'in-book', 'in-save', 'in-left', 'in-right');
+		el.classList.add('go');
+		el.style.transform = `translateX(${-130 * d}%) rotate(${-18 * d}deg)`; el.style.opacity = 0;
+	}
+	await wait(150);
+	try { await show({...x.at, kind: 'passage'}, d < 0 ? 'in-left' : 'in-right') } catch (e) { console.error(e); toast('Something went wrong: ' + e.message) }
+	busy = false;
+}
+// (in a list, right is yes and left no; else they're along the trail)
+const sideways = right => inList() ? go(right ? 'save' : 'away') : travel(right ? -1 : 1);
+
 const FRIENDS = $('#friendsBtn'); // (it moves: into each card, beside the views)
-async function show(card, enter = 'in-up') {
+async function show(card, enter = 'in-up', step) {
 	const prev = current;
 	prev?.stopRec?.(); // (a recording on the card before: stopped)
 	if (prev?.dirty) saveTag(prev); // (your tagging of the card before: kept)
@@ -2330,6 +2389,7 @@ async function show(card, enter = 'in-up') {
 	if (card.kind === 'passage' && !card.review && !card.ad && !inList()) { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
 	if ((card.kind === 'passage' && !card.rec && S.view !== 'tag') || card.kind === 'edit' || card.kind === 'need' || card.kind === 'proof' || card.kind === 'write' || card.kind === 'tagrev') views(card); // (Review's: each time)
 	if (card.kind === 'passage' && !inList()) S.readAt = {at: ['b', 'c', 'v1', 'v2'].every(k => S.readAt?.[k] === card[k]) ? S.readAt.at : Date.now(), b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
+	if (card.kind === 'passage' && !inList()) trace(card, step);
 	persist();
 	if (card.kind === 'empty') { speech.stop(); return showEmpty() }
 	backdrop.set(themeOf(card.b, card.c));
@@ -2372,7 +2432,7 @@ function showEmpty() {
 		el.querySelector('.again')?.addEventListener('click', () => openList(S.view));
 		el.querySelector('.all')?.addEventListener('click', () => { S.solo = {...S.solo, record: true}; openList('record') });
 	} else el.innerHTML = `<div class="card-body"><h2>${any ? 'All caught up' : 'Nothing saved yet'}</h2>
-		<div class="hint">${any ? `That’s all ${reviewList.length} of your saved verses. They come back here as they’re due again: sooner if you’d forgotten them, later each time you swipe right.` : 'Swipe right on a verse (or double tap it) while reading to save it. It comes back here, spaced out like flash cards.'}</div>
+		<div class="hint">${any ? `That’s all ${reviewList.length} of your saved verses. They come back here as they’re due again: sooner if you’d forgotten them, later each time you swipe right.` : 'Double tap a verse while reading to save it. It comes back here, spaced out like flash cards.'}</div>
 		<div class="row" style="justify-content:center"><button class="pill read">Read</button>${any ? '<button class="pill again">Go through them again</button>' : ''}</div></div>`;
 	el.querySelector('.read').onclick = () => setView('read');
 	if (S.view === 'review') el.querySelector('.again')?.addEventListener('click', () => { reviewList = reviewQueue(); show(reviewCard(0), 'in-book') });
@@ -2445,7 +2505,7 @@ function showEmpty() {
 			clearTimeout(holdT);
 			axis = Math.abs(ddx) > Math.abs(ddy) ? 'x' : 'y';
 			if (axis === 'y' && sc && (ddy < 0 ? sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2 : sc.scrollTop > 2)) { axis = 'scroll'; deck.setPointerCapture(e.pointerId); return } // (captured: no tap on what's under it when it's let go)
-			el.classList.remove('in-up', 'in-down', 'in-book', 'in-save');
+			el.classList.remove('in-up', 'in-down', 'in-book', 'in-save', 'in-left', 'in-right');
 			deck.setPointerCapture(e.pointerId);
 		}
 		if (axis === 'x') { dx = ddx; el.style.transform = `translateX(${dx}px) rotate(${dx / 24}deg)`; stamps(dx) }
@@ -2466,7 +2526,7 @@ function showEmpty() {
 			return;
 		}
 		if (hold) { keep(hold); hold = null; return }
-		if (axis === 'x' && (Math.abs(dx) > Math.min(110, innerWidth / 4) || (Math.abs(dx) / ms > .6 && Math.abs(dx) > 40))) return go(dx > 0 ? 'save' : 'away');
+		if (axis === 'x' && (Math.abs(dx) > Math.min(110, innerWidth / 4) || (Math.abs(dx) / ms > .6 && Math.abs(dx) > 40))) return sideways(dx > 0);
 		if (axis === 'y' && (Math.abs(dy) > 70 || (Math.abs(dy) / ms > .5 && Math.abs(dy) > 30))) return dy < 0 ? go('up') : goBack();
 		if (axis === 'scroll') {
 			const fy = (e?.clientY ?? ys) - ys;
@@ -2495,15 +2555,14 @@ function showEmpty() {
 		if (Math.abs(wheel) > 60) { wheelAt = performance.now(); wheel > 0 ? go('up') : goBack(); wheel = 0 }
 	}, {passive: false});
 })();
-// Away with this card (up, right: saved, left: another book), then what comes next
+// Away with this card (up; left: another book; in a list, right too: yes), then what comes next
 async function go(how) {
 	if (busy || !current || current.kind === 'empty') return;
 	busy = true;
 	const card = current, el = deck.querySelector('.card:last-child');
 	learn(card, how);
-	if (how === 'save' && card.kind === 'passage' && !card.review) { burst(); remember(card); if (S.track !== 'tag') { setLike(card, true); if (cats().length) savedToast(card) } }
 	if (el) {
-		el.classList.remove('snap', 'in-up', 'in-down', 'in-book', 'in-save');
+		el.classList.remove('snap', 'in-up', 'in-down', 'in-book', 'in-save', 'in-left', 'in-right');
 		el.classList.add('go');
 		if (how !== 'up') el.querySelector(how === 'save' ? '.stamp.yes' : '.stamp.no').style.opacity = 1;
 		el.style.transform = how === 'up' ? 'translateY(-70%)' : `translateX(${how === 'save' ? 130 : -130}%) rotate(${how === 'save' ? 18 : -18}deg)`;
@@ -2511,7 +2570,8 @@ async function go(how) {
 	}
 	try {
 		const [next] = await Promise.all([nextCard(card, how), wait(150)]);
-		await show(next, next.b !== card.b || how === 'away' ? 'in-book' : how === 'save' ? 'in-save' : 'in-up');
+		await show(next, next.b !== card.b || how === 'away' ? 'in-book' : how === 'save' ? 'in-save' : 'in-up',
+			how === 'up' && next.b === card.b && (next.c - card.c || next.v1 - card.v1) > 0); // (read on: not a jump)
 	} catch (e) { console.error(e); toast('Something went wrong: ' + e.message) }
 	busy = false;
 }
@@ -2527,7 +2587,7 @@ async function goBack() {
 	const el = deck.querySelector('.card:last-child');
 	if (el) { el.classList.add('go'); el.style.transform = 'translateY(70%)'; el.style.opacity = 0 }
 	await wait(140);
-	try { await show(prev, 'in-down') } catch (e) { console.error(e) }
+	try { await show(prev, 'in-down', true) } catch (e) { console.error(e) }
 	busy = false;
 }
 // Saved without moving on (double tap)
@@ -3362,7 +3422,7 @@ function celebrate(b, nb) {
 // Saved passages (tap one to read it again)
 function openSaved(cat = null) {
 	const all = Object.values(S.liked).sort((x, y) => y.at - x.at), cs = cats();
-	const s = sheet(`Saved · ${all.length}`, all.length ? '<div class="list"></div>' : '<div class="empty">Swipe right (or double tap) on a passage to save it.</div>'), box = s.querySelector('.list');
+	const s = sheet(`Saved · ${all.length}`, all.length ? '<div class="list"></div>' : '<div class="empty">Double tap a passage to save it.</div>'), box = s.querySelector('.list');
 	const draw = () => {
 		const xs = cat ? all.filter(x => inCat(cat, x)) : all;
 		box.innerHTML = (cs.length ? `<div class="chips"><button class="chip${cat ? '' : ' on'}" data-c="">All</button>${cs.map(c => `<button class="chip${cat === c.id ? ' on' : ''}" data-c="${c.id}" translate="no">${esc(c.name)}</button>`).join('')}</div>` : '')
@@ -3554,8 +3614,8 @@ function help() {
 	h.id = 'help';
 	h.innerHTML = `<div><h2>The Bible, a verse at a time</h2><div class="g">
 		<b>↑</b><span>Swipe up: the next verse</span><b>↓</b><span>Swipe down: the verse before</span>
-		<b>→</b><span>Swipe right: save it</span><b>←</b><span>Swipe left: another book</span></div>
-		<p class="hint">Tap the reference to go anywhere. Hold a word to look it up; hold and drag to highlight.</p><button>Start reading</button></div>`;
+		<b>→</b><span>Swipe right: back to where you were</span><b>←</b><span>Swipe left: another book</span></div>
+		<p class="hint">Double tap a verse to save it. Tap the reference to go anywhere. Hold a word to look it up; hold and drag to highlight.</p><button>Start reading</button></div>`;
 	h.querySelector('button').onclick = () => { h.remove(); S.helped = true; persist(); askNotes() };
 	document.body.append(h);
 }
@@ -3895,7 +3955,7 @@ async function openSettings() {
 	s.querySelector('#reset').onclick = () => {
 		if (!confirm('Start over? Your place in every book is forgotten (your comments stay).')) return;
 		restart(...CANON);
-		Object.assign(S, {again: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
+		Object.assign(S, {trail: null, again: {}, mode: 'journey', detour: null, streak: 0, bored: 0, interest: {}, taste: {}, recent: []});
 		trs = [...S.trs]; s.close(); apply(true);
 	};
 	drawChips();
@@ -4040,10 +4100,10 @@ if (invite) history.replaceState(null, '', location.pathname);
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => b.dataset.m === 'create' ? openCreate(b) : setView(b.dataset.m));
 document.addEventListener('keydown', e => {
 	if (e.target.closest('input, textarea') || document.querySelector('.sheet-bg, #match, #help, #palace')) return;
-	const k = {ArrowDown: 'up', ' ': 'up', j: 'up', ArrowUp: 'back', k: 'back', ArrowRight: 'save', ArrowLeft: 'away'}[e.key];
+	const k = {ArrowDown: 'up', ' ': 'up', j: 'up', ArrowUp: 'back', k: 'back', ArrowRight: 'right', ArrowLeft: 'left'}[e.key];
 	if (!k) { if (e.key === 'c' || e.key === 'C') openComments(current); return }
 	e.preventDefault();
-	k === 'back' ? goBack() : go(k);
+	k === 'back' ? goBack() : k === 'up' ? go(k) : sideways(k === 'right');
 });
 document.documentElement.style.setProperty('--size', S.size + 'px');
 if ('serviceWorker' in navigator) {
