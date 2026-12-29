@@ -40,6 +40,8 @@ only adds what's missing: `npx wrangler d1 execute peakslab-swipe --remote --fil
 
 One that has flags (`needs`) but not the words marked in them needs their column, once, before the new `worker.js`:
 `npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE needs ADD COLUMN marks TEXT NOT NULL DEFAULT ''"`
+And one from before replies, theirs:
+`npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE comments ADD COLUMN re TEXT NOT NULL DEFAULT ''; ALTER TABLE comments ADD COLUMN topic TEXT NOT NULL DEFAULT ''; ALTER TABLE needs ADD COLUMN id TEXT NOT NULL DEFAULT ''; UPDATE needs SET id = lower(hex(randomblob(6)))"`
 
 ## Set it up
 

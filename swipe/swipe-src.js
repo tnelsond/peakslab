@@ -694,6 +694,7 @@ async function nextCard(card, how) {
 		return reviewCard((card.ri ?? -1) + 1);
 	}
 	if (S.view === 'edits') {
+		if ((card.own || /^(edit|tagrev)$/.test(card.kind)) && how !== 'up') deed('recheck', card.tr || '', card.b, card.c, card.v1);
 		if (card.kind === 'proof') proofread(card, how); else if (how !== 'up' && card.kind !== 'need') card.src.done = true;
 		if (card.own) {
 			if (how !== 'up') { (S.checked ||= {})[editKey(card.path, card.b, card.c, card.v)] = card.text; persist() }
@@ -890,6 +891,7 @@ function proofCard(i) {
 async function proofread(card, how) {
 	const {b, c, v, tr, path} = card, k = editKey(path, b, c, v), text = drafts.get(k)?.replace(/\s+/g, ' ').trim(), M = card.missing;
 	if (!M) deed('proof', tr, b, c, v);
+	if (!M && !card.own && how !== 'up') deed('check', tr, b, c, v);
 	if (how === 'up' || (M && (how !== 'save' || !text))) return;
 	try {
 		if (!isMine(path) && !await ready()) return;
@@ -1202,9 +1204,9 @@ const social = {
 	async of(card) {
 		const d = await this.chapter(card.b, card.c);
 		const over = x => x.v1 <= card.v2 && x.v2 >= card.v1;
-		const likes = d.likes.filter(over);
+		const likes = d.likes.filter(over), said = [...d.comments.filter(over).filter(m => myLangs().includes(langOf(m.tr || ''))), ...jotsOn(card)].sort((x, y) => x.ts - y.ts);
 		return {likes: likes.reduce((n, l) => n + l.n, 0), liked: likes.some(l => l.mine && l.v1 === card.v1 && l.v2 === card.v2),
-			comments: [...d.comments.filter(over).filter(m => myLangs().includes(langOf(m.tr || ''))), ...jotsOn(card)].sort((x, y) => x.ts - y.ts), notes: d.notes || {}, offline: d.offline,
+			comments: said.filter(m => !m.re).map(m => ({...m, replies: repliesTo(d, 'c' + m.id)})), notes: d.notes || {}, offline: d.offline,
 			views: d.seen, // (its chapter's)
 			recordings: (d.recordings || []).filter(over), edits: (d.edits || []).filter(e => e.v >= card.v1 && e.v <= card.v2 && !e.mine),
 			needs: needsIn(d, card).filter(x => activeTexts().some(t => noteKey(t.path) === x.tr))};
@@ -1212,6 +1214,10 @@ const social = {
 };
 // Verses flagged as needing correction: a passage's, everyone's; those of a private Bible (and all, with no server) are only on this device
 const needsIn = (d, {b, c, v1, v2}) => [...d.needs || [], ...local.needs()].filter(x => x.b === b && x.c === c && x.v >= v1 && x.v <= v2);
+const repliesTo = (d, re) => (d.comments || []).filter(m => m.re === re).sort((x, y) => x.ts - y.ts);
+// What's said of a verse's translation: its flags, and the comments on it, each with its replies
+const talkOf = (d, b, c, v, tr) => ({needs: needsIn(d, {b, c, v1: v, v2: v}).filter(n => n.tr === tr).map(n => ({...n, replies: n.id ? repliesTo(d, 'n' + n.id) : []})),
+	notes: [...(d.comments || []), ...jotsOn({b, c, v1: v, v2: v})].filter(m => m.topic === 'tr' && !m.re && m.tr === tr && m.v1 <= v && m.v2 >= v).map(m => ({...m, replies: repliesTo(d, 'c' + m.id)}))});
 const need = async x => isMine(x.tr) ? local.need(x) : social.post('need', {...x, name: myName()});
 // A passage's recordings in a translation: yours first, then your friends', then the newest
 async function recordingsOf(card, path) {
@@ -1279,12 +1285,30 @@ const audBtn = (key, dur) => `<button class="aud" data-a="${esc(key)}"><span cla
 // Yours: delete it; another's: report it (once)
 // Your private comments: never sent to the comments server; only in your own reading kept on your devices. S.jots: {id: {b, c,
 // v1, v2, tr, text, at, ts}} (text '': deleted). Shown among a verse's comments, to you: their id 'me:' and this
+// (re: what it's a reply to)
+const replyBtn = (re, x) => x.pending || x.only ? '' : `<button class="c-act" data-act="reply" data-re="${esc(re)}" data-to="${esc(x.name || 'Anonymous')}" data-at="${esc(x.re ? '@' : '')}">Reply</button>`;
+const threadHtml = (re, xs) => xs?.length ? `<div class="thread">${xs.map(m => `<div class="c-main"><b class="who-f" translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}</small><div class="c-text plain" translate="no">${esc(m.text)}</div>${replyBtn(re, m)}${acts('comment', m)}</div>`).join('')}</div>` : '';
+// Writing something: a reply, a comment on a translation; post(text), then it's closed
+function say(title, hint, post, was = '') {
+	const s = sheet(title, `<form class="flagform"><textarea rows="4" maxlength="4000" placeholder="${esc(hint)}"></textarea><button class="btn">Post</button></form>`), f = s.querySelector('form'), ta = f.querySelector('textarea'), bt = f.querySelector('button');
+	ta.value = was; ta.focus();
+	f.onsubmit = async e => {
+		e.preventDefault(); const text = ta.value.trim(); if (!text || text === was.trim()) return ta.focus();
+		bt.disabled = true;
+		try { await post(text); s.close() } catch (e) { bt.disabled = false; toast("Couldn't post it: " + e.message) }
+	};
+}
 const jotsOn = card => Object.entries(S.jots || {}).filter(([, x]) => x.text && x.b === card.b && x.c === card.c && x.v1 <= card.v2 && x.v2 >= card.v1).map(([id, x]) => ({...x, id: 'me:' + id, name: myName() || 'You', ts: x.at, mine: true, only: true}));
 const jot = (id, o) => { (S.jots ||= {})[id] = {...S.jots[id], ...o, ts: Date.now()}; persist() };
 const acts = (kind, x) => x.mine ? `${kind === 'comment' ? `<button class="c-act" data-act="edit" data-k="comment" data-id="${esc(x.id)}">Edit</button> ` : ''}<button class="c-act" data-act="delete" data-k="${kind}" data-id="${esc(x.id)}">Delete</button>`
 	: `<button class="c-act" data-act="flag" data-k="${kind}" data-id="${esc(x.id)}"${x.flagged ? ' disabled>Reported' : '>Report'}</button>`;
-const bindActs = (el, redraw) => el.querySelectorAll('.c-act').forEach(bt => bt.onclick = async () => {
+const bindActs = (el, redraw, at) => el.querySelectorAll('.c-act[data-act]').forEach(bt => bt.onclick = async () => {
 	if (bt.dataset.act === 'edit') return editComment(bt, redraw);
+	if (bt.dataset.act === 'reply') {
+		if (!await ready()) return;
+		const {re, to} = bt.dataset;
+		return say('Reply', `Reply to ${to}…`, async text => { await social.post('comment', {...at, re, name: myName(), text}); await redraw() }, bt.dataset.at ? `@${to} ` : '');
+	}
 	const del = bt.dataset.act === 'delete', what = bt.dataset.k;
 	let reason = '';
 	if (del ? !confirm(`Delete your ${what}?`) : (reason = prompt(`Report this ${what} to the moderators? Why (optional):`, '')) == null) return;
@@ -1300,7 +1324,7 @@ const bindActs = (el, redraw) => el.querySelectorAll('.c-act').forEach(bt => bt.
 function editComment(bt, redraw) {
 	const main = bt.closest('.c-main'), t = main.querySelector('.c-text'), was = t?.textContent || '', bts = main.querySelectorAll('.c-act');
 	const f = document.createElement('div');
-	f.className = 'c-edit'; f.innerHTML = '<textarea maxlength="1000" rows="1"></textarea><button class="c-act">Save</button> <button class="c-act">Cancel</button>';
+	f.className = 'c-edit'; f.innerHTML = '<textarea maxlength="4000" rows="1"></textarea><button class="c-act">Save</button> <button class="c-act">Cancel</button>';
 	const ta = f.firstChild, [save, cancel] = f.querySelectorAll('button'), off = on => { if (t) t.hidden = on; bts.forEach(b => b.hidden = on) }, end = () => { f.remove(); off(false) };
 	off(true); main.append(f);
 	const size = () => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px' };
@@ -1742,10 +1766,10 @@ const wrongIn = (text, lang, marks) => {
 	return m;
 };
 // A flag's form: the verse, its words to mark (tapped, or dragged over; again: unmarked), and why
-const flagForm = text => `${text ? '<div class="pickt">Tap or drag over the words you don’t like</div><div class="pick" translate="no"></div>' : ''}<input type="text" maxlength="300" placeholder="What’s wrong with it? (if you like)"><button class="btn">Flag it</button>`;
-function bindFlag(f, text, lang, done) {
+const flagForm = (text, why = '', go = 'Flag it') => `${text ? '<div class="pickt">Tap or drag over the words you don’t like</div><div class="pick" translate="no"></div>' : ''}<input type="text" maxlength="300" placeholder="What’s wrong with it? (if you like)" value="${esc(why)}"><button class="btn">${go}</button>`;
+function bindFlag(f, text, lang, done, marks) {
 	const el = f.querySelector('.pick'), xs = wordsOf(text, lang).filter(x => x.word);
-	let sel = new Set(), was = null, from, to;
+	let sel = new Set(wrongIn(text, lang, marks).keys()), was = null, from, to;
 	const draw = () => { el.innerHTML = verseHtml(text, lang, new Map([...sel].map(w => [w, 'bad']))) };
 	const over = e => { const w = document.elementFromPoint(e.clientX, e.clientY)?.closest('.pick [data-w]'); return w && el.contains(w) ? +w.dataset.w : null };
 	const mark = () => {
@@ -1768,7 +1792,29 @@ function bindFlag(f, text, lang, done) {
 	};
 }
 // A verse flagged as needing correction: who by, what in it, and why; correcting it answers it
-const needsHtml = xs => xs.map(x => `<div class="need">${ICON.flag}<span>${x.mine ? '<b>You flagged this verse</b>' : `<b class="who-f">${esc(x.name || 'Anonymous')}</b> <b>flagged this verse</b>`} <small>${ago(x.ts)}</small>${x.marks?.length ? `<br><span class="wrong plain" translate="no">${x.marks.map(m => `<mark>${esc(spoken(m[1]))}</mark>`).join(' ')}</span>` : ''}${x.why ? `<br><span class="plain" translate="no">“${esc(x.why)}”</span>` : ''}</span>${x.mine ? '<button class="undo unflag">Take it back</button>' : ''}</div>`).join('');
+const needsHtml = xs => xs.map(x => `<div class="need">${ICON.flag}<span>${x.mine ? '<b>You flagged this verse</b>' : `<b class="who-f">${esc(x.name || 'Anonymous')}</b> <b>flagged this verse</b>`} <small>${ago(x.ts)}</small>${x.marks?.length ? `<br><span class="wrong plain" translate="no">${x.marks.map(m => `<mark>${esc(spoken(m[1]))}</mark>`).join(' ')}</span>` : ''}${x.why ? `<br><span class="plain" translate="no">“${esc(x.why)}”</span>` : ''}<span class="c-acts">${x.id ? replyBtn('n' + x.id, x) : ''}${x.mine ? '<button class="c-act reflag">Edit</button><button class="c-act unflag">Take it back</button>' : ''}</span>${threadHtml('n' + x.id, x.replies)}</span></div>`).join('');
+// ...and the comments on its translation, under them
+const talkHtml = ({needs, notes}) => needsHtml(needs) + notes.map(m => `<div class="note"><div class="c-main"><b class="who-f" translate="no">${m.mine ? 'You' : esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}${m.only ? ' · <span>🔒 only you</span>' : ''}</small><div class="c-text plain" translate="no">${esc(m.text)}</div>${replyBtn('c' + m.id, m)}${acts('comment', m)}</div>${threadHtml('c' + m.id, m.replies)}</div>`).join('');
+// (at: {b, c, v, tr, path}, text: the verse as it's read; redraw(), after each change; gone(): your flag taken back)
+function bindTalk(el, at, text, needs, redraw, gone = redraw) {
+	const {b, c, v, tr, path} = at;
+	bindActs(el, redraw, {b, c, v1: v, v2: v, tr});
+	const send = async (o, then) => { try { if (!isMine(tr) && !await ready()) return; await need({tr, b, c, v, ...o}); await then(); return true } catch (e) { toast('Couldn’t send it: ' + e.message) } };
+	el.querySelector('.unflag')?.addEventListener('click', () => send({off: true}, gone));
+	el.querySelector('.reflag')?.addEventListener('click', () => {
+		const n = needs.find(n => n.mine), s = sheet('Your flag', `<form class="flagform">${flagForm(text, n.why, 'Save')}</form>`);
+		bindFlag(s.querySelector('form'), text, langOf(path), async o => { if (await send(o, redraw)) s.close() }, n.marks);
+	});
+}
+// A comment on a verse's translation (a private Bible's: only yours)
+const remark = async ({b, c, v, tr}, redraw) => {
+	const mine = isMine(tr); if (!mine && !await ready()) return;
+	say('Comment on the translation', mine ? 'A note only you see…' : 'A word that’s unclear, a better way to say it, a question…', async text => {
+		if (mine) jot(newId(), {b, c, v1: v, v2: v, tr, text, topic: 'tr', at: Date.now()});
+		else await social.post('comment', {b, c, v1: v, v2: v, tr, topic: 'tr', name: myName(), text});
+		await redraw();
+	});
+};
 // Translate's stages, at the top of its cards and tagging's
 const segHtml = () => `<div class="seg">${['Proofread', 'Correct', 'Recheck', 'Tag'].map((l, i) => { const n = i + 1, c = n === 2 || n === 3 ? edList.filter(e => !e.done && stageOf(e) === n).length : 0; return `<button data-n="${n}" class="${n === stage() ? 'on' : ''}"><i>${n}</i> <span>${l}</span>${c ? ` <b>${c}</b>` : ''}</button>` }).join('')}</div>`;
 const bindSeg = el => el.querySelectorAll('.seg button').forEach(x => x.onclick = () => { const n = +x.dataset.n; if (n === stage()) return; if (n < 4) S.stage = n; setView(n < 4 ? 'edits' : 'tag', true) });
@@ -1777,26 +1823,27 @@ const bindSeg = el => el.querySelectorAll('.seg button').forEach(x => x.onclick 
 async function reviewEl(card) {
 	const {b, c, v, path, kind} = card, t = texts.get(path), P = kind === 'proof', W = kind === 'write', x = verseIn(t, t.books.has(b) ? await t.chapter(b, c) : new Map(), b, c, v), k = editKey(path, b, c, v), el = document.createElement('div');
 	const M = card.missing = P && !x?.text, line = (l, html, i = 1, s = '', p = path) => `<span class="tr t${i}"${p ? ` data-p="${esc(p)}"` : ''}${/[\u0590-\u05ff]/.test(s) ? ' dir="rtl"' : ''}>${i ? '' : `<span class="vn">${v}</span>`}${i || activeTexts().length > 1 ? `<span class="tl">${esc(l)}</span>` : ''}${html}</span>`;
-	const d = await social.chapter(b, c, W).catch(() => ({})), needs = kind === 'need' ? card.needs : P ? needsIn(d, card).filter(n => n.tr === card.tr) : [];
+	const d = await social.chapter(b, c, W || kind === 'need').catch(() => ({})), tr = noteKey(path), talk = talkOf(d, b, c, v, tr), needs = kind === 'need' && !talk.needs.length ? card.needs : kind === 'edit' || W ? [] : talk.needs;
 	let lines, meta = '', under = '', btns;
-	const N = ['nts', ICON.book, 'Notes', 'Translation notes'], E = ['fix', ICON.pencil, 'Edit', 'Correct it'];
+	const N = ['nts', ICON.book, 'Notes', 'Translation notes'], E = ['fix', ICON.pencil, 'Edit', 'Correct it'], C = ['say', ICON.bubble, 'Comment', 'Comment on the translation'], T = '<div class="talk"></div>';
 	if (kind === 'edit') {
 		const was = (await t.chapter(b, c)).get(v)?.text || '', df = diffWords(was, card.text, langOf(path));
-		lines = line(label(path), `<span class="diff">${df.after}</span>`, 0) + (was ? `<span class="tr t1 was" data-p="${esc(path)}"><span class="tl">Before</span><span class="diff">${df.before}</span></span>` : '');
+		lines = line(label(path), `<span class="diff">${df.after}</span>`, 0) + (was ? `<span class="tr t1 was" data-p="${esc(path)}"><span class="tl">Before</span><span class="diff">${df.before}</span></span>` : '') + T;
 		meta = `<span>✎ <b translate="no">${card.own ? 'You' : esc(card.name || 'Anonymous')}</b>${card.own ? '' : ` · ${ago(card.ts)}`}${card.up || card.down ? ` · ✓ ${card.up} · ✗ ${card.down}` : ''}</span>`;
-		btns = card.own ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], E, N] : [['yes', ICON.check, 'Approve'], ['no', ICON.cross, 'Reject'], N];
+		btns = card.own ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], E, C, N] : [['yes', ICON.check, 'Approve'], ['no', ICON.cross, 'Reject'], C, N];
 	} else if (W) {
-		const cs = (await social.of(card)).comments.filter(m => !m.only && (m.text || m.audio)), own = cs.filter(m => m.mine && !m.audio && m.v1 === v && m.v2 === v).at(-1);
+		const cs = (await social.of(card)).comments.filter(m => !m.only && !m.topic && (m.text || m.audio)), own = cs.filter(m => m.mine && !m.audio && m.v1 === v && m.v2 === v).at(-1);
 		card.mine = own?.id; card.was = own?.text;
 		lines = line(label(path), wordsHtml(path, x, b, c, v), 0, x?.text);
-		under = `<div class="edit"><textarea rows="5" maxlength="4000" placeholder="Write about this verse…"></textarea></div>` + cs.filter(m => m !== own).map(m => `<div class="note"><b translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}</small>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}<div class="plain" translate="no">${esc(m.text)}</div></div>`).join('');
+		under = `<div class="edit"><textarea rows="5" maxlength="4000" placeholder="Write about this verse…"></textarea></div>` + cs.filter(m => m !== own).map(m => `<div class="note"><div class="c-main"><b translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}</small>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}<div class="c-text plain" translate="no">${esc(m.text)}</div>${replyBtn('c' + m.id, m)}</div>${threadHtml('c' + m.id, m.replies)}</div>`).join('');
 		btns = [['yes', ICON.check, own ? 'Save' : 'Post'], ['cms', ICON.bubble, 'Comments', 'Comments and commentaries']];
 	} else {
 		lines = M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>' : line(label(path), wordsHtml(path, x, b, c, v, card.bad = wrongIn(x?.text || '', langOf(path), needs.flatMap(n => n.marks || []))), 0, x?.text);
 		const good = P && d.checks?.find(y => y.tr === card.tr && y.v === v)?.n;
 		meta = M ? '<span>Not translated yet</span>' : good ? `<span>✓ ${good === 1 ? '1 person says it’s good' : `${good} people say it’s good`}</span>` : '';
-		if (needs.length) lines = lines.replace('<span class="vn">', `<span class="flagmark" title="Flagged">${ICON.flag}</span><span class="vn">`) + needsHtml(needs);
-		btns = M ? [['yes', ICON.check, 'Save'], N] : P ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], E, N] : [E, N];
+		if (needs.length) lines = lines.replace('<span class="vn">', `<span class="flagmark" title="Flagged">${ICON.flag}</span><span class="vn">`);
+		lines += T;
+		btns = M ? [['yes', ICON.check, 'Save'], N] : P ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], E, C, N] : [E, C, N];
 	}
 	if (x?.from != null && !activeTexts().some(y => y.path === S.collabs[path].base)) lines += line(label(S.collabs[path].base), esc(spoken(x.from)), 1, x.from, '');
 	lines += (await othersOf(b, c, v, path)).map(([t, s, x], i) => line(label(t.path), wordsHtml(t.path, x, b, c, v), i + 1, s, t.path)).join('');
@@ -1820,7 +1867,18 @@ async function reviewEl(card) {
 		const text = card.own ? card.text : x?.text || '', s = sheet('Needs changes', `<form class="flagform">${flagForm(text)}</form>`);
 		bindFlag(s.querySelector('form'), text, langOf(path), o => { Object.assign(card, o); s.close(); go('away') });
 	});
-	on('.unflag', async () => { try { await need({tr: card.tr, b, c, v, off: true}); social.cache.delete(`${b} ${c}`); go('up') } catch (e) { toast(e.message) } });
+	const fresh = async () => { await social.chapter(b, c, true); await reviewTalk() };
+	const reviewTalk = async () => {
+		const box = el.querySelector('.talk'); if (!box) return;
+		const d = await social.chapter(b, c).catch(() => ({})), t = talkOf(d, b, c, v, tr); if (kind === 'edit') t.needs = []; else if (kind === 'need' && !t.needs.length) t.needs = card.needs;
+		box.innerHTML = talkHtml(t);
+		const tx = kind !== 'edit' && el.querySelector('.t0 .tx');
+		if (tx) tx.outerHTML = wordsHtml(path, x, b, c, v, card.bad = wrongIn(x?.text || '', langOf(path), t.needs.flatMap(n => n.marks || [])));
+		bindTalk(box, {b, c, v, tr, path}, x?.text || '', t.needs, fresh, () => { social.cache.delete(`${b} ${c}`); go('up') });
+	};
+	await reviewTalk();
+	on('.say', () => remark({b, c, v, tr}, fresh));
+	if (W) bindActs(el, async () => { await social.chapter(b, c, true); if (current === card) show(card, 'in-book') }, {b, c, v1: v, v2: v, tr: sentKey(path)});
 	if (ta) { const dk = W ? `comment ${b} ${c}:${v}` : k; ta.value = drafts.get(dk) ?? card.was ?? ''; ta.oninput = () => drafts.set(dk, ta.value) }
 	return el;
 }
@@ -1883,10 +1941,10 @@ async function fillCounts(el, card) {
 	const [s, ns, bibles] = await Promise.all([social.of(card), notesFor(card), Promise.all(activeTexts().filter(t => t.books.has(card.b)).map(t => bibleAudio.of(t, card.b, card.c).catch(() => null)))]);
 	if (!el.isConnected) return;
 	const mine = !!S.liked[likeKey(card)] || s.liked;
-	const nr = s.recordings.length + bibles.filter(Boolean).length, ne = s.edits.length, nc = s.comments.length;
+	const nr = s.recordings.length + bibles.filter(Boolean).length, ne = s.edits.length, nc = s.comments.reduce((n, m) => n + 1 + m.replies.length, 0);
 	el.querySelector('.lk').classList.toggle('on', mine);
 	el.querySelector('.lk span').textContent = s.likes ? s.likes.toLocaleString() : 'Like';
-	el.querySelector('.cmt .n').textContent = s.comments.length;
+	el.querySelector('.cmt .n').textContent = nc;
 	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
 	// (a flagged verse: a flag before it, in the translation it's in; tapped: why)
@@ -1987,6 +2045,15 @@ async function fillViews() {
 	S.viewsFilled = who; persist(); social.reset();
 }
 
+// Translating, all time: a verse for each stage you've done on it: proofread (good, or flagged), corrected (or written), rechecked, tagged
+const tagsDone = () => Object.values(S.tagRead || {}).reduce((m, bs) => m + Object.values(bs).reduce((m, cs) => m + Object.values(cs).reduce((m, r) => m + expand(r).length, 0), 0), 0);
+function translated() {
+	const at = new Map(); // ("km-ulb gen 1" -> {what: its verses})
+	for (const [k, vs] of Object.entries(S.deeds || {})) { const m = /^(check|recheck|review|need|edit|made) (.+)$/.exec(k); if (m) at.set(m[2], {...at.get(m[2]), [m[1]]: expand(vs)}) }
+	let n = tagsDone();
+	for (const {check = [], recheck = [], review = [], need = [], edit = [], made = []} of at.values()) n += new Set([...check, ...need, ...review.filter(v => !recheck.includes(v))]).size + edit.length + made.length + recheck.length; // (review: either, from before they were told apart)
+	return n;
+}
 // ---- Friends: how far you've read (the Bible, this week, today, days in a row, books finished, where), sent
 // to the comments server when you're signed in, for the people who follow you ----
 function progress() {
@@ -1998,26 +2065,27 @@ function progress() {
 	// reads: all time, every verse you've read (from before the app kept days too) and each time again
 	return {pct: +bibleTotal(R).toFixed(3), verses, reads: verses + Object.values(R.again).reduce((n, k) => n + k, 0), week: week(R),
 		today: R.days[today()] || 0, streak, books: seq.filter(b => isDone(b, R)).length, at: R.readAt ? `${R.readAt.b} ${R.readAt.c}:${R.readAt.v1}` : '',
-		tagPct: +bibleTotal(T).toFixed(3), tagWeek: week(T)};
+		tagPct: +bibleTotal(T).toFixed(3), tagWeek: week(T), tl: translated()};
 }
 // ---- Palace dollars, to spend in its shop: what each thing you do is worth (reading: $1 a verse, and again each time it's
 // read again). S.deeds: {"recording km-ulb gen 1": "1-3"}: what you've done, and in which verses of a chapter: each counts once,
 // whatever's undone later or done again, on whichever device (a second comment on verse 3: 1003). S.bought: {id: {i: what,
 // cost (less than 0: sold), ts}}; S.gifts: {id: {n, by, ts}}: what friends gave you; S.idle: {device: {n, ts}}: verses only
 // listened to, nobody touching the phone (a third of a dollar each) ----
-const WORTH = {made: 20, edit: 10, tag: 5, recording: 3, need: 3, comment: 2, review: 1, hl: 1, saved: 1};
+const WORTH = {made: 20, edit: 10, tag: 5, recording: 3, need: 3, comment: 2, remark: 2, review: 1, hl: 1, saved: 1};
 const kindOf = (kind, tr) => kind === 'edit' && /-co[a-z2-9]{6}$/.test(tr) ? 'made' : kind; // (a verse of a translation made together: a new one)
 function deed(kind, tr, b, c, vs) { // (vs: "3" or "3-5")
 	const k = [kindOf(kind, tr), ...(tr ? [tr] : []), b, c].join(' '), D = S.deeds ||= {}, was = D[k] || '';
 	D[k] = ranges(new Set([...expand(was), ...expand(String(vs))]));
 	return D[k] !== was;
 }
-function commented(b, c, v, n) { // (n: how many you've written there, in all; else one more)
-	const had = expand(S.deeds?.[`comment ${b} ${c}`]).filter(x => x % 1000 === v).length;
-	for (let i = had; i < (n ?? had + 1); i++) deed('comment', '', b, c, v + i * 1000);
+function commented(b, c, v, n, kind = 'comment') { // (n: how many you've written there, in all; else one more)
+	const had = expand(S.deeds?.[`${kind} ${b} ${c}`]).filter(x => x % 1000 === v).length;
+	for (let i = had; i < (n ?? had + 1); i++) deed(kind, '', b, c, v + i * 1000);
 }
 const DEEDS = { // (what's sent, as it counts)
-	comment: x => commented(x.b, x.c, x.v1), recording: x => deed('recording', x.tr, x.b, x.c, `${x.v1}-${x.v2}`),
+	comment: x => commented(x.b, x.c, x.v1, null, x.re || x.topic ? 'remark' : 'comment'), // (a remark: a reply, or on the translation: not commentary)
+	 recording: x => deed('recording', x.tr, x.b, x.c, `${x.v1}-${x.v2}`),
 	edit: x => x.text && deed('edit', x.tr, x.b, x.c, x.v), need: x => !x.off && deed('need', x.tr, x.b, x.c, x.v),
 };
 function purse() {
@@ -2027,7 +2095,7 @@ function purse() {
 	if (more) persist();
 	const n = Object.fromEntries(Object.keys(WORTH).map(k => [k, 0]));
 	for (const [k, vs] of Object.entries(S.deeds || {})) { const w = k.split(' ')[0]; if (w in n) n[w] += expand(vs).length }
-	n.tag = Object.values(S.tagRead || {}).reduce((m, bs) => m + Object.values(bs).reduce((m, cs) => m + Object.values(cs).reduce((m, r) => m + expand(r).length, 0), 0), 0); // (tagging's progress says so already)
+	n.tag = tagsDone(); // (tagging's progress says so already)
 	const sum = (o, k) => Object.values(o || {}).reduce((m, x) => m + (+x[k] || 0), 0), idle = sum(S.idle, 'n'), gifts = sum(S.gifts, 'n');
 	const read = progress().reads - Math.ceil(idle * 2 / 3), all = read + Object.keys(n).reduce((m, k) => m + n[k] * WORTH[k], 0) + gifts, spent = sum(S.bought, 'cost');
 	return {n: {read, ...n}, gifts, all, left: Math.max(0, all - spent)};
@@ -2041,7 +2109,7 @@ async function pastDeeds() {
 	const xs = await r.json();
 	if (S.auth?.id !== who) return false;
 	for (const [kind, tr, b, c, vs] of xs) {
-		if (kind === 'comment') { const n = {}; for (const v of vs.split(',')) n[v] = (n[v] || 0) + 1; for (const v in n) commented(b, c, +v, n[v]) }
+		if (kind === 'comment' || kind === 'remark') { const n = {}; for (const v of vs.split(',')) n[v] = (n[v] || 0) + 1; for (const v in n) commented(b, c, +v, n[v], kind) }
 		else deed(kind, tr, b, c, vs);
 	}
 	S.deedsOf = who; persist();
@@ -2150,8 +2218,9 @@ const here = (() => {
 async function openFriends(add) {
 	const s = sheet('You and your friends', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	const vs = n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`;
+	const tlOf = x => x.progress?.tl ?? x.stats?.tags ?? 0; // (an older app's: only what it tagged)
 	const RANK = {all: ['Reading', x => x.progress?.reads ?? x.progress?.verses ?? 0, vs], week: ['This week', x => x.progress?.week || 0, vs], streak: ['Days in a row', x => x.progress?.streak || 0, n => `${n} day${n === 1 ? '' : 's'} 🔥`], pct: ['Bible', x => x.progress?.pct || 0, n => `${n.toFixed(1)}%`],
-		tag: ['Tagging', x => x.stats?.tags || 0, vs], rec: ['Recording', x => x.stats?.recordings || 0, vs], cmt: ['Comments', x => x.stats?.comments || 0, n => `${n.toLocaleString()} comment${n === 1 ? '' : 's'}`]};
+		tag: ['Translating', tlOf, vs], rec: ['Recording', x => x.stats?.recordings || 0, vs], cmt: ['Comments', x => x.stats?.comments || 0, n => `${n.toLocaleString()} comment${n === 1 ? '' : 's'}`]};
 	const draw = async () => {
 		if (!server()) { body.innerHTML = '<div class="empty">Friends need the comments server (Settings).</div>'; return }
 		if (!S.auth) {
@@ -2178,17 +2247,17 @@ async function openFriends(add) {
 		const all = [...(j.me ? [{...j.me, me: true}] : []), ...j.friends].sort((x, y) => val(y) - val(x));
 		// Your profile: each thing you do, and where you stand among your friends in it
 		const place = k => { const v = RANK[k][1]; return 1 + all.filter(x => !x.me && v(x) > v(j.me || {})).length };
-		const prof = j.me ? `<div class="profile">${[['all', '📖', 'read'], ['tag', '🏷', 'tagged'], ['rec', '🎙', 'recorded'], ['cmt', '💬', 'comments']].map(([k, ic, w]) =>
+		const prof = j.me ? `<div class="profile">${[['all', '📖', 'read'], ['tag', '✍️', 'translated'], ['rec', '🎙', 'recorded'], ['cmt', '💬', 'comments']].map(([k, ic, w]) =>
 			`<button class="stat" data-k="${k}"><span>${ic}</span><b>${RANK[k][1](j.me).toLocaleString()}</b><small>${w}</small>${j.friends.length ? `<em>#${place(k)} of ${all.length}</em>` : ''}</button>`).join('')}</div>` : '';
 		const where = p => { const b = (p.at || '').split(' ')[0]; return BOOK[b] ? ` · in ${esc(bookName(b))}` : '' };
 		body.innerHTML = (stale ? `<p class="legend">As they were when last loaded (couldn’t now: ${esc(stale)})</p>` : '') + (j.requests?.length ? `<div class="sec">Friend requests</div>${j.requests.map(x => person(x, 'Wants to be your friend', '<button class="btn yes">Accept</button><button class="unf no" title="Decline">×</button>')).join('')}` : '')
 			+ `<div class="sec">Add a friend</div>
 			<div class="row"><input id="fc" placeholder="Their email or friend code" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="send"><button class="btn" id="add">Add</button></div>
 			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a></p>`
-			+ prof + `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>
+			+ prof + `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>${by === 'tag' ? '<p class="legend">A verse for each stage: proofread, corrected, rechecked, tagged.</p>' : ''}
 			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}" data-c="${esc(x.code)}" data-n="${esc(x.name)}" title="What they’ve posted"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
 				${pic(x)}
-				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : x.online && navigator.onLine ? '<i class="dot" title="Online"></i>' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} read · ${(x.stats?.tags || 0).toLocaleString()} tagged · ${(x.stats?.recordings || 0).toLocaleString()} recorded · ${(x.stats?.comments || 0).toLocaleString()} comments · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
+				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : x.online && navigator.onLine ? '<i class="dot" title="Online"></i>' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} read · ${tlOf(x).toLocaleString()} translated · ${(x.stats?.recordings || 0).toLocaleString()} recorded · ${(x.stats?.comments || 0).toLocaleString()} comments · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
 				<span class="score">${fmt(val(x))}</span>${x.me ? '' : `<button class="call" title="Visit their Bible palace"><svg viewBox="0 0 24 24"><path d="M4 9l8-5 8 5zM5 20h14M7 12v5M12 12v5M17 12v5"/></svg></button><button class="unf" data-c="${esc(x.code)}" title="Remove">×</button>`}</div>` }).join('')}
 			${j.friends.length ? '' : '<p class="legend">No friends yet: send them an invite, or add theirs.</p>'}
 			${j.suggested?.length ? `<div class="sec">People you may know</div>${j.suggested.map(x => person(x, 'Posts on Swipe', `<button class="btn askb"${x.asked ? ' disabled' : ''}>${x.asked ? 'Asked' : 'Add'}</button>`)).join('')}
@@ -2245,7 +2314,7 @@ async function visit(x, who) {
 	const card = {kind: 'passage', b: x.b, c: x.c, v1: x.v1, v2: x.v2, reason: `${who} · ${KINDS[x.kind][2]}`};
 	await show(card, 'in-book');
 	const tr = activeTexts().find(t => noteKey(t.path) === x.tr)?.path;
-	({comment: openComments, recording: openRecord, edit: openEdit})[x.kind]?.(card, tr);
+	(x.re?.startsWith('n') ? openEdit : {comment: openComments, recording: openRecord, edit: openEdit}[x.kind])?.(card, tr); // (a reply to a flag: where the flag is)
 }
 
 const FRIENDS = $('#friendsBtn'); // (it moves: into each card, beside the views)
@@ -2982,7 +3051,7 @@ async function openComments(card) {
 	const hint = `Add a comment${myName() ? ` as ${esc(myName())}` : ''}…`;
 	const trs = activeTexts().filter(t => t.books.has(card.b));
 	let ctr = sentKey(primary(card.b).path); // (the translation your comment's about)
-	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${sentKey(t.path)}">${esc(label(t.path))}</button>`).join('')}<button class="chip who-sees" title="Who sees your comment"></button></div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="1000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
+	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${sentKey(t.path)}">${esc(label(t.path))}</button>`).join('')}<button class="chip who-sees" title="Who sees your comment"></button></div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="4000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
 	let take = null, cancel = null, only = false;
 	const s = sheet(`Comments · ${name}`, '<div class="empty">Loading…</div>', {foot, onclose: () => cancel?.()});
 	const body = s.querySelector('.sheet-body'), ta = s.querySelector('textarea'), btn = s.querySelector('.post'), tk = s.querySelector('.take');
@@ -3008,8 +3077,8 @@ async function openComments(card) {
 			: x.offline ? "<div class=\"banner\">Can't reach the comments server right now.</div>" : '';
 		const person = m => `
 			<div class="comment"><div class="av" style="background:hsl(${hue(m.name)} 55% 48%)">${esc((m.name || '?')[0].toUpperCase())}</div>
-			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<span class="c-tr">${esc((m.tr || '').toUpperCase())}</span><small>${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}${m.only ? ' · <span>🔒 only you</span>' : ''}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}${acts('comment', m)}${m.mine && !m.audio ? ` <button class="c-act" data-sees="${esc(m.id)}">${m.only ? 'Post it for everyone' : 'Make it private'}</button>` : ''}</div>
-			<button${m.only ? ' hidden' : ''} class="c-like${m.liked ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>`;
+			<div class="c-main"><div class="c-name">${esc(m.name || 'Anonymous')}<span class="c-tr">${esc((m.tr || '').toUpperCase())}</span><small>${m.topic ? '<span>On the translation</span> · ' : ''}${m.v1 !== card.v1 || m.v2 !== card.v2 ? `${m.v1}${m.v2 > m.v1 ? '–' + m.v2 : ''} · ` : ''}${ago(m.ts)}${m.edited ? ' · <span>edited</span>' : ''}${m.only ? ' · <span>🔒 only you</span>' : ''}</small></div>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${m.text ? `<div class="c-text plain">${esc(m.text)}</div>` : ''}${replyBtn('c' + m.id, m)}${acts('comment', m)}${m.mine && !m.audio && !m.replies.length ? ` <button class="c-act" data-sees="${esc(m.id)}">${m.only ? 'Post it for everyone' : 'Make it private'}</button>` : ''}</div>
+			<button${m.only ? ' hidden' : ''} class="c-like${m.liked ? ' on' : ''}" data-id="${esc(m.id)}">${ICON.heart}${m.likes || ''}</button></div>${threadHtml('c' + m.id, m.replies)}`;
 		const book = (n, i) => {
 			const ps = paragraphs(n.notes), av = `<div class="av book" style="background:hsl(${hue(n.name)} 45% 40%)">${esc(n.name.replace(/[^\p{L}]/gu, '')[0] || '?')}</div>`;
 			const who = (p, prev) => `<div class="c-name">${esc(n.name)}<span class="ok" title="Commentary">✓</span><small>${p.ref !== prev ? esc(p.ref) : ''}</small></div>`;
@@ -3023,7 +3092,7 @@ async function openComments(card) {
 		const langName = l => dir(l) ? `${ab[dir(l)][3] || ''} ${dir(l)[0].toUpperCase()}${dir(l).slice(1)}` : l.toUpperCase();
 		body.innerHTML = banner + [...new Set([...myLangs(), ...ns.map(n => langOf(n.path)), ...x.comments.map(m => langOf(m.tr))])].map(l => {
 			const cs = x.comments.filter(m => langOf(m.tr) === l), bs = ns.map((n, i) => [n, i]).filter(([n]) => langOf(n.path) === l);
-			return `<div class="lang-h">${esc(langName(l))}</div><div class="sec">Comments · ${cs.length}</div>${cs.map(person).join('') || '<div class="empty">No comments yet. Be the first!</div>'}
+			return `<div class="lang-h">${esc(langName(l))}</div><div class="sec">Comments · ${cs.reduce((n, m) => n + 1 + m.replies.length, 0)}</div>${cs.map(person).join('') || '<div class="empty">No comments yet. Be the first!</div>'}
 				${bs.length ? `<div class="sec">Commentaries · ${bs.length}</div>${bs.map(([n, i]) => book(n, i)).join('')}` : ''}`;
 		}).join('');
 		body.querySelectorAll('.replies-btn').forEach(b => b.onclick = () => {
@@ -3033,10 +3102,10 @@ async function openComments(card) {
 		});
 		body.querySelectorAll('.replies-btn').forEach(b => b.dataset.label = b.textContent);
 		bindAud(body);
-		bindActs(body, async () => { await draw(true); if (current === card) fillCounts(deck.querySelector('.card:last-child'), card) });
+		bindActs(body, async () => { await draw(true); if (current === card) fillCounts(deck.querySelector('.card:last-child'), card) }, {b: card.b, c: card.c, v1: card.v1, v2: card.v2, tr: ctr});
 		// Private, or for everyone after all
 		body.querySelectorAll('[data-sees]').forEach(bt => bt.onclick = async () => {
-			const m = x.comments.find(m => m.id === bt.dataset.sees), it = {b: m.b || card.b, c: m.c || card.c, v1: m.v1, v2: m.v2, tr: m.tr, text: m.text};
+			const m = x.comments.find(m => m.id === bt.dataset.sees), it = {b: m.b || card.b, c: m.c || card.c, v1: m.v1, v2: m.v2, tr: m.tr, text: m.text, ...(m.topic && {topic: m.topic})};
 			if (m.only ? !confirm('Post it, for everyone to see?') : !confirm('Make it private? It’s taken down, with its likes, and only you see it.')) return;
 			if (!await ready()) return;
 			bt.disabled = true;
@@ -3165,19 +3234,23 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 	let d = await social.chapter(b, c, true);
 	// Under each verse: who's said it needs correcting, and a button to say so (what's typed above stays)
 	const flags = x => {
-		const v = +x.dataset.v, k = noteKey(tr), xs = needsIn(d, {b, c, v1: v, v2: v}).filter(n => n.tr === k), el = x.querySelector('.needs'), text = x.querySelector('textarea').defaultValue;
+		const v = +x.dataset.v, k = noteKey(tr), t = talkOf(d, b, c, v, k), xs = t.needs, el = x.querySelector('.needs'), text = x.querySelector('textarea').defaultValue;
+		const redraw = async () => {
+			d = await social.chapter(b, c, true); if (el.isConnected) flags(x);
+			if (current?.kind === 'passage' && !current.rec && S.view !== 'tag') fillCounts(deck.querySelector('.card:last-child'), current);
+		};
 		const post = async (o, said) => {
 			try {
 				if (!isMine(tr) && !await ready()) return;
-				await need({tr: k, b, c, v, ...o}); d = await social.chapter(b, c, true); if (el.isConnected) flags(x); toast(said);
-				if (current?.kind === 'passage' && !current.rec && S.view !== 'tag') fillCounts(deck.querySelector('.card:last-child'), current);
+				await need({tr: k, b, c, v, ...o}); await redraw(); toast(said);
 			} catch (e) { toast('Couldn’t send it: ' + e.message) }
 		};
-		el.innerHTML = needsHtml(xs) + (xs.some(n => n.mine) ? '' : `<button class="flagit">${ICON.flag}<span>Needs correction</span></button>
-			<form class="flagform" hidden>${flagForm(text)}</form>`);
+		el.innerHTML = talkHtml(t) + (xs.some(n => n.mine) ? '' : `<button class="flagit">${ICON.flag}<span>Needs correction</span></button>
+			<form class="flagform" hidden>${flagForm(text)}</form>`) + '<button class="c-act remark">💬 <span>Comment on the translation</span></button>';
 		const f = el.querySelector('form'), bt = el.querySelector('.flagit');
 		if (f) { bt.onclick = () => { bt.hidden = true; f.hidden = false }; bindFlag(f, text, langOf(tr), o => post(o, isMine(tr) || !social.shared() ? 'Flagged, on this device' : 'Flagged, for others to correct')) }
-		el.querySelector('.unflag')?.addEventListener('click', () => post({off: true}, 'Taken back'));
+		bindTalk(el, {b, c, v, tr: k, path: tr}, text, xs, redraw, async () => { await redraw(); toast('Taken back') });
+		el.querySelector('.remark').onclick = () => remark({b, c, v, tr: k}, redraw);
 	};
 	// Others' corrections, voted up (approved, as in Review) or down; your vote tapped again: taken back
 	const votes = el => {
@@ -3189,7 +3262,7 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 			if (e.vote != null) e[e.vote ? 'up' : 'down']--;
 			if (next != null) e[next ? 'up' : 'down']++;
 			e.vote = next; votes(el);
-			if (next != null) deed('review', noteKey(tr), b, c, e.v);
+			if (next != null) { deed('review', noteKey(tr), b, c, e.v); deed('recheck', noteKey(tr), b, c, e.v) }
 			try { await social.post('review', {edit: e.id, ok: next == null ? null : !!next}) } catch (x) { Object.assign(e, was); votes(el); toast('Couldn’t send it: ' + x.message) }
 		});
 	};

@@ -430,6 +430,8 @@ i18n.add({
 	'No more flagged verses in {x}. Thank you!': 'គ្មានខដែលបានដាក់សញ្ញាទៀតទេក្នុង {x}។ អរគុណ!',
 	'Nothing to recheck': 'គ្មានអ្វីត្រូវពិនិត្យម្តងទៀត',
 	'No more corrections or taggings to look at in {x}. Thank you!': 'គ្មានការកែ ឬការភ្ជាប់ដែលត្រូវមើលទៀតទេក្នុង {x}។ អរគុណ!',
+	'Reply': 'ឆ្លើយតប', 'Reply to {name}…': 'ឆ្លើយតបទៅ {name}…', 'Your flag': 'សញ្ញារបស់អ្នក', 'Comment on the translation': 'មតិលើការបកប្រែ', 'On the translation': 'លើការបកប្រែ', 'A word that’s unclear, a better way to say it, a question…': 'ពាក្យមិនច្បាស់ វិធីនិយាយល្អជាង ឬសំណួរ…', 'What you’re replying to is gone': 'អ្វីដែលអ្នកកំពុងឆ្លើយតបលែងមានហើយ',
+	'Translating': 'ការបកប្រែ', 'translated': 'បានបកប្រែ', '{n} translated': 'បកប្រែ {n}', 'A verse for each stage: proofread, corrected, rechecked, tagged.': 'រាប់មួយខសម្រាប់ជំហាននីមួយៗ៖ ពិនិត្យ កែ ពិនិត្យម្តងទៀត ភ្ជាប់។',
 	'This word isn’t tagged yet. Which one is it from?': 'ពាក្យនេះមិនទាន់បានភ្ជាប់ទេ។ តើវាមកពីពាក្យណា?', 'The Hebrew and Greek aren’t on this device yet: try again with a connection': 'ភាសាហេព្រើរ និងក្រិកមិនទាន់មាននៅលើឧបករណ៍នេះទេ៖ សូមព្យាយាមម្តងទៀតពេលមានអ៊ីនធឺណិត',
 	'Nothing left to record there: others have': 'គ្មានអ្វីនៅសល់ត្រូវថតនៅទីនោះទេ៖ អ្នកដទៃបានថតហើយ'
 });

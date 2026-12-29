@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS comments (
 	-- tnefar, what's played; master, the Opus it came from), seconds
 	device TEXT NOT NULL, -- who: "g:" and their Google id, signed in; else the app's random id for this phone or browser
 	ip TEXT, ts INTEGER NOT NULL,
+	re TEXT NOT NULL DEFAULT '', -- a reply: to a comment ('c' and its id) or a verse's flag ('n' and its id); '': none
+	topic TEXT NOT NULL DEFAULT '', -- 'tr': on the translation itself, for its translators
 	hidden INTEGER NOT NULL DEFAULT 0 -- 1: taken down (UPDATE comments SET hidden = 1 WHERE id = ...)
 );
 CREATE INDEX IF NOT EXISTS comments_chapter ON comments (b, c);
@@ -51,6 +53,7 @@ CREATE INDEX IF NOT EXISTS edits_device ON edits (device, ts);
 CREATE TABLE IF NOT EXISTS needs ( -- a verse flagged: it needs correcting, in a translation (why: '' if they didn't say); answered by a correction after it
 	tr TEXT NOT NULL, b TEXT NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL,
 	why TEXT NOT NULL, name TEXT NOT NULL,
+	id TEXT NOT NULL DEFAULT '', -- (a random one, for its replies)
 	marks TEXT NOT NULL DEFAULT '', -- the words that are wrong, as JSON: [[where they start, "the words"], ...]
 	device TEXT NOT NULL, ip TEXT, ts INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (tr, b, c, v, device)
@@ -152,6 +155,8 @@ CREATE TABLE IF NOT EXISTS tag_votes ( -- a friend's tagging approved (ok 1) or 
 --   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE recordings ADD COLUMN master TEXT; ALTER TABLE comments ADD COLUMN master TEXT"
 -- A database made before a flag's words (December 2026): add them, once
 --   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE needs ADD COLUMN marks TEXT NOT NULL DEFAULT ''"
+-- One made before replies (December 2026): add them, once
+--   npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE comments ADD COLUMN re TEXT NOT NULL DEFAULT ''; ALTER TABLE comments ADD COLUMN topic TEXT NOT NULL DEFAULT ''; ALTER TABLE needs ADD COLUMN id TEXT NOT NULL DEFAULT ''; UPDATE needs SET id = lower(hex(randomblob(6)))"
 -- A rate limit's count by address (by device: each table's _device index)
 CREATE INDEX IF NOT EXISTS comments_ip ON comments (ip, ts);
 CREATE INDEX IF NOT EXISTS recordings_ip ON recordings (ip, ts);
