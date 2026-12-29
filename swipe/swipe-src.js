@@ -391,8 +391,8 @@ function stock(b, c, v1, v2, by) { // (by: whose voice: b the audio Bible's, p t
 	else old(S.larder ||= {}, 24)[k] = {ts: now};
 }
 // Time in the palace (yours or a friend's): 4 seconds for each verse read, 2 if it's
-// listened to (a verse again the same day: no more). It waits
-// till you finish a chapter: then all that's waiting is yours, for 24 hours. S.stay, synced: {"device wait": {n: verses
+// listened to (a verse again the same day: no more), and 4 for each stage of translating one (worked()). It waits
+// till you finish a chapter, read or translated: then all that's waiting is yours, for 24 hours. S.stay, synced: {"device wait": {n: verses
 // waiting (listened to: half a one), ts}, "device hour": {n: verses added in that hour, u: seconds of theirs used, ts}}; the oldest used first
 const stay = (() => {
 	const EACH = 4, now = () => Math.floor(Date.now() / 36e5), when = k => k.split(' ')[1], mine = k => `${S.device} ${k}`;
@@ -428,7 +428,8 @@ function markRead(b, c, v1, v2, count = true, st = S) {
 	}
 	const more = set.size > expand(book[c]).length;
 	book[c] = ranges(set);
-	if (fresh && st === trackOf('read') && versesOf(b, c).every(v => set.has(v) && (more || st.readDay.k.includes(`${b} ${c}:${v}`)))) stay.bank(); // (read to the end; or all of it again today)
+	const T = st === trackOf('tag') && othersIn(b, c); // (tagged: together, others' verses count as done)
+	if (fresh && (T ? more && versesOf(b, c).every(v => set.has(v) || T.includes(v)) : st === trackOf('read') && versesOf(b, c).every(v => set.has(v) && (more || st.readDay.k.includes(`${b} ${c}:${v}`))))) stay.bank(); // (read, or tagged, to the end; or all of it read again today)
 	if (count && st === trackOf('read') && (more ? versesOf(b, c).every(v => set.has(v)) : v2 >= versesOf(b, c).at(-1))) { stock(b, c); earn({b, c}) } // (the chapter's done, or done again)
 }
 const today = (ago = 0) => { const d = new Date(); d.setDate(d.getDate() - ago); return d.toLocaleDateString('en-CA') }; // (YYYY-MM-DD, here)
@@ -677,7 +678,7 @@ async function nextCard(card, how) {
 		return reviewCard((card.ri ?? -1) + 1);
 	}
 	if (S.view === 'edits') {
-		if ((card.own || /^(edit|tagrev)$/.test(card.kind)) && how !== 'up') deed('recheck', card.tr || '', card.b, card.c, card.v1);
+		if ((card.own || /^(edit|tagrev)$/.test(card.kind)) && how !== 'up') worked('recheck', card.tr || '', card.b, card.c, card.v1);
 		if (card.kind === 'proof') proofread(card, how); else if (how !== 'up' && card.kind !== 'need') card.src.done = true;
 		if (card.own) {
 			if (how !== 'up') { (S.checked ||= {})[editKey(card.path, card.b, card.c, card.v)] = card.text; persist() }
@@ -863,14 +864,14 @@ function proofCard(i) {
 // (a verse gone past: read; and good, flagged, or written)
 async function proofread(card, how) {
 	const {b, c, v, tr, path} = card, k = editKey(path, b, c, v), text = drafts.get(k)?.replace(/\s+/g, ' ').trim(), M = card.missing;
-	if (!M) deed('proof', tr, b, c, v);
+	if (!M) worked('proof', tr, b, c, v);
 	if (!M && !card.own && how !== 'up') deed('check', tr, b, c, v);
 	if (how === 'up' || (M && (how !== 'save' || !text))) return;
 	try {
 		if (!isMine(path) && !await ready()) return;
 		if (M) {
 			drafts.delete(k); S.edits[k] = text; persist();
-			if (!isMine(path)) await social.post('edit', {b, c, v, tr, text, name: myName()});
+			if (isMine(path)) { worked('edit', tr, b, c, v); persist() } else await social.post('edit', {b, c, v, tr, text, name: myName()});
 			toast(isMine(path) || !social.shared() ? 'Saved on this device' : 'Saved, and sent for the translators');
 		} else if (how === 'away') {
 			await need({tr, b, c, v, why: card.why || '', marks: card.marks || []});
@@ -2052,6 +2053,17 @@ function deed(kind, tr, b, c, vs) { // (vs: "3" or "3-5")
 	D[k] = ranges(new Set([...expand(was), ...expand(String(vs))]));
 	return D[k] !== was;
 }
+// A stage of translating a verse done, just now: palace time for it; and if that's the last of its chapter to be proofread or
+// written (by you; together: by anyone), the chapter's finished: what's waiting is yours
+function worked(kind, tr, b, c, v) {
+	const done = () => new Set([...provedIn(tr, b, c), ...(S.view === 'edits' ? othersIn(b, c) : []), ...edList.filter(e => !e.tag && !e.own && e.tr === tr && e.b === b && e.c === c).map(e => e.v)]); // (waiting to be corrected or rechecked: gone past, as in nextProof)
+	const was = provedIn(tr, b, c).has(+v);
+	if (!deed(kind, tr, b, c, v)) return false;
+	stay.add(false);
+	const has_ = done(), vs = new Set(activeTexts().flatMap(t => (t.chapters.get(`${b} ${c}`) || []).map(x => x[0])));
+	if (!was && vs.size && [...vs].every(x => has_.has(x))) stay.bank();
+	return true;
+}
 function commented(b, c, v, n, kind = 'comment') { // (n: how many you've written there, in all; else one more)
 	const had = expand(S.deeds?.[`${kind} ${b} ${c}`]).filter(x => x % 1000 === v).length;
 	for (let i = had; i < (n ?? had + 1); i++) deed(kind, '', b, c, v + i * 1000);
@@ -2059,7 +2071,7 @@ function commented(b, c, v, n, kind = 'comment') { // (n: how many you've writte
 const DEEDS = { // (what's sent, as it counts)
 	comment: x => commented(x.b, x.c, x.v1, null, x.re || x.topic ? 'remark' : 'comment'), // (a remark: a reply, or on the translation: not commentary)
 	 recording: x => deed('recording', x.tr, x.b, x.c, `${x.v1}-${x.v2}`),
-	edit: x => x.text && deed('edit', x.tr, x.b, x.c, x.v), need: x => !x.off && deed('need', x.tr, x.b, x.c, x.v),
+	edit: x => x.text && worked('edit', x.tr, x.b, x.c, x.v), need: x => !x.off && deed('need', x.tr, x.b, x.c, x.v),
 };
 function purse() {
 	let more = false;
@@ -2316,7 +2328,7 @@ async function openFriends(add) {
 			+ `<div class="sec">Add a friend</div>
 			<div class="row"><input id="fc" placeholder="Their email or friend code" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="send"><button class="btn" id="add">Add</button></div>
 			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a></p>`
-			+ prof + `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>${by === 'tag' ? '<p class="legend">A verse for each stage: proofread, corrected, rechecked, tagged.</p>' : ''}
+			+ prof + `<div class="chips">${Object.entries(RANK).map(([k, [l]]) => `<button class="chip by${k === by ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>${by === 'tag' ? '<p class="legend">A verse for each stage of translating it.</p>' : ''}
 			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}" data-c="${esc(x.code)}" data-n="${esc(x.name)}" title="What they’ve posted"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
 				${pic(x)}
 				<span class="who"><b>${esc(x.name)}${x.me ? ' (you)' : x.online && navigator.onLine ? '<i class="dot" title="Online"></i>' : ''}</b><small>${(p.reads ?? p.verses ?? 0).toLocaleString()} read · ${tlOf(x).toLocaleString()} translated · ${(x.stats?.recordings || 0).toLocaleString()} recorded · ${(x.stats?.comments || 0).toLocaleString()} comments · ${(p.pct || 0).toFixed(1)}% of the Bible · ${p.week || 0} this week · ${p.streak || 0} days in a row${where(p)}${!x.me && x.ts ? ` · ${ago(x.ts)}` : ''}</small></span>
@@ -2350,7 +2362,7 @@ async function openFriends(add) {
 	draw();
 }
 // Someone's comments, recordings, taggings and corrections (a friend's, or yours), the newest first: each takes you to its verse
-const KINDS = {comment: ['💬', 'Comments', 'Comment'], recording: ['🎙', 'Recordings', 'Recording'], tag: ['🏷', 'Taggings', 'Tagging'], edit: ['✎', 'Corrections', 'Correction']};
+const KINDS = {comment: ['💬', 'Comments', 'Comment'], recording: ['🎙', 'Recordings', 'Recording'], tag: ['🌐', 'Translations', 'Translation'], edit: ['✎', 'Corrections', 'Correction']};
 async function openActivity(code, name, me) {
 	const s = sheet(esc(me ? 'What you’ve posted' : name), '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	let xs;
@@ -3376,7 +3388,7 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 			if (e.vote != null) e[e.vote ? 'up' : 'down']--;
 			if (next != null) e[next ? 'up' : 'down']++;
 			e.vote = next; votes(el);
-			if (next != null) { deed('review', noteKey(tr), b, c, e.v); deed('recheck', noteKey(tr), b, c, e.v) }
+			if (next != null) { deed('review', noteKey(tr), b, c, e.v); worked('recheck', noteKey(tr), b, c, e.v) }
 			try { await social.post('review', {edit: e.id, ok: next == null ? null : !!next}) } catch (x) { Object.assign(e, was); votes(el); toast('Couldn’t send it: ' + x.message) }
 		});
 	};
