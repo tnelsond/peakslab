@@ -28,7 +28,7 @@ i18n.add({
 	'Bible': 'ព្រះគម្ពីរ', '🎙 Bible': '🎙 ព្រះគម្ពីរ', '🏷 Bible': '🏷 ព្រះគម្ពីរ',
 	// Why a card came up
 	'Your journey': 'ដំណើររបស់អ្នក', 'Back on your journey': 'ត្រឡប់មកដំណើររបស់អ្នក', 'Your side trip': 'ដំណើរផ្លូវវាងរបស់អ្នក',
-	'You picked it': 'អ្នកបានជ្រើសវា', 'Something new': 'អ្វីដែលថ្មី', 'Psalm break': 'សម្រាកជាមួយទំនុកតម្កើង', 'A proverb': 'សុភាសិតមួយ',
+	'You picked it': 'អ្នកបានជ្រើសវា', 'Something new': 'អ្វីដែលថ្មី',
 	'Back to {x}': 'ត្រឡប់ទៅ {x}', 'More {x}': '{x} បន្ថែម', 'A taste of {x}': 'សាកល្បង {x}', 'Because you saved {x}': 'ដោយសារអ្នកបានរក្សាទុក {x}',
 	'Reading on in {x}': 'អានបន្តក្នុង {x}', 'Reading in {x}': 'កំពុងអាន {x}', 'Next: {x}, you’ve been into it': 'បន្ទាប់៖ {x} អ្នកចូលចិត្តវា', 'From {x}': 'ពី {x}',
 	'Next:': 'បន្ទាប់៖', 'You finished': 'អ្នកអានចប់', 'Tap to go on now': 'ចុចដើម្បីបន្តឥឡូវ',
@@ -164,7 +164,7 @@ i18n.add({
 	'Couldn’t play it: {x}': 'មិនអាចចាក់បាន៖ {x}', 'Couldn’t play the recording: {x}': 'មិនអាចចាក់ការថតបាន៖ {x}',
 	'Couldn’t delete it: {x}': 'មិនអាចលុបបាន៖ {x}', 'Couldn’t report it: {x}': 'មិនអាចរាយការណ៍បាន៖ {x}', 'Can’t record: {x}': 'មិនអាចថតបាន៖ {x}',
 	'This browser can’t read aloud': 'កម្មវិធីរុករកនេះមិនអាចអានឮៗបានទេ', 'This phone has no voice for {x}: trying anyway': 'ទូរស័ព្ទនេះគ្មានសំឡេងសម្រាប់ {x}៖ កំពុងសាកល្បងទោះយ៉ាងណា',
-	'{x} isn’t in these translations': '{x} មិនមាននៅក្នុងការបកប្រែទាំងនេះទេ', 'The first one': 'ទីមួយ', 'The start of this break': 'ការចាប់ផ្តើមនៃការសម្រាកនេះ', 'The start of {x}': 'ការចាប់ផ្តើមនៃ {x}',
+	'{x} isn’t in these translations': '{x} មិនមាននៅក្នុងការបកប្រែទាំងនេះទេ', 'The first one': 'ទីមួយ', 'The start of {x}': 'ការចាប់ផ្តើមនៃ {x}',
 	'Sign in first': 'សូមចូលគណនីជាមុនសិន',
 	// Highlighting
 	'Highlight': 'គូសពណ៌', 'Highlight words, in colours': 'គូសពណ៌លើពាក្យ', 'Eraser': 'ជ័រលុប', 'This colour': 'ពណ៌នេះ',

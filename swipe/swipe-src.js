@@ -580,9 +580,12 @@ async function suggest(from) {
 		const b = pickWeighted(fav, fav.map(b => pull(b)));
 		return passageCard(b, readCount(b) ? `Back to ${bookName(b)}` : `More ${bookName(b)}`, posOf(b), {side: true});
 	}
-	// Else a taste from inside one: the kinds you like and the books that pull you more likely
+	// Else a taste from inside one: the kinds you like and the books that pull you more likely; Psalms and Proverbs too
+	// while you're new (3 times, down to the same as any by 1000 verses read)
+	const fresh = 1 + 2 * Math.max(0, 1 - readTotal() / 1000);
 	const b = pickWeighted(seq, seq.map(b => {
 		let w = Math.exp((S.taste[BOOK[b].genre] || 0) * .3) * Math.exp(Math.max(-3, Math.min(4, pull(b))) * .35);
+		if (b === 'psa' || b === 'pro') w *= fresh;
 		if (S.recent.includes(b)) w *= .25;
 		if (BOOK[b].genre !== BOOK[from]?.genre) w *= 1.4;
 		return w;
@@ -661,29 +664,9 @@ function openCats(x, done) {
 }
 const savedToast = card => toast('Saved. Put it in a category ›', () => openCats(card));
 
-// ---- Breaks: a psalm or a proverb ----
-// Only when you're swiping left (the second time in a row, and every other time after): never while
-// you're reading. At its end (or swiped away), another book.
-// Psalms: the next one you haven't finished, from its first unread verse (Psalm 119: about 12 verses of
-// it). Proverbs: the next unread saying (chapters 10 on first; 1 to 9 are longer talks), one verse.
-function breakCard() {
-	const unread = (b, c) => { const r = readIn(b, c); return versesOf(b, c).find(v => !r.has(v)) };
-	S.breakN = (S.breakN || 0) + 1;
-	for (const b of S.breakN % 2 ? ['psa', 'pro'] : ['pro', 'psa']) {
-		if (!has(b)) continue;
-		const cs = b === 'pro' ? [...chaptersOf(b).filter(c => c >= 10), ...chaptersOf(b).filter(c => c < 10)] : chaptersOf(b);
-		const c = cs.find(c => unread(b, c));
-		if (!c) continue;
-		const v = unread(b, c), vs = versesOf(b, c);
-		const end = b === 'pro' ? v : vs.length > 40 ? Math.min(vs.at(-1), v + 11) : vs.at(-1);
-		return passageCard(b, b === 'psa' ? 'Psalm break' : 'A proverb', [c, v], {ad: true, adEnd: end, adStart: v});
-	}
-	return null;
-}
-
 // ---- What comes next ----
 // Up: the next verse (into the next chapter, the next book); left (at the end of where you've been: the trail, below):
-// another book (or a break, or a saved verse back again); a break: on to its end, then another book.
+// another book (or a saved verse back again).
 async function nextCard(card, how) {
 	if (S.view === 'review') {
 		const x = card.review && S.liked[likeKey(card)];
@@ -708,17 +691,6 @@ async function nextCard(card, how) {
 	}
 	if (S.view === 'record') return recordCard((card.ri ?? -1) + 1);
 	if (S.view === 'comment') { writeOn(card, how); return proofCard((card.ri ?? -1) + 1) }
-	if (card.ad) {
-		if (how !== 'away') {
-			if (S.track !== 'tag') markRead(card.b, card.c, card.v1, card.v2);
-			const nx = after(card.b, card.c, card.v2);
-			if (nx && nx[0] === card.c && nx[1] <= card.adEnd) return passageCard(card.b, card.reason, nx, {ad: true, adEnd: card.adEnd, adStart: card.adStart});
-		}
-		S.mode = 'detour'; S.streak = 0; // Its end: on to another book
-		const s = await suggest(card.b);
-		S.detour = s.b;
-		return s;
-	}
 	if (card.review) { // A saved verse back: right, later again (later than last time); left, never again
 		const x = S.liked[likeKey(card)];
 		if (x && how === 'save') { x.step = Math.min(x.step + 1, STEPS.length - 1); x.due = Date.now() + STEPS[x.step] * DAY }
@@ -731,7 +703,6 @@ async function nextCard(card, how) {
 	S.mode = 'detour'; S.streak = 0;
 	const s = await suggest(card.b);
 	S.detour = s.b;
-	if (S.bored >= 2 && S.bored % 2 === 0) { const br = breakCard(); if (br) return br }
 	return s;
 }
 // The next verse (read this one), across chapters and books
@@ -756,7 +727,7 @@ async function readOn(card) {
 	}
 	if (wasJourney) { S.mode = 'journey'; return passageCard(b, 'Your journey', nx) }
 	S.mode = 'detour'; S.detour = b;
-	return passageCard(b, card.ad || card.review || card.probe || /^(A taste|Because)/.test(card.reason || '') ? `Reading on in ${bookName(b)}` : card.reason, nx, {side: true});
+	return passageCard(b, card.review || card.probe || /^(A taste|Because|A proverb|Psalm break)/.test(card.reason || '') ? `Reading on in ${bookName(b)}` : card.reason, nx, {side: true});
 }
 // ---- Two modes: Read (new reading) and Saved (only your saved verses, the due ones first) ----
 // In Saved: right, it comes back later than last time; left, forget it; up, the next one (it comes back
@@ -986,10 +957,9 @@ async function readNew(card) {
 	go('away');
 }
 
-// Down: the verse before (across chapters and books); in a break, only within it
+// Down: the verse before (across chapters and books)
 function previousCard(card) {
 	let p = before(card.b, card.c, card.v1), b = card.b;
-	if (card.ad) return p && p[0] === card.c && p[1] >= card.adStart ? passageCard(b, card.reason, p, {ad: true, adEnd: card.adEnd, adStart: card.adStart}) : null;
 	if (!p) {
 		const seq = order().filter(has), i = seq.indexOf(b);
 		if (i <= 0) return null;
@@ -1518,7 +1488,7 @@ async function passageEl(card) {
 		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
 		<div class="caption">
 			<div class="hlbar">${[...HL, 'x'].map(c => `<button class="sw" data-c="${c}" title="${c === 'x' ? 'Eraser' : 'This colour'}">${c === 'x' ? '⌫' : ''}</button>`).join('')}<button class="done">Done</button></div>
-			${card.reason ? `<span class="why${card.ad ? ' ad' : ''}">${esc(card.reason)}</span>` : ''}
+			${card.reason ? `<span class="why">${esc(card.reason)}</span>` : ''}
 			<div class="metarow"><div class="meta"></div></div>
 			${card.rec ? `<div class="voices"></div><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
 		</div>
@@ -2413,7 +2383,7 @@ async function visit(x, who) {
 // reference): a: where you came in, at: where you are in it (or were, when you left), z: where you'd read to when you swiped
 // right to its start. Right: the start of this stretch, then where you left the one before; left: the same way back, and at the
 // end another book. A jump from the middle forgets what was after it, as a browser does. Not in Create's or Saved's lists ----
-const TRAIL = 100, placeOf = ({b, c, v1, v2, reason, side, fixed, ad, adEnd, adStart}) => ({b, c, v1, v2, reason, side, fixed, ad, adEnd, adStart});
+const TRAIL = 100, placeOf = ({b, c, v1, v2, reason, side, fixed}) => ({b, c, v1, v2, reason, side, fixed});
 const samePlace = (x, y) => !!x && !!y && ['b', 'c', 'v1', 'v2'].every(k => x[k] === y[k]);
 function trace(card, step) { // (step: read on, or back a verse: the same stretch)
 	const p = placeOf(card), T = S.trail ||= {i: -1, xs: []}, x = T.xs[T.i], n = p => p.c * 1000 + p.v1;
@@ -2468,9 +2438,9 @@ async function show(card, enter = 'in-up', step) {
 	current = card;
 	card.t0 = performance.now();
 	if (card.kind === 'passage' && !card.review) seen(card.b);
-	if (card.kind === 'passage' && !card.review && !card.ad && !inList()) { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
+	if (card.kind === 'passage' && !card.review && !inList()) { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
 	if ((card.kind === 'passage' && !card.rec && S.view !== 'tag') || card.kind === 'edit' || card.kind === 'need' || card.kind === 'proof' || card.kind === 'write' || card.kind === 'tagrev') views(card); // (Review's: each time)
-	if (card.kind === 'passage' && !inList()) S.readAt = {at: ['b', 'c', 'v1', 'v2'].every(k => S.readAt?.[k] === card[k]) ? S.readAt.at : Date.now(), b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed, ad: card.ad, adEnd: card.adEnd, adStart: card.adStart};
+	if (card.kind === 'passage' && !inList()) S.readAt = {at: ['b', 'c', 'v1', 'v2'].every(k => S.readAt?.[k] === card[k]) ? S.readAt.at : Date.now(), b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed};
 	if (card.kind === 'passage' && !inList()) trace(card, step);
 	persist();
 	if (card.kind === 'empty') { speech.stop(); return showEmpty() }
@@ -2663,7 +2633,7 @@ async function goBack() {
 	const p = /^(proof|write)$/.test(current.kind) && !current.ri && before(current.b, current.c, current.v1); // (proofreading: the verse before, read or not)
 	if (p) proofs.unshift([current.b, ...p]);
 	const prev = p ? proofCard(0) : inList() ? (current.ri > 0 ? LISTS[S.view](current.ri - 1) : null) : previousCard(current);
-	if (!prev) { toast(inList() ? 'The first one' : current.ad ? 'The start of this break' : `The start of ${bookName(current.b)}`); const el = deck.querySelector('.card:last-child'); if (el) { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = '' } return }
+	if (!prev) { toast(inList() ? 'The first one' : `The start of ${bookName(current.b)}`); const el = deck.querySelector('.card:last-child'); if (el) { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = '' } return }
 	busy = true;
 	learn(current, 'down');
 	const el = deck.querySelector('.card:last-child');
