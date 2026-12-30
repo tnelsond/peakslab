@@ -708,7 +708,7 @@ async function nextCard(card, how) {
 	}
 	if (S.view === 'edits') {
 		if (/^(edit|tagrev)$/.test(card.kind) && how !== 'up') deed('recheck', card.tr || '', card.b, card.c, card.v1);
-		if (card.around) { proofread(card, how); return aroundCard(card, 1) || changeCard(card.ri + 1) }
+		if (card.around) { proofread(card, how); return aroundCard(card, 1) || editCard(card.ri + 1) }
 		if (card.kind === 'proof') proofread(card, how); else if (how !== 'up' && card.kind !== 'need') card.src.done = true;
 		if (/^(edit|tagrev)$/.test(card.kind) && how !== 'up') deed('review', card.tr || '', card.b, card.c, card.v1);
 		if (card.kind === 'edit' && how !== 'up') social.post('review', {edit: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
@@ -867,16 +867,18 @@ function changeCard(i) {
 	if (!e) return {kind: 'empty', ri: i};
 	return {...e, kind: e.tag ? 'tagrev' : e.needs ? 'need' : 'edit', src: e, review: !e.tag, ri: i, v1: e.v, v2: e.v, path: activeTexts().find(t => noteKey(t.path) === e.tr).path, ...(e.tag && {links: structuredClone(e.links)})};
 }
-// Correct and Recheck: left, the next in the list, right, back; up and down, the verses around it, to read (and mark) it in
-// its place (around: the list's still at ri, and it's there again when you come back to its verse)
-const fixing = () => S.view === 'edits' && !revNew();
+// Translate's cards: left, the next in the list, right, back; up and down, the verses around it, to read (and mark) it in
+// its place (proofreading, on past one: it's read) (around: the list's still at ri, and it's there again when you come back to its verse)
+const fixing = () => S.view === 'edits';
 function aroundCard({b, c, v, ri, path, tr}, d) {
-	const x = (d > 0 ? after : before)(b, c, v), home = changeCard(ri); if (!x) return null;
+	const x = (d > 0 ? after : before)(b, c, v), home = editCard(ri); if (!x) return null;
 	return home.b === b && home.c === x[0] && home.v === x[1] ? home : {kind: 'proof', around: true, review: true, ri, b, c: x[0], v: x[1], v1: x[1], v2: x[1], path, tr};
 }
-const fixStamps = ({around, ri}) => { const h = around && changeCard(ri); return `<div class="stamp yes back"${h ? ' translate="no"' : ''}>${h ? `‹ ${esc(bookName(h.b))} ${refText(h.b, h.c, h.v, h.v)}` : 'Back'}</div><div class="stamp no">Next</div>` };
+const fixStamps = ({around, ri}) => { const h = around && editCard(ri); return `<div class="stamp yes back"${h ? ' translate="no"' : ''}>${h ? `‹ ${esc(bookName(h.b))} ${refText(h.b, h.c, h.v, h.v)}` : 'Back'}</div><div class="stamp no">Next</div>` };
 async function fixMove(x, y) { // (x: along the list; y: to the verse after or before)
-	const card = current, end = card.kind === 'empty', next = y ? !end && aroundCard(card, y) : x > 0 ? !end && changeCard(card.ri + 1) : card.around ? changeCard(card.ri) : card.ri > 0 && changeCard(card.ri - 1), el = deck.querySelector('.card:last-child');
+	const card = current, end = card.kind === 'empty';
+	if (card.kind === 'proof' && revNew() && x >= 0) proofread(card, 'up'); // (all but going back)
+	const next = y ? !end && aroundCard(card, y) : x > 0 ? !end && editCard(card.ri + 1) : card.around ? editCard(card.ri) : card.ri > 0 && editCard(card.ri - 1), el = deck.querySelector('.card:last-child');
 	if (!next) {
 		if (el) { el.classList.add('snap'); el.style.transform = el.style.opacity = ''; el.querySelectorAll('.stamp').forEach(s => s.style.opacity = 0) }
 		if (!end) toast(!y ? 'The first one' : y > 0 ? `The end of ${bookName(card.b)}` : `The start of ${bookName(card.b)}`);
@@ -893,8 +895,8 @@ async function fixMove(x, y) { // (x: along the list; y: to the verse after or b
 	if (!S.fixTold) { S.fixTold = 1; persist(); toast('Left: the next one. Up and down: the verses around it') }
 }
 // ---- Review's other side, proofreading: every verse of your first translation, on from where you were, but for those you've
-// read here already (S.deeds has them: "proof km-ulb gen 1": "1-5"; or reviewed, flagged or corrected). Up: read, on to the
-// next; right: it's good as it is; left: it needs changes. One it hasn't yet (that another of your translations has): to
+// read here already (S.deeds has them: "proof km-ulb gen 1": "1-5"; or reviewed, flagged or corrected). Good (its
+// button), and it's on to the next. One it hasn't yet (that another of your translations has): to
 // write. S.proof: {"km-ulb": [b, c, v]}: where you are ----
 // A verse's four stages: proofread; corrected, if it was flagged; what others corrected proofread again (yours is
 // theirs to); then tagged (S.view 'tag'). S.stage: the one you're at
@@ -1942,11 +1944,11 @@ async function reviewEl(card) {
 		<div class="chbar" title="Where you are in chapter ${c}"><i></i><b></b><small></small></div>
 		<div class="caption"><div class="metarow"><div class="meta">${meta}</div></div></div>
 		<div class="rail">${btns.map(([k, i, l, tip]) => `<button class="${k}" title="${tip || l}">${i}<span>${l}</span></button>`).join('')}</div>
-		${fixing() ? fixStamps(card) : `<div class="stamp yes">${M || W ? 'Save' : 'Good'}</div><div class="stamp no">${P && !M ? 'Needs changes' : 'Skip'}</div>`}`;
+		${fixing() ? fixStamps(card) : '<div class="stamp yes">Save</div><div class="stamp no">Skip</div>'}`;
 	const on = (q, f) => el.querySelector(q)?.addEventListener('click', f), ta = el.querySelector('textarea');
 	bindSeg(el); bindAud(el); if (P || W) drawProgress(el, card);
 	if (el.querySelector('.mdrow')) mdBar(ta, el.querySelector('.mdrow'));
-	on('.refbtn', () => openChapters(b, c)); on('.fresh', () => go('up')); on('.nts', () => openTnotes(card));
+	on('.refbtn', () => openChapters(b, c)); on('.fresh', () => W ? go('up') : sideways(false)); on('.nts', () => openTnotes(card));
 	// (what's saved, flagged or posted shows here: on to the next only when you say)
 	const stay = async () => { social.cache.delete(`${b} ${c}`); if (current === card) await show(card, 'stay') };
 	let busy = false; const once = async f => { if (busy) return; busy = true; try { await f(); await stay() } finally { busy = false } };
@@ -2854,7 +2856,7 @@ async function go(how) {
 	if (el) {
 		el.classList.remove('snap', 'in-up', 'in-down', 'in-book', 'in-save', 'in-left', 'in-right');
 		el.classList.add('go');
-		if (how !== 'up') { const s = el.querySelector(how === 'save' ? '.stamp.yes' : '.stamp.no'); if (fixing()) { s.classList.remove('back'); s.removeAttribute('translate'); s.textContent = card.around ? 'Good' : how === 'save' ? 'Approve' : 'Reject' } s.style.opacity = 1 }
+		if (how !== 'up') { const s = el.querySelector(how === 'save' ? '.stamp.yes' : '.stamp.no'); if (fixing()) { s.classList.remove('back'); s.removeAttribute('translate'); s.textContent = card.kind === 'proof' ? 'Good' : how === 'save' ? 'Approve' : 'Reject' } s.style.opacity = 1 }
 		el.style.transform = how === 'up' ? 'translateY(-70%)' : `translateX(${how === 'save' ? 130 : -130}%) rotate(${how === 'save' ? 18 : -18}deg)`;
 		el.style.opacity = 0;
 	}
@@ -2869,7 +2871,7 @@ async function go(how) {
 async function goBack() {
 	if (busy || !current) return;
 	if (fixing()) return current.kind === 'empty' ? fixMove(-1, 0) : fixMove(0, -1);
-	const p = /^(proof|write)$/.test(current.kind) && !current.ri && before(current.b, current.c, current.v1); // (proofreading: the verse before, read or not)
+	const p = current.kind === 'write' && !current.ri && before(current.b, current.c, current.v1); // (a commentary: the verse before, written or not)
 	if (p) proofs.unshift([current.b, ...p]);
 	const prev = p ? proofCard(0) : inList() ? (current.ri > 0 ? LISTS[S.view](current.ri - 1) : null) : previousCard(current);
 	if (!prev) { toast(inList() ? 'The first one' : `The start of ${bookName(current.b)}`); const el = deck.querySelector('.card:last-child'); if (el) { el.classList.add('snap'); el.style.transform = ''; el.style.opacity = '' } return }
