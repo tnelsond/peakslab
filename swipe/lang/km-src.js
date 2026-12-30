@@ -581,5 +581,7 @@ i18n.add({
 	'Cross references': 'ខយោងទាក់ទង',
 	 'Other verses': 'ខផ្សេងទៀត', 'This translation doesn’t have it': 'ការបកប្រែនេះគ្មានខនេះទេ',
 	'None for this verse': 'គ្មានសម្រាប់ខនេះទេ',
-	'Couldn’t load them: no connection?': 'មិនអាចទាញយកបាន៖ គ្មានអ៊ីនធឺណិតឬ?'
+	'Couldn’t load them: no connection?': 'មិនអាចទាញយកបាន៖ គ្មានអ៊ីនធឺណិតឬ?',
+	'Glosses under the Hebrew and Greek': 'អត្ថន័យក្រោមពាក្យហេព្រើរ និងក្រិក', 'Each Hebrew and Greek word’s meaning in English, under it': 'អត្ថន័យជាភាសាអង់គ្លេសនៃពាក្យហេព្រើរ និងក្រិកនីមួយៗ នៅក្រោមវា',
+	'Grammar under the Hebrew and Greek': 'វេយ្យាករណ៍ក្រោមពាក្យហេព្រើរ និងក្រិក', 'Each Hebrew and Greek word’s grammar, under it. Hold a word for what it means': 'វេយ្យាករណ៍នៃពាក្យហេព្រើរ និងក្រិកនីមួយៗ នៅក្រោមវា។ សង្កត់លើពាក្យ ដើម្បីមើលអត្ថន័យ', 'Grammar': 'វេយ្យាករណ៍'
 });

@@ -82,7 +82,7 @@ function persist() {
 	if (now && now !== savedS) { const was = savedS; savedS = now; try { takeIn(JSON.parse(now), JSON.parse(was || '{}')) } catch (e) { console.warn('The other window’s:', e) } }
 	save(KEY, S); savedS = rawS();
 }
-const glosses = () => document.documentElement.classList.toggle('gloss', !!S.gloss); // (Settings: each Hebrew and Greek word's gloss under it)
+const glosses = () => { const l = document.documentElement.classList; l.toggle('gloss', !!S.gloss); l.toggle('gram', !!S.gram) }; // (Settings: each Hebrew and Greek word's gloss under it, and its grammar)
 glosses();
 if (!S.canon) { S.order = 'canon'; S.canon = 1 } // (Bible order became the default: chronological was everyone's before)
 const order = () => S.order === 'canon' ? CANON : CHRONO;
@@ -240,15 +240,15 @@ const plain = raw => stripTags(raw).replace(/¶/g, '').replace(/\s+/g, ' ').trim
 // ...and where its Strong's numbers were (<p-w s=G3056>word</p-w>): {text (as plain's), strongs: [[from, to, 'G3056']]}
 function parseVerse(raw) {
 	// (word by word, the Hebrew's and Greek's: word|transliteration|gloss|Strong's|grammar ¦ ...: each word with its
-	// Strong's number and its gloss, [from, to, 'H430', 'God'])
+	// Strong's number, its gloss and its grammar, [from, to, 'H430', 'God', 'HNcmpa'])
 	if (/<p-il\b/.test(raw)) {
 		let text = '';
 		const strongs = [];
 		for (const w of stripTags(raw).split(' ¦ ')) {
-			const [x = '', , g = '', sn] = w.split('|').map(f => f.replace(/¶/g, '').trim());
+			const [x = '', , g = '', sn, m = ''] = w.split('|').map(f => f.replace(/¶/g, '').trim());
 			if (!x) continue;
 			if (text && !text.endsWith('־')) text += ' '; // (joined by a maqaf: one)
-			strongs.push([text.length, (text += x).length, /[GH]\d+/.exec(sn || '')?.[0] || '', g]);
+			strongs.push([text.length, (text += x).length, /[GH]\d+/.exec(sn || '')?.[0] || '', g, m]);
 		}
 		return {text, strongs};
 	}
@@ -290,8 +290,8 @@ const langOf = path => noteKey(path).split('-')[0];
 function verseHtml(text, lang = 'en', marks, strongs, cut) {
 	const xs = wordsOf(text, lang, cut);
 	return xs.map((x, i) => {
-		const st = x.w != null && strongs?.find(([a, z]) => x.at >= a && x.at < z), sn = st?.[2], gl = st?.[3] && st[0] === x.at && st[3]; // (a gloss: under the original's word, Glosses on)
-		if (x.w != null) return `<span data-w="${x.w}"${sn ? ` data-s="${esc(sn)}"` : ''}${gl ? ` data-g="${esc(gl)}"` : ''}${marks?.has(x.w) ? ` data-hl="${marks.get(x.w)}"` : ''}>${esc(x.s)}</span>`;
+		const st = x.w != null && strongs?.find(([a, z]) => x.at >= a && x.at < z), sn = st?.[2], first = st?.[0] === x.at, gl = first && st[3], gm = first && st[4]; // (a gloss and the grammar: under the original's word, if they're on)
+		if (x.w != null) return `<span data-w="${x.w}"${sn ? ` data-s="${esc(sn)}"` : ''}${gl ? ` data-g="${esc(gl)}"` : ''}${gm ? ` data-m="${esc(gm)}"` : ''}${marks?.has(x.w) ? ` data-hl="${marks.get(x.w)}"` : ''}>${esc(x.s)}</span>`;
 		const h = esc(x.s).replace(/\{/g, '<i>').replace(/\}/g, '</i>'), c = marks?.get(xs[i - 1]?.w);
 		return c && c === marks.get(xs[i + 1]?.w) && /^\s+$/.test(x.s) ? `<span data-hl="${c}">${h}</span>` : h;
 	}).join('');
@@ -1637,12 +1637,12 @@ function recordHere(el, card) {
 // texts. Tap a Hebrew or Greek word, then the words above that translate it; again, and it's unlinked. Kept
 // when you move on (yours: everyone sees it; your change to a friend's: theirs to take, in their Review). ----
 const origOf = b => CANON.indexOf(b) >= CANON.indexOf('mat') ? ORIG.nt : ORIG.ot;
-// The original's words: [{w: word, tr: transliteration, g: gloss, s: Strong's}]
+// The original's words: [{w: word, tr: transliteration, g: gloss, s: Strong's, m: grammar}]
 async function origWords(b, c, v) {
 	const t = await openText(origOf(b)), x = t && (await t.chapter(b, c)).get(v);
 	if (!x) return [];
 	const d = document.createElement('div'); d.innerHTML = x.raw;
-	return d.textContent.split(' ¦ ').map(w => w.split('|')).filter(f => f.length >= 4).map(([w, tr, g, s]) => ({w: w.trim(), tr, g, s}));
+	return d.textContent.split(' ¦ ').map(w => w.split('|')).filter(f => f.length >= 4).map(([w, tr, g, s, m = '']) => ({w: w.trim(), tr, g, s, m: m.trim()}));
 }
 // The chapter's taggings, everyone's: [{id, v, links, name, ts, mine}] (here only: yours, S.tagsHere)
 const tagCache = new Map();
@@ -1760,7 +1760,7 @@ async function tagEl(card) {
 			const o = ow[+ch.dataset.i], sn = snOf(o);
 			if (!held || !sn) return;
 			eatClick();
-			openStrongs(sn, o.w, 'en');
+			openStrongs(sn, o.w, 'en', o.m);
 		});
 		['pointercancel', 'pointerleave', 'pointermove'].forEach(k => ch.addEventListener(k, e => { if (k !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 3) stop() }));
 		ch.addEventListener('contextmenu', e => e.preventDefault());
@@ -4028,7 +4028,7 @@ async function lookUp(el) {
 	let at = +el.dataset.o || 0;
 	if (!el.dataset.o) for (const w of (tr || el.closest('.tg-verse')).querySelectorAll('[data-w]')) { at = text.indexOf(w.textContent, at); if (w === el) break; at += w.textContent.length }
 	const to = at + word.length;
-	if (el.dataset.s) return openStrongs(el.dataset.s, word, lang);
+	if (el.dataset.s) return openStrongs(el.dataset.s, word, lang, el.dataset.m);
 	const ow = await origWords(b, c, v).catch(() => []);
 	if (text && text === x?.text) {
 		const own = x.strongs?.find(([a, z, sn]) => sn && a < to && z > at);
@@ -4038,20 +4038,20 @@ async function lookUp(el) {
 		for (const {links: l} of ts) {
 			const {links, cut} = unpackTag(l), ws = new Set(wordsOf(text, lang, cut).filter(w => w.word && w.at < to && w.at + w.s.length > at).map(w => w.w));
 			const o = ow[Object.keys(links).find(i => links[i].some(w => ws.has(w)))], sn = o && snOf(o);
-			if (sn) return openStrongs(sn, `${word} · ${o.w}`, lang);
+			if (sn) return openStrongs(sn, `${word} · ${o.w}`, lang, o.m);
 		}
 	}
 	if (!ow.length) return toast('The Hebrew and Greek aren’t on this device yet: try again with a connection');
 	const s = sheet(`<span class="lex-w">${esc(word)}</span>`, `<p class="legend">This word isn’t tagged yet. Which one is it from?</p><div class="ows" translate="no"${origOf(b) === ORIG.ot ? ' dir="rtl"' : ''}>${ow.map((o, i) => `<button data-i="${i}"><b>${esc(o.w)}</b><small>${esc(o.g)}</small></button>`).join('')}</div>`);
-	s.querySelectorAll('.ows button').forEach(k => k.onclick = () => { const o = ow[+k.dataset.i], sn = snOf(o); if (sn) openStrongs(sn, o.w, lang) });
+	s.querySelectorAll('.ows button').forEach(k => k.onclick = () => { const o = ow[+k.dataset.i], sn = snOf(o); if (sn) openStrongs(sn, o.w, lang, o.m) });
 }
-async function openStrongs(sn, word, lang) {
+async function openStrongs(sn, word, lang, gram) { // (gram: its grammar code, explained in the lexicon; two words run together, κἀγώ: two)
 	const f = await engine.files, lex = sn[0].toUpperCase() === 'H' ? 'biblical-hebrew/bible/dict/hbo-tbesh.peak.m77' : 'ancient-greek/bible/dict/grc-tbesg.peak.m77';
 	const own = l => f.dicts.find(d => d[0].endsWith(`/bible/dict/${l}-strongs.peak.m77`))?.[0];
 	const paths = [...new Set([own(lang), own(S.ui), own('en'), lex].filter(Boolean))];
 	const s = sheet(`<span class="lex-w">${esc(word)}</span> · ${esc(sn)}`, '<div class="empty">Loading…</div>', {peek: true}), body = s.querySelector('.sheet-body');
-	const es = await Promise.all(paths.map(p => lexEntry(p, sn).catch(() => null)));
-	body.innerHTML = es.map((e, i) => e && `<div class="lex"><div class="sec">${esc(label(paths[i]))}</div><div class="lex-body">${clean(e.body.replace(/\t/g, '<br>'))}</div></div>`).filter(Boolean).join('') || '<div class="empty">Nothing on it here</div>';
+	const [gs, ...es] = await Promise.all([Promise.all((gram ? gram.split(/ \+ G\d+=/) : []).map(m => lexEntry(lex, m).catch(() => null))), ...paths.map(p => lexEntry(p, sn).catch(() => null))]);
+	body.innerHTML = (gram ? `<div class="lex"><div class="sec"><span>Grammar</span> · <span translate="no">${esc(gram)}</span></div>${gs.map(g => g ? `<div class="lex-body">${clean(g.body.replace(/\t/g, '<br>'))}</div>` : '').join('')}</div>` : '') + es.map((e, i) => e && `<div class="lex"><div class="sec">${esc(label(paths[i]))}</div><div class="lex-body">${clean(e.body.replace(/\t/g, '<br>'))}</div></div>`).filter(Boolean).join('') || '<div class="empty">Nothing on it here</div>';
 	body.querySelectorAll('[data-xref]').forEach(x => x.replaceWith(x.textContent)); // (its references: just text here)
 }
 // Notes' HTML, but only the harmless parts: tags we know, http(s) links
@@ -4281,7 +4281,7 @@ async function openSettings() {
 		<p class="legend">In each verse’s comments. Downloaded once, then offline.</p>
 		<h4>Reading</h4>
 		<div class="chips"><button class="chip lay" data-v="stack">Verse by verse</button><button class="chip lay" data-v="cols">Side by side</button></div>
-		<div class="chips" style="margin-top:6px"><button class="chip gl-c" title="Each Hebrew and Greek word’s meaning in English, under it">Glosses under the Hebrew and Greek</button></div>
+		<div class="chips" style="margin-top:6px"><button class="chip gl-c" title="Each Hebrew and Greek word’s meaning in English, under it">Glosses under the Hebrew and Greek</button><button class="chip gm-c" title="Each Hebrew and Greek word’s grammar, under it. Hold a word for what it means">Grammar under the Hebrew and Greek</button></div>
 		<div class="chips" style="margin-top:6px"><button class="chip ord-c" data-v="canon">Bible order</button><button class="chip ord-c" data-v="chrono">Chronological</button></div>
 		<div class="row"><button class="btn" id="szm">A−</button><span id="szv">${S.size}px</span><button class="btn" id="szp">A+</button></div>
 		<p class="legend">Listening (its speed, whose voice, a sleep timer): hold Listen on a card.</p>
@@ -4326,7 +4326,7 @@ async function openSettings() {
 			+ (q && !shown.length ? '<p class="legend">None found</p>' : '') + (!q ? `<p class="legend">Search for another language’s (${langs.length} languages).</p>` : '');
 		s.querySelector('#ntlist').innerHTML = nps.filter(d => mineL.includes(langOf(d[0])) || isMine(d[0]) || nts.includes(d[0])).map(d => `<div class="trrow nt${nts.includes(d[0]) ? ' on' : ''}" data-p="${esc(d[0])}"><span class="nm"><b>${esc(NOTE_NAMES[noteKey(d[0])] || short(d))}</b><small>${esc(langName(dir(d[0])))} · ${(d[7] / 1e6).toFixed(1)} MB</small></span>${isMine(d[0]) && !nts.includes(d[0]) ? DEL : ''}<span class="tog"></span></div>`).join('') || '<p class="legend">None in your Bibles’ languages</p>';
 		s.querySelectorAll('.lay').forEach(c => c.classList.toggle('on', c.dataset.v === S.layout));
-		s.querySelector('.gl-c').classList.toggle('on', !!S.gloss);
+		s.querySelector('.gl-c').classList.toggle('on', !!S.gloss); s.querySelector('.gm-c').classList.toggle('on', !!S.gram);
 		s.querySelectorAll('.ord-c').forEach(c => c.classList.toggle('on', c.dataset.v === S.order));
 	};
 	s.querySelector('#trq').oninput = drawChips;
@@ -4369,6 +4369,7 @@ async function openSettings() {
 	s.querySelectorAll('.lay').forEach(c => c.onclick = () => { S.layout = c.dataset.v; drawChips() });
 	s.querySelectorAll('.qu').forEach(c => { c.classList.toggle('on', c.dataset.v === (S.quality || 'mid')); c.onclick = () => { S.quality = c.dataset.v; persist(); s.querySelectorAll('.qu').forEach(x => x.classList.toggle('on', x === c)); backdrop.run() } });
 	s.querySelector('.gl-c').onclick = () => { S.gloss = !S.gloss; glosses(); drawChips() };
+	s.querySelector('.gm-c').onclick = () => { S.gram = !S.gram; glosses(); drawChips() };
 	s.querySelectorAll('.ord-c').forEach(c => c.onclick = () => { S.order = c.dataset.v; drawChips() });
 	const size = d => { S.size = Math.max(13, Math.min(28, S.size + d)); s.querySelector('#szv').textContent = S.size + 'px'; document.documentElement.style.setProperty('--size', S.size + 'px') };
 	s.querySelector('#szm').onclick = () => size(-1);
@@ -4397,7 +4398,7 @@ async function openSettings() {
 		a.querySelector('#in')?.addEventListener('click', async () => { await signIn(); drawAcct() });
 	};
 	drawAcct();
-	const close = s.close, was = () => JSON.stringify([S.layout, S.size, S.order, S.notes, S.server, S.gloss]), before = was();
+	const close = s.close, was = () => JSON.stringify([S.layout, S.size, S.order, S.notes, S.server, S.gloss, S.gram]), before = was();
 	s.close = () => {
 		close();
 		S.name = s.querySelector('#nm').value.trim().slice(0, 40);
