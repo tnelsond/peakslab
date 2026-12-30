@@ -46,7 +46,7 @@ i18n.add({
 	'Comments · {x}': 'មតិ · {x}',
 	'Add a comment…': 'បញ្ចេញមតិ…', 'Add a comment as {x}…': 'បញ្ចេញមតិជា {x}…', 'Add words too, or just post it': 'បន្ថែមពាក្យផង ឬផ្សាយតែម្តង',
 	'Speak a comment': 'និយាយមតិ', 'Drop it': 'បោះបង់',
-	'No comments yet. Be the first!': 'មិនទាន់មានមតិនៅឡើយ។ ចូរជាអ្នកទីមួយ!',
+	
 	'View {n} more reply': 'មើលការឆ្លើយតប {n} ទៀត', 'View {n} more replies': 'មើលការឆ្លើយតប {n} ទៀត', 'Hide replies': 'លាក់ការឆ្លើយតប',
 	'Cancel': 'បោះបង់', 'edited': 'បានកែ', 'To take it away, delete it': 'ដើម្បីដកវាចេញ សូមលុបវា',
 	'Delete': 'លុប', 'Report': 'រាយការណ៍', 'Reported': 'បានរាយការណ៍',

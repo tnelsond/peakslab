@@ -1232,12 +1232,12 @@ const social = {
 	async of(card) {
 		const d = await this.chapter(card.b, card.c);
 		const over = x => x.v1 <= card.v2 && x.v2 >= card.v1;
+		const on = x => activeTexts().some(t => noteKey(t.path) === x.tr); // (in a translation you've on)
 		const likes = d.likes.filter(over), said = [...d.comments.filter(over).filter(m => myLangs().includes(langOf(m.tr || ''))), ...jotsOn(card)].sort((x, y) => x.ts - y.ts);
 		return {likes: likes.reduce((n, l) => n + l.n, 0), liked: likes.some(l => l.mine && l.v1 === card.v1 && l.v2 === card.v2),
 			comments: said.filter(m => !m.re).map(m => ({...m, replies: repliesTo(d, 'c' + m.id)})), notes: d.notes || {}, offline: d.offline,
 			views: d.seen, // (its chapter's)
-			recordings: (d.recordings || []).filter(over), edits: editsIn(d, card),
-			needs: needsIn(d, card).filter(x => activeTexts().some(t => noteKey(t.path) === x.tr))};
+			edits: editsIn(d, card).filter(on), needs: needsIn(d, card).filter(on)};
 	},
 };
 // Verses flagged as needing correction: a passage's, everyone's; those of a private Bible (and all, with no server) are only on this device
@@ -1254,6 +1254,7 @@ const talkOf = (d, b, c, v, tr) => ({needs: needsIn(d, {b, c, v1: v, v2: v}).fil
 	notes: [...(d.comments || []), ...jotsOn({b, c, v1: v, v2: v})].filter(m => m.topic === 'tr' && !m.re && m.tr === tr && m.v1 <= v && m.v2 >= v).map(m => ({...m, replies: repliesTo(d, 'c' + m.id)}))});
 const need = async x => isMine(x.tr) ? local.need(x) : social.post('need', {...x, name: myName()});
 // A passage's recordings in a translation: yours first, then your friends', then the newest
+const recordable = b => activeTexts().filter(t => t.books.has(b) && !isMine(t.path)); // (the translations whose recordings you see)
 async function recordingsOf(card, path) {
 	const d = await social.chapter(card.b, card.c), tr = noteKey(path);
 	return (d.recordings || []).filter(r => r.tr === tr && r.v1 === card.v1 && r.v2 === card.v2).sort((x, y) => y.mine - x.mine || !!y.friend - !!x.friend || y.ts - x.ts);
@@ -2004,13 +2005,13 @@ function done(el, card) {
 }
 async function fillCounts(el, card) {
 	if (!el?.querySelector('.lk')) return; // (Review's: none)
-	const [s, ns, bibles] = await Promise.all([social.of(card), notesFor(card), Promise.all(activeTexts().filter(t => t.books.has(card.b)).map(t => bibleAudio.of(t, card.b, card.c).catch(() => null)))]);
+	const [s, ns, heard] = await Promise.all([social.of(card), notesFor(card), Promise.all(recordable(card.b).map(async t => (await recordingsOf(card, t.path).catch(() => [])).length + !!await bibleAudio.of(t, card.b, card.c).catch(() => null)))]);
 	if (!el.isConnected) return;
 	const mine = !!S.liked[likeKey(card)] || s.liked;
-	const nr = s.recordings.length + bibles.filter(Boolean).length, ne = s.edits.length, nc = s.comments.reduce((n, m) => n + 1 + m.replies.length, 0);
+	const nr = heard.reduce((n, x) => n + x, 0), ne = s.edits.length, nc = s.comments.reduce((n, m) => n + 1 + m.replies.length, 0);
 	el.querySelector('.lk').classList.toggle('on', mine);
 	el.querySelector('.lk span').textContent = s.likes ? s.likes.toLocaleString() : 'Like';
-	el.querySelector('.cmt .n').textContent = nc;
+	el.querySelector('.cmt .n').textContent = nc || (ns.length ? '' : 'Comment');
 	el.querySelector('.cmt .nb').textContent = ns.length ? `${ns.length} notes` : '';
 	el.querySelector('.rec span').textContent = nr ? `${nr} voice${nr === 1 ? '' : 's'}` : 'Record';
 	// (a flagged verse: a flag before it, in the translation it's in; tapped: why)
@@ -3436,7 +3437,7 @@ async function openComments(card) {
 		const langName = l => dir(l) ? `${ab[dir(l)][3] || ''} ${dir(l)[0].toUpperCase()}${dir(l).slice(1)}` : l.toUpperCase();
 		body.innerHTML = banner + [...new Set([...myLangs(), ...ns.map(n => langOf(n.path)), ...x.comments.map(m => langOf(m.tr))])].map(l => {
 			const cs = x.comments.filter(m => langOf(m.tr) === l), bs = ns.map((n, i) => [n, i]).filter(([n]) => langOf(n.path) === l);
-			return `<div class="lang-h">${esc(langName(l))}</div><div class="sec">Comments · ${cs.reduce((n, m) => n + 1 + m.replies.length, 0)}</div>${cs.map(person).join('') || '<div class="empty">No comments yet. Be the first!</div>'}
+			return !cs.length && !bs.length ? '' : `<div class="lang-h">${esc(langName(l))}</div>${cs.length ? `<div class="sec">Comments · ${cs.reduce((n, m) => n + 1 + m.replies.length, 0)}</div>${cs.map(person).join('')}` : ''}
 				${bs.length ? `<div class="sec">Commentaries · ${bs.length}</div>${bs.map(([n, i]) => book(n, i)).join('')}` : ''}`;
 		}).join('');
 		body.querySelectorAll('.replies-btn').forEach(b => b.onclick = () => {
@@ -3523,7 +3524,7 @@ function recButton(bt, status, onTake) {
 // Listen plays it (yours, else the newest) in place of the phone's speech. Yours again replaces yours. ----
 async function openRecord(card, want) {
 	if (card?.kind !== 'passage') return;
-	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b) && !isMine(t.path));
+	const {b, c} = card, ts = recordable(b);
 	if (!ts.length) return toast('Recordings are shared, and this Bible is private');
 	speech.stop();
 	let tr = (ts.find(t => t.path === want) || ts[0]).path, take = null;
