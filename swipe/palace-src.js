@@ -1354,7 +1354,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const slots = []; // ([wall, along it, how high, how big])
 		if (hall) for (let i = 0; i < 8; i++) slots.push([P.walls[(4 + i) % 8], 0, 4.97, 3.15]);
 		// (bigger: small ones beside the doors, then great ones to either side of the first)
-		if (hall && big > 1) for (let i = 0; i < 8; i++) for (const s of [-1, 1]) slots.push([P.walls[(4 + i) % 8], s * 4.6, 1.7, 1]);
+		if (hall && big > 1) for (let i = 0; i < 8; i++) for (const s of [-1, 1]) slots.push([P.walls[(4 + i) % 8], s * (i ? 3 : 4), 1.7, 1]); // (clear of what's in the corners; ahead, two doors to clear)
 		if (hall && big > 1.5) for (let i = 0; i < 8; i++) for (const s of [-1, 1]) slots.push([P.walls[(4 + i) % 8], s * 4.2, 4.97, 3.15]);
 		if (room) {
 			const taken = (w, t) => w.doors.some(d => Math.abs(d - t) <= DW + 1) || cat && (w === W_ || w === E_) && Math.abs(t) <= DW + 1; // (a door there once you've more rooms)
