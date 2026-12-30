@@ -114,7 +114,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 #create .wk { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 12px; border: 0; border-radius: 12px; background: var(--soft); color: inherit; font: 14px/1.2 system-ui, sans-serif; text-align: left } #create .wk b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } #create .wk i { margin-left: auto; font-style: normal }
 .seg { display: flex; width: max-content; margin: 2px 0 10px; padding: 3px; border-radius: 999px; background: #0005; backdrop-filter: blur(6px) } /* (Translate: changes, or new verses) */
 .seg i { font-style: normal; opacity: .55 } .seg button { border: 0; border-radius: 999px; padding: 6px 9px; white-space: nowrap; background: none; color: #fffc; font: 700 12.5px/1 system-ui, sans-serif } .seg button.on { background: #fff; color: #111 } .seg b { color: var(--accent) }
-.journey .seg { margin: 0 auto 16px } .revcard .was { opacity: .8 } .revcard .edit { text-shadow: none } .revcard .rail .yes svg { stroke: #5fe39a } .revcard .rail .no svg { stroke: #ff8a9a }
+.journey .seg { margin: 0 auto 16px } .revcard .edit { text-shadow: none } .revcard .rail .yes svg { stroke: #5fe39a } .revcard .rail .no svg { stroke: #ff8a9a }
 .chapters { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px; margin: 6px 0 10px }
 .chapters button { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; color: var(--text); font: 600 15px/1 system-ui, sans-serif; background: linear-gradient(to top, color-mix(in srgb, var(--g1) 55%, transparent) var(--f), var(--soft) var(--f)) }
 .chapters button.done { background: var(--g1); color: #fff; border-color: var(--g1) }
@@ -313,7 +313,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 .recbar.onCard .post { border: 0; border-radius: 999px; padding: 10px 20px; background: var(--accent); color: #fff; font: 700 15px system-ui, sans-serif }
 .ed-who { font-size: 14px; opacity: .9 }
 .diff { line-height: 1.55 }
-.diff del { background: #ff4d6d66; text-decoration: line-through; text-decoration-color: #ffb3c1; border-radius: 3px }
+.diff del { background: #ff4d6d66; text-decoration: none; border-radius: 3px }
 .diff ins { background: #3ddc8466; text-decoration: none; border-radius: 3px }
 .tagcard .card-body { top: calc(env(safe-area-inset-top) + 166px); bottom: calc(env(safe-area-inset-bottom) + var(--dock) + 76px); right: 20px; gap: 8px }
 /* (the verse and the original's words each scroll on their own, both always in sight; what's cut off fades) */

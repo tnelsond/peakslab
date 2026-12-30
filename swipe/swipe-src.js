@@ -116,7 +116,8 @@ const engine = (() => {
 			}
 		} else if (m.type === 'needbytes') {
 			const path = paths[m.did], e = await entry(path);
-			status(`Downloading ${label(path)}${e ? ` (${(e[7] / 1e6).toFixed(1)} MB, once)` : ''}…`);
+			const have = isMine(path) || await caches.match('/' + path).catch(() => null); // (here already: only opened)
+			status(have ? `Opening ${label(path)}…` : `Downloading ${label(path)}${e ? ` (${(e[7] / 1e6).toFixed(1)} MB, once)` : ''}…`);
 			try {
 				const buf = isMine(path) ? await blobs.get(path) : await fetch(`/${path}?v=${e ? e[1] : 0}`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer() });
 				worker.postMessage({type: 'bytes', did: m.did, buf}, [buf]);
@@ -1088,11 +1089,13 @@ const local = {
 // Recordings kept on this device: IndexedDB (too big for localStorage)
 const blobs = (() => {
 	let db;
-	const store = async mode => (await (db ||= new Promise((res, rej) => {
+	const open = () => db ||= new Promise((res, rej) => {
 		const r = indexedDB.open('swipe-audio', 1);
 		r.onupgradeneeded = () => r.result.createObjectStore('a');
-		r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
-	}))).transaction('a', mode).objectStore('a');
+		r.onsuccess = () => { r.result.onclose = () => { db = null }; res(r.result) }; r.onerror = () => { db = null; rej(r.error) };
+	});
+	// (the phone closes it now and then, short of room or left a while: opened again)
+	const store = async mode => { const on = async () => (await open()).transaction('a', mode).objectStore('a'); try { return await on() } catch (e) { db = null; return on() } };
 	const req = q => new Promise((res, rej) => { q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error) });
 	return {put: async (k, v) => req((await store('readwrite')).put(v, k)), get: async k => req((await store('readonly')).get(k)), del: async k => req((await store('readwrite')).delete(k)),
 		keys: async () => req((await store('readonly')).getAllKeys())};
@@ -1529,6 +1532,7 @@ const ICON = {
 	share: '<svg viewBox="0 0 24 24"><path d="M21 4L10 14M21 4l-7 17-4-7-7-4z"/></svg>',
 	play: '<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg>',
 	pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+	link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1.200 1.200M14 10a4 4 0 0 0-5.700 0l-3 3A4 4 0 0 0 11 18.700l1.200-1.200"/></svg>', // (Create's Tag)
 	mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
 	marker: '<svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L11 18H6v-5zM6 18l-2 2h6M12 7l5 5"/></svg>',
 	check: '<svg viewBox="0 0 24 24"><path d="M4.5 12.5l5 5L20 7"/></svg>',
@@ -1888,8 +1892,8 @@ async function reviewEl(card) {
 	let lines, meta = '', under = '', btns;
 	const N = ['nts', ICON.book, 'Notes', 'Translation notes'], E = ['fix', ICON.pencil, 'Edit', 'Correct it'], C = ['say', ICON.bubble, 'Comment', 'Comment on the translation'], T = '<div class="talk"></div>';
 	if (kind === 'edit') {
-		const was = (await t.chapter(b, c)).get(v)?.text || '', df = diffWords(was, card.text, langOf(path));
-		lines = line(label(path), `<span class="diff">${df.after}</span>`, 0) + (was ? `<span class="tr t1 was" data-p="${esc(path)}"><span class="tl">Before</span><span class="diff">${df.before}</span></span>` : '') + T;
+		const was = (await originalOf(t, b, c)).get(v)?.text || '';
+		lines = line(label(path), `<span class="diff">${diffWords(was, card.text, langOf(path))}</span>`, 0) + T;
 		meta = `<span>✎ <b translate="no">${card.own ? 'You' : esc(card.name || 'Anonymous')}</b>${card.own ? '' : ` · ${ago(card.ts)}`}${card.up || card.down ? ` · ✓ ${card.up} · ✗ ${card.down}` : ''}</span>`;
 		btns = card.own ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], E, C, N] : [...(may ? [['yes', ICON.check, 'Approve'], ['no', ICON.cross, 'Reject']] : []), C, N];
 	} else if (W) {
@@ -1945,21 +1949,39 @@ async function reviewEl(card) {
 	if (ta) { const dk = W ? `comment ${b} ${c}:${v}` : k; ta.value = drafts.get(dk) ?? card.was ?? ''; ta.oninput = () => drafts.set(dk, ta.value) }
 	return el;
 }
-// Two texts, word by word (the longest run in common kept): before with what went <del>, after with what came <ins>
+// Words of a script with no spaces, which the browser cuts by what's beside them (ហើយ|លោកយ៉ូហាន, but ហើយយ៉ូហាន): cut again where
+// one begins or ends with a word that's the other text's
+const NOSPACE = /[\p{Script=Khmer}\p{Script=Thai}\p{Script=Lao}\p{Script=Myanmar}\p{Script=Han}]/u;
+const cutAs = (ws, other) => {
+	const has = [...new Set(other)].filter(w => w.length > 1 && NOSPACE.test(w)).sort((a, b) => b.length - a.length);
+	const cut = w => {
+		if (!NOSPACE.test(w) || has.includes(w)) return [w];
+		for (const h of has) {
+			if (w.startsWith(h) && !/^\p{M}/u.test(w.slice(h.length))) return [h, ...cut(w.slice(h.length))];
+			if (w.endsWith(h) && !/^\p{M}/u.test(h) && !/\u17d2$/.test(w.slice(0, -h.length))) return [...cut(w.slice(0, -h.length)), h];
+		}
+		return [w];
+	};
+	return ws.flatMap(cut);
+};
+// A text as it's become, word by word against its original: what went <del> (red), what came <ins> (green); no original: just it
 function diffWords(a, b, lang) {
 	const seg = new Intl.Segmenter(lang, {granularity: 'word'}), split = s => [...seg.segment(s)].map(x => x.segment);
-	const x = split(a), y = split(b), n = x.length, m = y.length;
+	let x = split(a || b), y = split(b); x = cutAs(x, y); y = cutAs(y, x); x = cutAs(x, y);
+	const n = x.length, m = y.length;
 	const L = Array.from({length: n + 1}, () => new Uint16Array(m + 1));
 	for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-	let i = 0, j = 0, before = '', after = '', ax = 0, ay = 0;
-	const put = (s, at) => /\p{L}/u.test(s) ? `<span data-o="${at}">${esc(s)}</span>` : esc(s), X = () => { const s = x[i++]; ax += s.length; return put(s, ax - s.length) }, Y = () => { const s = y[j++]; ay += s.length; return put(s, ay - s.length) }; // (each word: where it starts, to look up)
+	let i = 0, j = 0, at = 0, out = '';
+	const Y = () => { const s = y[j++]; at += s.length; return /\p{L}/u.test(s) ? `<span data-o="${at - s.length}">${esc(s)}</span>` : esc(s) }; // (each word: where it starts, to look up)
 	while (i < n || j < m) {
-		if (i < n && j < m && x[i] === y[j]) { before += X(); after += Y() }
-		else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) after += `<ins>${Y()}</ins>`;
-		else before += `<del>${X()}</del>`;
+		if (i < n && j < m && x[i] === y[j]) { i++; out += Y() }
+		else if (i < n && (j >= m || L[i + 1][j] >= L[i][j + 1])) out += `<del>${esc(x[i++])}</del>`;
+		else out += `<ins>${Y()}</ins>`;
 	}
-	return {before: before.replace(/<\/del><del>/g, ''), after: after.replace(/<\/ins><ins>/g, '')};
+	return out.replace(/<\/del><del>|<\/ins><ins>/g, '');
 }
+// The text a verse's edits are of: its translation's, or what an open one began as ('': begun from nothing)
+const originalOf = async (t, b, c) => t.base ? t.full ? t.base.chapter(b, c) : new Map() : t.chapter(b, c);
 // Progress where you are: this book and the whole Bible at the top; the chapter down the right edge
 const chapRead = (b, c) => { const vs = versesOf(b, c), r = readIn(b, c); return vs.length ? vs.filter(v => r.has(v)).length / vs.length : 0 };
 function drawProgress(el, card) {
@@ -3622,13 +3644,13 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 	};
 	const mark = el => { const on = versOf(+el.dataset.v)[0]; el.querySelectorAll('.comment[data-e]').forEach(x => x.classList.toggle('shown', x.dataset.e === on.id)) }; // (which one's shown now)
 	const draw = async () => {
-		const t = texts.get(tr), ch = await t.chapter(b, c), base = t.base ? t.full ? await t.base.chapter(b, c) : new Map() : ch, k = noteKey(tr), may = mayEdit(tr), x = S.collabs?.[tr], refs = new Map(S.collabs?.[tr] ? await Promise.all(vs.map(async v => [v, await othersOf(b, c, v, tr)])) : []);
+		const t = texts.get(tr), ch = await t.chapter(b, c), base = await originalOf(t, b, c), k = noteKey(tr), may = mayEdit(tr), x = S.collabs?.[tr], refs = new Map(S.collabs?.[tr] ? await Promise.all(vs.map(async v => [v, await othersOf(b, c, v, tr)])) : []);
 		body.innerHTML = (ts.length > 1 ? `<div class="chips">${ts.map(x => `<button class="chip trp${x.path === tr ? ' on' : ''}" data-p="${esc(x.path)}">${esc(label(x.path))}</button>`).join('')}</div>` : '') + (may || !x ? '' : `<p class="legend">${esc(whoText(x))}</p>`) + TNOTES + vs.map(v => {
 			const o = base.get(v)?.text || '';
 			texts0.set(v, o); origs.delete(v); if (o && (t.full || isMine(tr) && S.edits[editKey(tr, b, c, v)] != null)) origs.set(v, firstText(d, k, v, o));
 			const xs = versOf(v), n = xs.filter(e => e.id !== 'orig').length, now = xs.find(e => e.mine)?.text ?? (ch.get(v)?.text || '');
 			const ver = e => { const O = e.id === 'orig', name = O ? '' : e.mine ? 'You' : e.name || 'Anonymous'; return `<div class="comment" data-e="${esc(e.id)}"><div class="av" style="background:${O ? '#777' : `hsl(${hue(name)} 55% 48%)`}">${O ? ICON.book : esc(name[0].toUpperCase())}</div>
-				<div class="c-main"><div class="c-name">${O ? '<span>Original</span>' : `<span${e.mine ? '' : ' translate="no"'}>${esc(name)}</span>`}<small>${O ? t.base ? `<span translate="no">${esc(label(t.base.path))}</span>` : '' : e.id === 'own' ? 'on this device' : ago(e.ts)}</small><em>Shown now</em></div><div class="c-text plain" translate="no">${esc(e.text)}</div>${!may ? '' : e.mine ? '<button class="use del">Delete</button>' : `<button class="use" data-t="${esc(e.text)}">Use this</button>`}</div>${e.id === 'own' || isMine(tr) ? '' : `<div class="votes" data-id="${esc(e.id)}"></div>`}</div>` };
+				<div class="c-main"><div class="c-name">${O ? '<span>Original</span>' : `<span${e.mine ? '' : ' translate="no"'}>${esc(name)}</span>`}<small>${O ? t.base ? `<span translate="no">${esc(label(t.base.path))}</span>` : '' : e.id === 'own' ? 'on this device' : ago(e.ts)}</small><em>Shown now</em></div><div class="c-text plain diff" translate="no">${O ? esc(e.text) : diffWords(o, e.text, langOf(tr))}</div>${!may ? '' : e.mine ? '<button class="use del">Delete</button>' : `<button class="use" data-t="${esc(e.text)}">Use this</button>`}</div>${e.id === 'own' || isMine(tr) ? '' : `<div class="votes" data-id="${esc(e.id)}"></div>`}</div>` };
 			return `<div class="edit" data-v="${v}"><div class="sec">${esc(label(tr))}${vs.length > 1 ? ` · ${v}` : ''}</div>
 				<div class="needs"></div>
 				${(refs.get(v) || []).map(([r, s]) => `<div class="orig" translate="no">${esc(label(r.path))}: ${esc(spoken(s))}</div>`).join('')}
@@ -3989,7 +4011,7 @@ const snOf = o => (/\{([GH]\d+)/.exec(o.s)?.[1] || /[GH]\d+/.exec(o.s)?.[0])?.re
 // it's been tagged (yours first); else the verse's Hebrew or Greek words, to pick from
 async function lookUp(el) {
 	const {b, c, v1} = current, tr = el.closest('.tr'), path = tr?.dataset.p || current.path, v = +(el.closest('.verse')?.dataset.v || v1), t = texts.get(path) || await openText(path), lang = langOf(path), ch = t.books.has(b) ? await t.chapter(b, c) : new Map();
-	const x = ch.get(v), word = el.textContent, text = el.dataset.o && !el.closest('.was') ? current.text : tr ? el.dataset.o ? x?.text || '' : verseIn(t, ch, b, c, v)?.text || '' : x?.text || '';
+	const x = ch.get(v), word = el.textContent, text = el.dataset.o ? current.text : tr ? el.dataset.o ? x?.text || '' : verseIn(t, ch, b, c, v)?.text || '' : x?.text || '';
 	let at = +el.dataset.o || 0;
 	if (!el.dataset.o) for (const w of (tr || el.closest('.tg-verse')).querySelectorAll('[data-w]')) { at = text.indexOf(w.textContent, at); if (w === el) break; at += w.textContent.length }
 	const to = at + word.length;
@@ -4377,6 +4399,7 @@ async function openSettings() {
 // date): the app, your translations and commentaries, the Hebrew and Greek with their lexicons and Strong's, and
 // your translations' audio Bibles with the voice that plays them
 async function keepOffline() {
+	navigator.storage?.persisted?.().then(p => p || navigator.storage.persist()).catch(() => {}); // (asked not to clear it all when the phone's short of room)
 	const f = await engine.files, ds = f.dicts.map(d => d[0]), langs = [...new Set([...S.trs.map(langOf), S.ui || 'en', 'en'])], trs = allTexts().flatMap(filesOf);
 	const paths = [...f.core.map(c => c[0]).filter(p => !p.startsWith('swipe/lang/') || p === langFile(S.ui).slice(1)), // (of the languages: yours)
 		...trs, ...(S.notes || []), TSK, ORIG.ot, ORIG.nt, 'biblical-hebrew/bible/dict/hbo-tbesh.peak.m77', 'ancient-greek/bible/dict/grc-tbesg.peak.m77',

@@ -7,7 +7,7 @@ i18n.add({
 	// The top
 	'PeakSlab Swipe': 'PeakSlab Swipe',
 	'The Bible, a verse at a time': 'ព្រះគម្ពីរ ម្តងមួយខ',
-	'Opening the Bible…': 'កំពុងបើកព្រះគម្ពីរ…',
+	'Opening {x}…': 'កំពុងបើក {x}…', 'Opening the Bible…': 'កំពុងបើកព្រះគម្ពីរ…',
 	'Read': 'អាន', 'Saved': 'បានរក្សាទុក', 'Tag': 'ភ្ជាប់', 'Record': 'ថត', 'Review': 'ពិនិត្យ',
 	'Friends: see how far they’ve read': 'មិត្តភក្តិ៖ មើលថាពួកគេអានដល់ណា',
 	'Settings': 'ការកំណត់', 'Close': 'បិទ',
@@ -75,7 +75,7 @@ i18n.add({
 	'Saved, and sent for the translators': 'បានរក្សាទុក ហើយផ្ញើទៅអ្នកបកប្រែ', 'Saved on this device': 'បានរក្សាទុកលើឧបករណ៍នេះ',
 	'Saved here; couldn’t send it: {x}': 'បានរក្សាទុកនៅទីនេះ ប៉ុន្តែមិនអាចផ្ញើបាន៖ {x}',
 	// Review
-	'To review': 'ត្រូវពិនិត្យ', '{n} of {m}': '{n} នៃ {m}', 'Before': 'មុន', 'After': 'ក្រោយ',
+	'To review': 'ត្រូវពិនិត្យ', '{n} of {m}': '{n} នៃ {m}', 'After': 'ក្រោយ',
 	'✗ Reject': '✗ បដិសេធ', '✓ Approve': '✓ យល់ព្រម', 'Approve': 'យល់ព្រម', 'Reject': 'បដិសេធ', 'Change': 'ផ្លាស់ប្តូរ', 'Done': 'រួចរាល់',
 	'their tagging': 'ការភ្ជាប់របស់ពួកគេ', 'a change to yours': 'ការផ្លាស់ប្តូរលើរបស់អ្នក', 'changed ones marked': 'បានសម្គាល់ពាក្យដែលបានផ្លាស់ប្តូរ',
 	'Review people’s corrections': 'ពិនិត្យការកែរបស់អ្នកដទៃ',
