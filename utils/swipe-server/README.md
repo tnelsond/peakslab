@@ -45,6 +45,9 @@ And one from before replies, theirs:
 And one from before translations made together had references and who can edit them, or could start from another's text, theirs (then `schema.sql`, as above, for who's invited):
 `npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE collabs ADD COLUMN refs TEXT NOT NULL DEFAULT ''; ALTER TABLE collabs ADD COLUMN who TEXT NOT NULL DEFAULT 'anyone'; ALTER TABLE collabs ADD COLUMN full INTEGER NOT NULL DEFAULT 0"`
 
+If it was made before translations had an abbreviation, an English name and a description:
+`npx wrangler d1 execute peakslab-swipe --remote --command "ALTER TABLE collabs ADD COLUMN abbr TEXT NOT NULL DEFAULT ''; ALTER TABLE collabs ADD COLUMN en TEXT NOT NULL DEFAULT ''; ALTER TABLE collabs ADD COLUMN about TEXT NOT NULL DEFAULT ''"`
+
 ## Set it up
 
 ```sh

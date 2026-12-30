@@ -167,7 +167,7 @@ const engine = (() => {
 const isMine = p => /^(mine\/|[a-z]+-my_)/.test(p); // (a path, or its noteKey)
 const mineEntry = (p, x = S.mine[p]) => [p, x.ts, x.name, 1 << 20, 0, '', 0, x.size]; // (as in files.json; room for its longest entry)
 const sentKey = path => isMine(path) ? langOf(path) + '-mine' : noteKey(path); // (a comment on it: only its language)
-const label = path => S.mine?.[path] ? S.mine[path].name : path === ORIGINAL ? 'Original languages' : S.collabs?.[path]?.name || path.split('/').pop().replace(/\.peak(\.m77)?$/, '').toUpperCase();
+const label = path => S.mine?.[path] ? S.mine[path].name : path === ORIGINAL ? 'Original languages' : S.collabs?.[path]?.abbr || S.collabs?.[path]?.name || path.split('/').pop().replace(/\.peak(\.m77)?$/, '').toUpperCase();
 const noteKey = path => path.split('/').pop().replace(/\.peak(\.m77)?$/, '');
 const stripTags = s => String(s || '').replace(/<[^>]*>/g, '');
 const REF = /^([0-9a-z]{3}) (\d+)\.(\d+)/;
@@ -4068,7 +4068,7 @@ function toast(msg, act) { // (act: what a tap on it does)
 }
 // A book finished: "It's a match!"
 // ---- Open translations, made together: S.collabs, {id: what's known of it (collabKept)}; S.refs, {id: your own references for it} ----
-const collabKept = ({name, lang, base, full, refs, who, by, mine, can, people}) => ({name, lang, base, full, refs, who, by, mine, can, people});
+const collabKept = ({name, abbr, en, about, lang, base, full, refs, who, by, mine, can, people}) => ({name, abbr, en, about, lang, base, full, refs, who, by, mine, can, people});
 const bibleShort = d => stripTags(d[2]).split(/\s*[(:;–—]|\s+from\s|\s+by\s/)[0].trim().slice(0, 60) || label(d[0]);
 // As the server has them now: whether any you have changed (it's opened again, from the verses it's now made from)
 function keepCollabs(cs) {
@@ -4085,10 +4085,10 @@ async function pickWork(done) {
 	const ds = (await engine.files).dicts.filter(d => d[0].includes('/bible/text/')), now = work();
 	let cs = Object.entries(S.collabs || {}).map(([id, x]) => ({id, ...x}));
 	const s = sheet('What you’re working on', '<div class="set"><input type="search" class="trq" placeholder="Another: a language, a name" autocomplete="off"><div class="rows"></div><p class="legend">Only for what’s under Create. The Bibles you read stay as they are (Settings).</p></div>'), q = s.querySelector('input'), box = s.querySelector('.rows');
-	const info = p => { const x = cs.find(x => x.id === p), d = ds.find(d => d[0] === p), l = langNames[langOf(p)] || langOf(p).toUpperCase(); return [x ? x.name : d ? isMine(p) ? d[2] : bibleShort(d) : label(p), l, x ? x.mine ? 'Yours' : `By ${x.by || 'Anonymous'}` : d && isMine(p) ? 'Yours, on this device' : label(p)] };
+	const info = p => { const x = cs.find(x => x.id === p), d = ds.find(d => d[0] === p), l = langNames[langOf(p)] || langOf(p).toUpperCase(); return [x ? x.name : d ? isMine(p) ? d[2] : bibleShort(d) : label(p), x?.en ? `${x.en} · ${l}` : l, x ? x.mine ? 'Yours' : `By ${x.by || 'Anonymous'}` : d && isMine(p) ? 'Yours, on this device' : label(p)] };
 	const draw = () => {
 		const w = norm(q.value), mine = [now, ...S.trs].filter(p => p && p !== ORIGINAL), all = [...new Set([...mine, ...cs.map(x => x.id), ...(w ? ds.map(d => d[0]) : [])])];
-		box.innerHTML = all.filter(p => !w || norm(`${info(p).join(' ')} ${p}`).includes(w)).slice(0, 40).map(p => { const [n, l, by] = info(p); return `<div class="trrow" data-p="${esc(p)}"><span class="nm"><b translate="no">${esc(n)}</b><small><span>${esc(l)}</span> · <span>${esc(by)}</span></small></span>${p === now ? '<span class="add">✓</span>' : ''}</div>` }).join('') || '<p class="legend">None found</p>';
+		box.innerHTML = all.filter(p => !w || norm(`${info(p).join(' ')} ${label(p)} ${cs.find(x => x.id === p)?.abbr || ''} ${p}`).includes(w)).slice(0, 40).map(p => { const [n, l, by] = info(p); return `<div class="trrow" data-p="${esc(p)}"><span class="nm"><b translate="no">${esc(n)}</b><small><span>${esc(l)}</span> · <span>${esc(by)}</span></small></span>${p === now ? '<span class="add">✓</span>' : ''}</div>` }).join('') || '<p class="legend">None found</p>';
 	};
 	q.oninput = draw; draw();
 	box.onclick = async e => {
@@ -4102,7 +4102,7 @@ async function pickWork(done) {
 	if (server()) social.collabs().then(xs => { cs = [...xs, ...cs.filter(x => !xs.some(y => y.id === x.id))]; if (s.isConnected) draw() }).catch(() => {});
 }
 // (on Translate's and Tag's cards: which one this is, and whose)
-const nameTag = path => { const x = S.collabs?.[path]; return `<small><span translate="no">${esc(label(path))}</span>${x && !x.mine ? ` · <span>By ${esc(x.by || 'Anonymous')}</span>` : ''}</small>` };
+const nameTag = path => { const x = S.collabs?.[path]; return `<small><span translate="no">${esc(x?.name || label(path))}</span>${x && !x.mine ? ` · <span>By ${esc(x.by || 'Anonymous')}</span>` : ''}</small>` };
 // Bibles picked, in order (list: changed as they are): yours offered first, any found by its name; own: your private ones too
 async function pickBibles(el, list, {own, one, changed = () => {}} = {}) { // (one: only one)
 	const ds = (await engine.files).dicts.filter(d => d[0].includes('/bible/text/') && (own || !isMine(d[0]))), all = [ORIGINAL, ...ds.map(d => d[0])];
@@ -4126,7 +4126,11 @@ function collabForm(title, x, langs, go, onclose) {
 	const refs = [...(x.refs || [])], people = new Set(x.people || []); let who = x.who || 'anyone';
 	const s = sheet(title, `<div class="set">
 		${langs ? '<p class="legend">Translated verse by verse (Create: Translate), each other’s approved there; the most approved show.</p>' : ''}
-		<h4>The translation’s name</h4><div class="row"><input type="text" id="cn" name="translation-title" autocomplete="off" maxlength="60" value="${esc(x.name || '')}" placeholder="e.g. Tampuan New Testament"></div>
+		<h4>The translation’s name</h4><div class="flds">
+			<label><span>In its own language</span><input type="text" id="cn" name="translation-title" autocomplete="off" maxlength="60" value="${esc(x.name || '')}"></label>
+			<label><span>In English</span><input type="text" id="cen" autocomplete="off" maxlength="60" value="${esc(x.en || '')}"></label>
+			<label><span>Abbreviation, shown beside its verses</span><input type="text" id="cab" autocomplete="off" maxlength="12" value="${esc(x.abbr || '')}"></label>
+			<label><span>A short description</span><textarea id="cds" rows="2" maxlength="300">${esc(x.about || '')}</textarea></label></div>
 		${langs ? `<h4>The language it’s in</h4><div class="row"><input type="text" id="cl" list="cls" autocomplete="off" placeholder="A language, or its code (km, en, tpu)"><datalist id="cls">${langs.map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join('')}</datalist></div>` : ''}
 		${langs ? '<h4>Start</h4><div class="chips"><button class="chip fl" data-v="">From scratch</button><button class="chip fl" data-v="1">From a Bible’s text</button></div><div id="base"></div>' : ''}
 		<h4>Reference translations</h4><p class="legend">Shown under each verse, to translate from. Anyone can choose others for themselves.</p><div id="refs"></div>
@@ -4148,14 +4152,14 @@ function collabForm(title, x, langs, go, onclose) {
 	if (S.auth) net(`${server()}/v1/friends?suggest=0`, {headers: authed()}).then(r => r.ok && r.json()).then(j => { if (j) { const {suggested, sugAt} = friendsKept() || {}; fs = friendsKept({suggested, sugAt, ...j}).friends; draw() } }).catch(() => {});
 	draw();
 	s.querySelector('#cgo').onclick = async e => {
-		const b = e.target, name = s.querySelector('#cn').value.trim(), typed = s.querySelector('#cl')?.value.trim().toLowerCase();
+		const b = e.target, [name, en, abbr, about] = ['#cn', '#cen', '#cab', '#cds'].map(q => s.querySelector(q).value.replace(/\s+/g, ' ').trim()), typed = s.querySelector('#cl')?.value.trim().toLowerCase();
 		const lang = langs ? langs.find(([c, n]) => c === typed || typed && n.toLowerCase().includes(typed))?.[0] || typed : x.lang;
 		if (!name || !/^[a-z]{2,4}$/.test(lang) || (full ? !base.length : !refs.length)) return toast(!name ? 'Give it a name' : full && !base.length ? 'Pick the Bible to start from' : !full && !refs.length ? 'Pick a Bible to translate from' : 'Which language? Its 2–4 letter code (km, en, tpu)');
 		b.disabled = true;
 		try {
-			const from = full ? base[0] : refs[0], r = await net(`${server()}/v1/collab`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({id: x.id, title: name, lang, refs, base: from, full, who, people: [...people]})}), j = await r.json();
+			const from = full ? base[0] : refs[0], r = await net(`${server()}/v1/collab`, {method: 'POST', headers: {'Content-Type': 'application/json', ...authed()}, body: JSON.stringify({id: x.id, title: name, abbr, en, about, lang, refs, base: from, full, who, people: [...people]})}), j = await r.json();
 			if (!r.ok) throw new Error(j.error || r.status);
-			go({id: j.id, name, lang, base: from, full, refs, who, people: [...people], by: S.auth.name, mine: true, can: true}); s.close();
+			go({id: j.id, name, abbr, en, about, lang, base: from, full, refs, who, people: [...people], by: S.auth.name, mine: true, can: true}); s.close();
 		} catch (e) { b.disabled = false; toast('Couldn’t save it: ' + (e.offline ? 'no connection' : e.message)) }
 	};
 }
@@ -4172,7 +4176,7 @@ function openCollab(id, done) {
 	const x = S.collabs[id], after = async () => { texts.delete(id); if (allTexts().includes(id)) await apply(true); else persist(); done?.() };
 	if (x.mine) return collabForm('Your translation', {id, ...x, refs: theirRefs(id)}, null, y => { S.collabs[id] = collabKept(y); if (S.refs) delete S.refs[id]; after() });
 	const refs = [...refsOf(id)], was = refs.join();
-	const s = sheet(`<span translate="no">${esc(x.name)}</span>`, `<div class="set"><p class="legend"><span>By ${esc(x.by || 'Anonymous')}</span> · <span>${esc(whoText(x))}</span></p>
+	const s = sheet(`<span translate="no">${esc(x.name)}</span>`, `<div class="set">${x.en || x.abbr ? `<p translate="no"><b>${esc([x.en, x.abbr].filter(Boolean).join(' · '))}</b></p>` : ''}${x.about ? `<p translate="no">${esc(x.about)}</p>` : ''}<p class="legend"><span>By ${esc(x.by || 'Anonymous')}</span> · <span>${esc(whoText(x))}</span></p>
 		<h4>Reference translations</h4><p class="legend">Shown under each verse, to translate from. What you choose here is only for you.</p><div id="refs"></div>
 		<div class="row"><button class="btn" id="theirs">Use the owner’s choice</button></div></div>`, {onclose: () => {
 		if (refs.join() === was || !refs.length) return;
@@ -4293,7 +4297,7 @@ async function openSettings() {
 	const info = p => { // [its name, under it]
 		const d = bibles.find(d => d[0] === p), x = collabs.find(x => x.id === p);
 		if (p === ORIGINAL) return [label(p), 'Hebrew and Greek, word by word'];
-		if (x) return [x.name, `${x.mine ? 'Yours' : x.by ? `By ${x.by}` : 'Made together'} · ${langName(Object.keys(ab).find(k => ab[k][0] === x.lang) || x.lang)}${x.verses != null ? ` · ${x.verses.toLocaleString()} verses` : ''}`];
+		if (x) return [x.name, `${[x.abbr, x.en].filter(Boolean).map(s => s + ' · ').join('')}${x.mine ? 'Yours' : x.by ? `By ${x.by}` : 'Made together'} · ${langName(Object.keys(ab).find(k => ab[k][0] === x.lang) || x.lang)}${x.verses != null ? ` · ${x.verses.toLocaleString()} verses` : ''}`];
 		return d ? isMine(p) ? [d[2], `${langName('mine')} · ${langOf(p).toUpperCase()}`] : [short(d), `${langName(dir(p))} · ${label(p)}`] : [label(p), ''];
 	};
 	const row = (p, end, cls = '') => { const [n, sub] = info(p); return `<div class="trrow${cls}" data-p="${esc(p)}"><span class="nm"><b>${esc(n)}</b><small>${esc(sub)}</small></span>${end}</div>` };

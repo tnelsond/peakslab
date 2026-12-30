@@ -129,6 +129,7 @@ CREATE INDEX IF NOT EXISTS notes_ip ON notes (ip, ts);
 CREATE TABLE IF NOT EXISTS collabs ( -- a translation made together: its verses are corrections (edits) under its id
 	id TEXT PRIMARY KEY, name TEXT NOT NULL, lang TEXT NOT NULL, base TEXT NOT NULL, -- base: the translation it's made from (the app's file)
 	owner TEXT NOT NULL, ts INTEGER NOT NULL,
+	abbr TEXT NOT NULL DEFAULT '', en TEXT NOT NULL DEFAULT '', about TEXT NOT NULL DEFAULT '', -- short, for its verses' label; its name in English (name: its own language's); a line or two on it
 	refs TEXT NOT NULL DEFAULT '', -- the translations shown with it, to go by (a JSON list of files, base the first; '': only base)
 	full INTEGER NOT NULL DEFAULT 0,
 	who TEXT NOT NULL DEFAULT 'anyone' -- who can edit it: 'anyone', 'friends' (its owner's), or 'invite' (collab_people)

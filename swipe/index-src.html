@@ -392,7 +392,8 @@ details.lang { border-bottom: 1px solid var(--line); padding: 6px 0 }
 details.lang summary { cursor: pointer; font-size: 14.5px; padding: 4px 0 }
 details.lang .chips { padding: 6px 0 4px }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
-.row input { flex: 1; min-width: 180px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; background: var(--soft); color: var(--text) }
+.flds label { display: block; margin-bottom: 9px } .flds span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 3px } .flds :is(input, textarea) { width: 100%; box-sizing: border-box; resize: none }
+.row input, .flds :is(input, textarea) { flex: 1; min-width: 180px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: inherit; background: var(--soft); color: var(--text) }
 .btn { border: 1px solid var(--line); background: var(--soft); color: var(--text); border-radius: 10px; padding: 7px 12px; font-size: 14px }
 .btn.warn { color: #e0483b } .btn:disabled { opacity: .45 }
 .wipes label { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer } .wipes input { appearance: none; width: 22px; height: 22px; flex: none; margin: 0; border: 2px solid var(--text); border-radius: 6px; display: grid; place-content: center; opacity: .55 } .wipes input:checked { background: var(--accent); border-color: var(--accent); opacity: 1 } .wipes input:checked::after { content: '✓'; color: #fff; font: 900 15px/1 system-ui, sans-serif } .wipes em { display: block; font-style: normal; font-size: 13px; opacity: .7; margin-top: 2px } .wipes small { opacity: .6 }

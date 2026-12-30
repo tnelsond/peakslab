@@ -536,6 +536,7 @@ i18n.add({
 	'Anyone can edit it': 'អ្នកណាក៏អាចកែវាបាន',
 	'By {x}': 'ដោយ {x}',
 	'Translated verse by verse (Create: Translate), each other’s approved there; the most approved show.': 'បកប្រែម្ដងមួយខ (បង្កើត៖ បកប្រែ) ហើយយល់ព្រមលើការងាររបស់គ្នាទៅវិញទៅមកនៅទីនោះ។ អ្វីដែលមានអ្នកយល់ព្រមច្រើនជាងគេនឹងបង្ហាញ។',
+	'In its own language': 'ជាភាសារបស់វា', 'In English': 'ជាភាសាអង់គ្លេស', 'Abbreviation, shown beside its verses': 'អក្សរកាត់ បង្ហាញក្បែរខ', 'A short description': 'ការពិពណ៌នាខ្លី',
 	'Its name, references, who can edit it': 'ឈ្មោះ ការបកប្រែយោង និងអ្នកដែលអាចកែ',
 	'Shown under each verse, to translate from. Anyone can choose others for themselves.': 'បង្ហាញក្រោមខនីមួយៗ សម្រាប់បកប្រែពីវា។ អ្នកណាក៏អាចជ្រើសផ្សេងសម្រាប់ខ្លួនឯងបាន។',
 	'Start an open translation': 'ចាប់ផ្ដើមការបកប្រែបើកចំហ',

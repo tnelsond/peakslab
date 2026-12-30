@@ -71,12 +71,12 @@
 //                                     they last did, theirs; null: read before views were counted)
 //   GET  /v1/likers?b=gen&c=1&v1=1&v2=3 (signed in) -> {people: [{name, picture, ts, mine}], others}: who likes any of these
 //                                     verses: you and your friends; others: how many more
-//   GET  /v1/collabs -> [{id, name, lang, base, full, refs, who, by, ts, verses, mine, can, people}]: the translations made together (the newest
+//   GET  /v1/collabs -> [{id, name, abbr, en, about, lang, base, full, refs, who, by, ts, verses, mine, can, people}]: the translations made together (the newest
 //                                     first): each verse anyone's translation of it, as a correction (POST /v1/edit, tr: its id), the
 //                                     most approved shown; base: the translation it's made from (its file, the app's)
-//                                     (refs: the translations to go by; full: it starts as base's own text, else from scratch, numbered as base; who: who can edit it: 'anyone', 'friends' or 'invite';
+//                                     (name: in its own language; abbr: short, for its verses' label; en: its name in English; about: a line or two; refs: the translations to go by; full: it starts as base's own text, else from scratch, numbered as base; who: who can edit it: 'anyone', 'friends' or 'invite';
 //                                     can: you can; people: who you've invited to yours, their friend codes)
-//   POST /v1/collab  {title, lang, base, full, refs, who, people} (signed in) -> {id}: one started (id: its language, "-co", and 6 letters: km-co3f9a2b);
+//   POST /v1/collab  {title, abbr, en, about, lang, base, full, refs, who, people} (signed in) -> {id}: one started (id: its language, "-co", and 6 letters: km-co3f9a2b);
 //                                     with its id: yours, changed. Only these, open, can be edited (/v1/edit)
 //   GET  /v1/config -> {google: the Google client id, or null, names: true if a name and password will do too, reset: true if a forgotten one can be reset by email}
 //   POST /v1/login {credential} (Google's ID token, from Sign in with Google) -> {token, user: {id, name, picture}}
@@ -430,7 +430,7 @@ export default {
 				return json(req, {people: known.slice(0, 200).map(({name, picture, ts, mine}) => ({name, picture, ts, mine: !!mine})), others: r.results.length - known.length});
 			}
 			if (req.method === 'GET' && url.pathname === '/v1/collabs') { // The translations made together
-				const r = await db.prepare(`SELECT x.id, x.name, x.lang, x.base, x.full, x.refs, x.who, x.ts, u.name AS by, x.owner = ?1 AS mine, ${CAN} AS can,
+				const r = await db.prepare(`SELECT x.id, x.name, x.abbr, x.en, x.about, x.lang, x.base, x.full, x.refs, x.who, x.ts, u.name AS by, x.owner = ?1 AS mine, ${CAN} AS can,
 					CASE WHEN x.owner = ?1 THEN (SELECT group_concat(g.code) FROM collab_people y JOIN progress g ON g.id = y.who WHERE y.collab = x.id) END AS people,
 					(SELECT COUNT(DISTINCT b || ' ' || c || ':' || v) FROM edits WHERE tr = x.id AND hidden = 0) AS verses
 					FROM collabs x LEFT JOIN users u ON u.id = x.owner ORDER BY x.ts DESC LIMIT 300`).bind(user?.id || '').all();
@@ -594,6 +594,7 @@ export default {
 			}
 			if (url.pathname === '/v1/collab') { // A translation made together, started
 				const name = String(p.title || p.name || '').replace(/\s+/g, ' ').trim().slice(0, 60), lang = String(p.lang || ''), refs = Array.isArray(p.refs) ? p.refs : [p.base], who = p.who || 'anyone', js = JSON.stringify(refs);
+				const [abbr, en, about] = [['abbr', 12], ['en', 60], ['about', 300]].map(([k, n]) => p[k] == null ? null : String(p[k]).replace(/\s+/g, ' ').trim().slice(0, n)); // (null: from an app that hasn't them: left as they are)
 				if (!user || !name || !/^[a-z]{2,4}$/.test(lang) || refs.length > 12 || ![p.base, ...refs].every(x => typeof x === 'string' && /^[\w\/.-]{1,120}$/.test(x)) || !['anyone', 'friends', 'invite'].includes(who)) return bad(req, 'Which translation?');
 				const invited = [];
 				for (const c of (Array.isArray(p.people) ? p.people : []).slice(0, 100)) { const x = await friend(db, user.id, c); if (x && x !== user.id) invited.push(x) }
@@ -601,12 +602,12 @@ export default {
 				// (title: name is always who's sending)
 				if (p.id) { // (yours, changed)
 					if (!await db.prepare('SELECT 1 FROM collabs WHERE id = ? AND owner = ?').bind(String(p.id), user.id).first()) return bad(req, 'Not yours to change', 403);
-					await db.batch([db.prepare('UPDATE collabs SET name = ?, base = ?, refs = ?, who = ? WHERE id = ?').bind(name, p.base, js, who, String(p.id)), ...invite(String(p.id))]);
+					await db.batch([db.prepare('UPDATE collabs SET name = ?, abbr = COALESCE(?, abbr), en = COALESCE(?, en), about = COALESCE(?, about), base = ?, refs = ?, who = ? WHERE id = ?').bind(name, abbr, en, about, p.base, js, who, String(p.id)), ...invite(String(p.id))]);
 					return json(req, {id: String(p.id)});
 				}
 				if ((await db.prepare('SELECT COUNT(*) AS n FROM collabs WHERE owner = ? AND ts > ?').bind(user.id, now - 864e5).first()).n >= 5) return bad(req, 'Enough for today', 429);
 				const id = `${lang}-co${[...crypto.getRandomValues(new Uint8Array(6))].map(x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('')}`;
-				await db.batch([db.prepare('INSERT INTO collabs (id, name, lang, base, full, refs, who, owner, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, name, lang, p.base, p.full ? 1 : 0, js, who, user.id, now), ...invite(id)]);
+				await db.batch([db.prepare('INSERT INTO collabs (id, name, abbr, en, about, lang, base, full, refs, who, owner, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, name, abbr || '', en || '', about || '', lang, p.base, p.full ? 1 : 0, js, who, user.id, now), ...invite(id)]);
 				return json(req, {id});
 			}
 			if (url.pathname === '/v1/follow') {
