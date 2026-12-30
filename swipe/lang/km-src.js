@@ -576,5 +576,11 @@ i18n.add({
 	'Your friends see when you like or highlight a verse. Everyone else sees only how many do.': 'មិត្តភក្តិរបស់អ្នកឃើញពេលអ្នកចូលចិត្ត ឬគូសពណ៌ខមួយ។ អ្នកដទៃឃើញតែចំនួនប៉ុណ្ណោះ។',
 	'Bold': 'ដិត',
 	'Italic': 'ទ្រេត',
-	'Couldn’t play it: no connection?': 'មិនអាចចាក់បាន៖ គ្មានអ៊ីនធឺណិតឬ?'
+	'Couldn’t play it: no connection?': 'មិនអាចចាក់បាន៖ គ្មានអ៊ីនធឺណិតឬ?',
+	'Cross references': 'ខយោងទាក់ទង',
+	'Cross references: verses on the same things': 'ខយោងទាក់ទង៖ ខដែលនិយាយអំពីរឿងដូចគ្នា',
+	'Cross references · {x}': 'ខយោងទាក់ទង · {x}',
+	'Verses that point here': 'ខដែលយោងមកខនេះ',
+	'None for this verse': 'គ្មានសម្រាប់ខនេះទេ',
+	'Couldn’t load them: no connection?': 'មិនអាចទាញយកបាន៖ គ្មានអ៊ីនធឺណិតឬ?'
 });

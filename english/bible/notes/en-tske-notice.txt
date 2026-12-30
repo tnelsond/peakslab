@@ -1,0 +1,9 @@
+The Treasury of Scripture Knowledge, Enhanced, v1.2
+Copyright 2010, Timothy S. Morton (www.BibleAnalyzer.com)
+All Rights Reserved
+The original Treasury of Scripture Knowledge is in the public domain. This greatly enhanced and expanded edition is protected by a derivative copyright to ensure its free and open distribution. Thus permission is granted by the copyright holder to allow this text to be used under the following conditions,
+This text, including any additions or improvements that may be made to the text, must be distributed free of charge.
+If this text is in any way encrypted or placed in a proprietary format, it must also be provided separately, with any additions or improvements, in its entirety, in an open format, by the same party (by download is sufficient)
+The text can be bundled with items that are sold (CD-Rom, etc.) on the condition it is freely offered separately, with any additions or improvements, by the same party, in its entirety, in an open format (by download is sufficient)
+This copyright notice must be included with all distributions.
+In essence, this license states the user can use this text in any way they see fit as long as they freely provide the text, with any additions and/or improvements, in an open and easily accessible format (txt, SQLite, or any other readily accessible format), and include this copyright notice with every distribution in any form. If the user cannot abide by these terms, then no license is granted. There is no warranty expressed or implied in regard to this text.

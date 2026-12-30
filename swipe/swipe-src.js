@@ -50,10 +50,12 @@ const CANON = BOOKS.map(b => b[0]);
 const NOTE_NAMES = {
 	'en-tn': 'Translation Notes', 'en-jfb': 'Jamieson-Fausset-Brown Commentary', 'en-mhc': 'Matthew Henry’s Commentary',
 	'en-mhcc': 'Matthew Henry’s Concise Commentary', 'en-tyndale': 'Tyndale Open Study Notes', 'en-bc': 'English Bible Commentary',
+	'en-gill': 'John Gill’s Exposition', 'en-clarke': 'Adam Clarke’s Commentary', 'en-wesley': 'John Wesley’s Notes',
 	'km-tn': 'កំណត់ចំណាំសម្រាប់អ្នកបកប្រែ', 'lo-biblecommentary': 'ຄູ່ມືອະທິບາຍພຣະຄຳພີ',
 };
-// The Treasury of Scripture Knowledge: not shown, its cross references only pick passages (suggest)
-const TSK = 'english/bible/notes/en-tsk.peak.m77';
+// The Treasury of Scripture Knowledge, Enhanced: the cross references (openRefs), which pick passages too (fromSaved); not among the
+// commentaries (nor the original one, which it has all of)
+const TSK = 'english/bible/notes/en-tske.peak.m77', isTsk = p => /\/en-tske?\.peak/.test(p);
 const DEFAULT_TRS = ['english/bible/text/en-bsb.peak.m77']; // (the BSB: plain modern English, and the one the audio Bible reads)
 // The Hebrew Old Testament and the Greek New (STEPBible's, word by word with Strong's numbers), and both as one
 // translation: Original languages
@@ -63,7 +65,7 @@ const filesOf = p => p === ORIGINAL ? [ORIG.ot, ORIG.nt] : S.collabs?.[p] ? [...
 // Those shown with a translation made together, to go by: your own choice of them (S.refs), or else its owner's
 const theirRefs = p => S.collabs[p].refs?.length || S.collabs[p].full ? S.collabs[p].refs || [] : [S.collabs[p].base], refsOf = p => S.refs?.[p] || theirRefs(p);
 const mayEdit = p => S.collabs?.[p] ? S.collabs[p].can !== false : isMine(p); // (only an open translation, by who its owner lets; every other's closed, but for a file of your own on this device)
-const HEAVY_NOTES = ['english/bible/notes/en-mhc.peak.m77']; // 10 MB: off until chosen
+const HEAVY_NOTES = ['mhc', 'gill', 'clarke'].map(n => `english/bible/notes/en-${n}.peak.m77`); // 6 to 12 MB: off until chosen
 
 // ---- What's saved ----
 const S = Object.assign({
@@ -366,8 +368,8 @@ const bookName = b => { for (const t of activeTexts()) if (t.names[b]) return t.
 // The languages you read (your translations'), in your order: comments and commentaries in them
 const myLangs = () => [...new Set(shown().map(langOf))];
 // The commentaries you've turned on: none until you say (a language's are offered when you first read a Bible in it)
-async function notePaths() { const ds = new Set((await engine.files).dicts.map(d => d[0])); return (S.notes || []).filter(p => p !== TSK && ds.has(p)) } // (one taken off the site: gone)
-const allNotes = async () => (await engine.files).dicts.filter(d => d[0].includes('/bible/notes/') && !d[0].includes('_articles') && d[0] !== TSK);
+async function notePaths() { const ds = new Set((await engine.files).dicts.map(d => d[0])); return (S.notes || []).filter(p => !isTsk(p) && ds.has(p)) } // (one taken off the site: gone)
+const allNotes = async () => (await engine.files).dicts.filter(d => d[0].includes('/bible/notes/') && !d[0].includes('_articles') && !isTsk(d[0]));
 // A Bible in a language whose commentaries you haven't been asked about: asked now, once (the light ones picked)
 async function askNotes() {
 	const ns = await allNotes(), asked = S.notesAsked ||= [...new Set((S.notes || []).map(langOf))]; // (yours picked before: asked)
@@ -1562,7 +1564,7 @@ async function passageEl(card) {
 		<div class="caption">
 			<div class="hlbar">${[...HL, 'x'].map(c => `<button class="sw" data-c="${c}" title="${c === 'x' ? 'Eraser' : 'This colour'}">${c === 'x' ? '⌫' : ''}</button>`).join('')}<button class="done">Done</button></div>
 			${card.reason && (card.review || card.rec || card.from) ? `<span class="why">${esc(card.reason)}</span>` : ''}
-			<div class="metarow"><div class="meta"></div></div>
+			<div class="metarow"><div class="meta"></div>${card.rec ? '' : `<button class="xr" title="Cross references: verses on the same things">${ICON.link}<span>Cross references</span></button>`}</div>
 			${card.rec ? `<div class="voices"></div><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
 		</div>
 		<div class="rail">
@@ -1578,6 +1580,7 @@ async function passageEl(card) {
 	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
 	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
+	el.querySelector('.xr')?.addEventListener('click', () => openRefs(card));
 	el.querySelector('.shr').onclick = () => share(card);
 	el.querySelector('.rec').onclick = () => openRecord(card);
 	el.querySelector('.edt').onclick = () => openEdit(card);
@@ -2064,6 +2067,24 @@ async function openLikes(card, heart) {
 	};
 	if (heart) catsIn($s('#lcat'), card, false, () => liking.then(likes)); // (put in one: liked too)
 	await Promise.all([likes(), heart || seen()]);
+}
+// The cross references of a passage: for each phrase of its verses, then the verses that point to it: buttons, each in its book's colour
+async function openRefs(card) {
+	const {b, c, v1, v2} = card, name = `${bookName(b)} ${refText(b, c, v1, v2)}`, s = sheet(`Cross references · ${esc(name)}`, '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
+	let ns;
+	try { ns = await (await openNotes(TSK)).on(b, c, v1, v2) } catch (e) { body.innerHTML = '<div class="empty">Couldn’t load them: no connection?</div>'; return }
+	const row = (h, p) => {
+		const xs = [...p.matchAll(/<p-a>(\S+) (\d+)\.(\d+)<\/p-a>(?:–(\d+))?/g)].map(m => [m[1].toLowerCase(), +m[2], +m[3], +m[4] || +m[3]]).filter(x => has(x[0]));
+		return xs.length ? `${h ? `<div class="xr-h">${h}</div>` : ''}<div class="xrefs">${xs.map(([b, c, v, z]) => `<button data-r="${b} ${c} ${v}" style="--h:${hueOf(b)}" translate="no">${esc(bookName(b))} ${refText(b, c, v, z)}</button>`).join('')}</div>` : '';
+	};
+	const phrase = p => { const w = stripTags(/^<b>(.*?)<\/b>/.exec(p)?.[1] || ''); return w && `<span translate="no">“${esc(w)}”</span>` };
+	body.innerHTML = ns.map(n => {
+		const ps = [...n.html.matchAll(/<p>(.*?)<\/p>/gs)].map(m => m[1]), back = ps.filter(p => p.startsWith('<b>Reciprocal</b>'));
+		const h = ps.filter(p => !back.includes(p)).map(p => row(phrase(p), p)).join('') + back.map(p => row('Verses that point here', p)).join('');
+		return h && (v2 > v1 ? `<div class="sec" translate="no">${esc(bookName(b))} ${c}:${n.v}</div>` : '') + h;
+	}).join('') || '<div class="empty">None for this verse</div>';
+	body.insertAdjacentHTML('beforeend', '<p class="legend"><a href="/english/bible/notes/en-tske-notice.txt" target="_blank" rel="noopener" translate="no">The Treasury of Scripture Knowledge, Enhanced © 2010 Timothy S. Morton</a></p>');
+	body.querySelectorAll('[data-r]').forEach(x => x.onclick = () => { const [b, c, v] = x.dataset.r.split(' '); s.close(); show(passageCard(b, `From ${name}`, [+c, +v], {side: true}), 'in-book') });
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
 async function notesFor(card) {
