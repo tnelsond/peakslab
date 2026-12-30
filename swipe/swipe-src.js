@@ -807,13 +807,15 @@ function progressOf(done, books = CANON.filter(has)) {
 const solo = kind => S.solo?.[kind] ?? (kind === 'record' ? S.recGoal === 'all' : kind === 'comment');
 const together = () => !!CREATE[S.view] && !solo(S.view) && social.shared() && !isMine(proofText()?.path || work());
 let everyones = new Map();
+// (an open translation begun as another's text: that one's key. A verse found good there is good here, till it's changed)
+const begunAs = k => S.collabs?.[k]?.full && S.collabs[k].base ? noteKey(S.collabs[k].base) : null;
 async function loadEveryones(kind) {
 	everyones = new Map();
 	const tr = noteKey(proofText()?.path || work());
 	if (kind === 'record' || solo(kind) || !social.shared() || isMine(tr)) return;
-	const r = await net(`${server()}/v1/done?what=${kind}&tr=${encodeURIComponent(kind === 'tag' ? noteKey(work()) : tr)}`);
-	if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
-	for (const [k, b, c, vs] of await r.json()) { const o = everyones.get(`${b} ${c}`) || {}; for (const v of vs.split(',')) o[v] = k; everyones.set(`${b} ${c}`, o) }
+	const done = async tr => { const r = await net(`${server()}/v1/done?what=${kind}&tr=${encodeURIComponent(tr)}`); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json() };
+	const was = kind === 'edits' && begunAs(tr), [xs, before] = await Promise.all([done(kind === 'tag' ? noteKey(work()) : tr), was && !isMine(was) ? done(was) : []]);
+	for (const [k, b, c, vs] of [...before.filter(x => x[0] === 'good'), ...xs]) { const o = everyones.get(`${b} ${c}`) || {}; for (const v of vs.split(',')) o[v] = k; everyones.set(`${b} ${c}`, o) }
 }
 const othersIn = (b, c) => Object.keys(everyones.get(`${b} ${c}`) || {}).map(Number);
 const commentedIn = (b, c) => new Set([...expand(S.deeds?.[`comment ${b} ${c}`]).map(v => v % 1000), ...othersIn(b, c)]);
@@ -822,7 +824,7 @@ function proofTally(tr) {
 	const k = noteKey(tr), own = new Map(), add = (b, c, v, w) => own.set(`${b} ${c}`, {...own.get(`${b} ${c}`), [v]: w}); // (kept on this device: a private Bible's)
 	for (const x of local.needs()) if (x.tr === k) add(x.b, x.c, x.v, 'flag');
 	for (const e in S.edits) { const m = /^(\S+) (\S+) (\d+):(\d+)$/.exec(e); if (m?.[1] === k) add(m[2], +m[3], m[4], 'fix') }
-	const of = (b, c) => { const o = {}; for (const [w, l] of [['review', 'good'], ['need', 'flag'], ['edit', 'fix'], ['made', 'fix']]) for (const v of expand(S.deeds?.[`${w} ${k} ${b} ${c}`])) o[v] = l; return Object.assign({...everyones.get(`${b} ${c}`)}, o, own.get(`${b} ${c}`)) };
+	const was = begunAs(k), of = (b, c) => { const o = {}, good = was ? Object.fromEntries(expand(S.deeds?.[`review ${was} ${b} ${c}`]).map(v => [v, 'good'])) : {}; for (const [w, l] of [['review', 'good'], ['need', 'flag'], ['edit', 'fix'], ['made', 'fix']]) for (const v of expand(S.deeds?.[`${w} ${k} ${b} ${c}`])) o[v] = l; return Object.assign(good, everyones.get(`${b} ${c}`), o, own.get(`${b} ${c}`)) };
 	return {word: 'reviewed', doing: 'Reviewing', yours: 'Your review', verb: 'review', tr, of, ...progressOf((b, c) => Object.keys(of(b, c)).map(Number))};
 }
 function recordCard(i) {
@@ -866,7 +868,7 @@ const ownEdits = () => Object.entries(S.edits).map(([k, text]) => { const m = /^
 let proofs = [];
 const drafts = new Map(); // (what's written in a card and not sent: kept till it is)
 const proofText = () => activeTexts().find(t => t.path !== ORIGINAL) || activeTexts()[0];
-const provedIn = (k, b, c) => new Set(['proof', 'review', 'need', 'edit', 'made'].flatMap(w => expand(S.deeds?.[`${w} ${k} ${b} ${c}`])));
+const provedIn = (k, b, c) => new Set(['proof', 'review', 'need', 'edit', 'made'].flatMap(w => expand(S.deeds?.[`${w} ${k} ${b} ${c}`])).concat(expand(begunAs(k) && S.deeds?.[`review ${begunAs(k)} ${b} ${c}`])));
 function nextProof(from, on) { // (from this verse; on: after it)
 	const W = S.view === 'comment', t = proofText(), k = noteKey(t.path), ts = W || mayEdit(t.path) ? activeTexts() : [t], books = CANON.filter(b => ts.some(t => t.books.has(b))), waits = new Set(edList.filter(e => !e.tag && !e.own && e.tr === k).map(e => `${e.b} ${e.c}:${e.v}`));
 	const at = Math.max(0, books.indexOf(from?.[0]));
