@@ -2500,6 +2500,17 @@ const here = (() => {
 })();
 // You and your friends, ranked: this week's verses, days in a row, or how much of the Bible; who's asked you; add one by
 // their code (friends at once), or by their email or from the suggestions (asked: once they say yes)
+// An invite opened in a browser you're not signed in in. An installed app keeps its own sign-in, and an iPhone never opens a
+// link in one (nor WhatsApp's or Facebook's own browser, anywhere): copied here, pasted in the app's Friends; or on here
+const inviteUrl = code => `${location.origin}${location.pathname}?friend=${code}`, codeIn = t => /[?&]friend=([\w-]+)/.exec(t)?.[1] || t.trim();
+function openInvite(code) {
+	if (S.auth || !matchMedia('(display-mode: browser)').matches) return openFriends(code);
+	const s = sheet('A friend invited you', `<h4>Swipe is on your Home Screen already?</h4><p class="legend">This link opened in a browser, which doesn’t share the app’s sign-in. Copy the invite, open Swipe from your Home Screen, tap Friends, then Paste an invite.</p>
+		<div class="row"><button class="btn" id="cp">Copy the invite</button></div><p class="legend"><span>Or type this friend code there:</span> <b translate="no" style="user-select:text;-webkit-user-select:text">${esc(code)}</b></p>
+		<h4>New here, or reading in this browser?</h4><div class="row"><button class="btn" id="on">Go on here</button></div>`);
+	s.querySelector('#cp').onclick = async e => { try { await navigator.clipboard.writeText(inviteUrl(code)); e.target.textContent = 'Copied: now open Swipe from your Home Screen' } catch (err) { toast('Couldn’t copy it: type the code there instead') } };
+	s.querySelector('#on').onclick = () => { s.close(); openFriends(code) };
+}
 async function openFriends(add) {
 	const s = sheet('You and your friends', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	const vs = n => `${n.toLocaleString()} verse${n === 1 ? '' : 's'}`;
@@ -2552,7 +2563,7 @@ async function openFriends(add) {
 		body.innerHTML = (stale ? `<p class="legend">As they were when last loaded (couldn’t now: ${esc(stale)})</p>` : '') + (j.requests?.length ? `<div class="sec">Friend requests</div>${j.requests.map(x => person(x, 'Wants to be your friend', '<button class="btn yes">Accept</button><button class="unf no" title="Decline">×</button>')).join('')}` : '')
 			+ `<div class="sec">Add a friend</div>
 			<div class="row"><input id="fc" placeholder="Their email or friend code" inputmode="email" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="send"><button class="btn" id="add">Add</button></div>
-			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a></p>`
+			<p class="legend">Your friend code: <b>${esc(j.me?.code || '…')}</b> · <a href="#" id="inv">Send an invite</a> · <a href="#" id="pst">Paste an invite</a></p>`
 			+ prof + `<div class="chips">${Object.entries(WHEN).map(([k, [l]]) => `<button class="chip when${k === when ? ' on' : ''}" data-k="${k}">${l}</button>`).join('')}</div>${by === 'tag' ? '<p class="legend">A verse for each stage of translating it.</p>' : ''}
 			${all.map((x, i) => { const p = x.progress || {}; return `<div class="friend${x.me ? ' me' : ''}" data-c="${esc(x.code)}" data-n="${esc(x.name)}" title="What they’ve posted"><b class="rank">${['🥇', '🥈', '🥉'][i] || i + 1}</b>
 				${pic(x)}
@@ -2572,15 +2583,21 @@ async function openFriends(add) {
 		};
 		const add1 = body.querySelector('#add'), fc = body.querySelector('#fc');
 		add1.onclick = async () => {
-			const v = fc.value.trim();
+			const v = codeIn(fc.value);
 			if (v && await (v.includes('@') ? post(add1, 'ask', {email: v}, 'Asked, if they use Swipe with that email') : post(add1, 'follow', {code: v}, 'Friend added'))) draw();
 		};
 		fc.onkeydown = e => { if (e.key === 'Enter') add1.click() };
 		body.querySelectorAll('.askb').forEach(b => b.onclick = async () => { if (await post(b, 'ask', {to: b.closest('.friend').dataset.r}, 'Asked: they’re your friend once they accept')) { b.textContent = 'Asked'; const x = j.suggested.find(x => x.ref === b.closest('.friend').dataset.r); if (x) { x.asked = true; friendsKept(j) } } });
 		body.querySelectorAll('.yes, .no').forEach(b => b.onclick = async () => { const ok = b.classList.contains('yes'); if (await post(b, 'answer', {from: b.closest('.friend').dataset.r, ok}, ok ? 'Friend added' : 'Request declined')) draw() });
+		body.querySelector('#pst').onclick = async e => {
+			e.preventDefault();
+			const t = await navigator.clipboard?.readText?.().catch(() => '') || '', v = codeIn(t);
+			if (v === t.trim() && !/^[\w-]{4,16}$/.test(v)) { fc.focus(); return toast('No invite copied: paste it in the box, or type the code') }
+			fc.value = v; add1.click();
+		};
 		body.querySelector('#inv').onclick = async e => {
 			e.preventDefault();
-			const url = `${location.origin}${location.pathname}?friend=${j.me?.code}`, text = i18n.tr('Read the Bible with me on PeakSlab Swipe');
+			const url = inviteUrl(j.me?.code), text = i18n.tr('Read the Bible with me on PeakSlab Swipe');
 			try { if (navigator.share) await navigator.share({text, url}); else { await navigator.clipboard.writeText(`${text}: ${url}`); toast('Invite copied') } } catch (e) { /* cancelled */ }
 		};
 	};
@@ -4613,11 +4630,10 @@ setTimeout(() => {
 			const r = S.readAt;
 			await show(r && has(r.b) ? {...r, kind: 'passage'} : side ? passageCard(S.detour, 'Your side trip') : passageCard(journeyBook(), 'Your journey'), 'in-book');
 		}
-		if (!S.helped) help(); else askNotes();
+		if (invite) openInvite(invite); else if (!S.helped) help(); else askNotes(); // (invited: how it works, the next time)
 		here.check();
 		const pal = new URLSearchParams(location.search).get('palace'); // (?palace: straight in; =demo: as if everything were read; =animaltest: so, and a pretend pet to try everything with; =shoptest: so, and pretend money)
 		if (pal != null) { $('#help')?.remove(); openPalace(CANON.includes(pal) ? pal : /test$/.test(pal) ? 'hall' : undefined, pal === 'demo' ? {demo: 'all'} : pal === 'shoptest' ? {demo: 'all', shop: true} : pal === 'animaltest' ? {demo: 'all', lab: true} : {}) }
-		if (invite) openFriends(invite);
 		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
 		keepOffline().catch(e => console.warn('Keeping it offline:', e));
 		if (server()) { outbox.send(); sync().then(fillViews).catch(() => {}); palaceSoon(12e3) }

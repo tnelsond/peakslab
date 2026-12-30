@@ -584,5 +584,10 @@ i18n.add({
 	'Couldn’t load them: no connection?': 'មិនអាចទាញយកបាន៖ គ្មានអ៊ីនធឺណិតឬ?',
 	'Glosses under the Hebrew and Greek': 'អត្ថន័យក្រោមពាក្យហេព្រើរ និងក្រិក', 'Each Hebrew and Greek word’s meaning in English, under it': 'អត្ថន័យជាភាសាអង់គ្លេសនៃពាក្យហេព្រើរ និងក្រិកនីមួយៗ នៅក្រោមវា',
 	'Grammar under the Hebrew and Greek': 'វេយ្យាករណ៍ក្រោមពាក្យហេព្រើរ និងក្រិក', 'Each Hebrew and Greek word’s grammar, under it. Hold a word for what it means': 'វេយ្យាករណ៍នៃពាក្យហេព្រើរ និងក្រិកនីមួយៗ នៅក្រោមវា។ សង្កត់លើពាក្យ ដើម្បីមើលអត្ថន័យ', 'Grammar': 'វេយ្យាករណ៍',
-	'Back': 'ថយក្រោយ', 'Next': 'បន្ទាប់', 'The end of {x}': 'ចុងបញ្ចប់នៃ {x}', 'Left: the next one. Up and down: the verses around it': 'ឆ្វេង៖ មួយបន្ទាប់។ ឡើង និងចុះ៖ ខនៅជុំវិញវា'
+	'Back': 'ថយក្រោយ', 'Next': 'បន្ទាប់', 'The end of {x}': 'ចុងបញ្ចប់នៃ {x}', 'Left: the next one. Up and down: the verses around it': 'ឆ្វេង៖ មួយបន្ទាប់។ ឡើង និងចុះ៖ ខនៅជុំវិញវា',
+	'A friend invited you': 'មិត្តម្នាក់បានអញ្ជើញអ្នក', 'Swipe is on your Home Screen already?': 'មាន Swipe នៅលើអេក្រង់ដើមរបស់អ្នកហើយឬ?',
+	'This link opened in a browser, which doesn’t share the app’s sign-in. Copy the invite, open Swipe from your Home Screen, tap Friends, then Paste an invite.': 'តំណនេះបានបើកក្នុងកម្មវិធីរុករក ដែលមិនប្រើការចូលគណនីរួមជាមួយកម្មវិធីទេ។ ចម្លងការអញ្ជើញ បើក Swipe ពីអេក្រង់ដើម ចុចមិត្តភក្តិ រួចចុចបិទភ្ជាប់ការអញ្ជើញ។',
+	'Copy the invite': 'ចម្លងការអញ្ជើញ', 'Copied: now open Swipe from your Home Screen': 'បានចម្លង៖ ឥឡូវបើក Swipe ពីអេក្រង់ដើមរបស់អ្នក', 'Couldn’t copy it: type the code there instead': 'មិនអាចចម្លងបាន៖ សូមវាយលេខកូដនៅទីនោះជំនួសវិញ',
+	'Or type this friend code there:': 'ឬវាយលេខកូដមិត្តនេះនៅទីនោះ៖', 'New here, or reading in this browser?': 'ទើបមកថ្មី ឬអានក្នុងកម្មវិធីរុករកនេះ?', 'Go on here': 'បន្តនៅទីនេះ',
+	'Paste an invite': 'បិទភ្ជាប់ការអញ្ជើញ', 'No invite copied: paste it in the box, or type the code': 'មិនមានការអញ្ជើញដែលបានចម្លងទេ៖ បិទភ្ជាប់វាក្នុងប្រអប់ ឬវាយលេខកូដ'
 });
