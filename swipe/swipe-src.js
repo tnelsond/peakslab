@@ -53,7 +53,7 @@ const NOTE_NAMES = {
 	'en-gill': 'John Gill’s Exposition', 'en-clarke': 'Adam Clarke’s Commentary', 'en-wesley': 'John Wesley’s Notes', 'en-barnes': 'Barnes’ Notes', 'en-spurgeon': 'Spurgeon’s Treasury of David',
 	'km-tn': 'កំណត់ចំណាំសម្រាប់អ្នកបកប្រែ', 'lo-biblecommentary': 'ຄູ່ມືອະທິບາຍພຣະຄຳພີ',
 };
-// The Treasury of Scripture Knowledge, Enhanced: the cross references (openRefs), which pick passages too (fromSaved); not among the
+// The Treasury of Scripture Knowledge, Enhanced: the cross references (refsIn), which pick passages too (fromSaved); not among the
 // commentaries (nor the original one, which it has all of)
 const TSK = 'english/bible/notes/en-tsk.peak.m77', isTsk = p => /\/en-tske?\.peak/.test(p);
 const DEFAULT_TRS = ['english/bible/text/en-bsb.peak.m77']; // (the BSB: plain modern English, and the one the audio Bible reads)
@@ -1530,7 +1530,6 @@ const ICON = {
 	pause: '<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
 	mic: '<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
 	marker: '<svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L11 18H6v-5zM6 18l-2 2h6M12 7l5 5"/></svg>',
-	link: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.700 0l3-3A4 4 0 0 0 13 5.300l-1.200 1.200M14 10a4 4 0 0 0-5.700 0l-3 3A4 4 0 0 0 11 18.700l1.200-1.200"/></svg>',
 	check: '<svg viewBox="0 0 24 24"><path d="M4.5 12.5l5 5L20 7"/></svg>',
 	cross: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
 	book: '<svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.500 3.500 5v13.500c3.500-.5 6.500 0 8.500 1.500 2-1.500 5-2 8.500-1.500V5C17 4.500 14 5 12 6.500zM12 6.500V20"/></svg>',
@@ -1576,7 +1575,7 @@ async function passageEl(card) {
 		<div class="caption">
 			<div class="hlbar">${[...HL, 'x'].map(c => `<button class="sw" data-c="${c}" title="${c === 'x' ? 'Eraser' : 'This colour'}">${c === 'x' ? '⌫' : ''}</button>`).join('')}<button class="done">Done</button></div>
 			${card.reason && (card.review || card.rec || card.from) ? `<span class="why">${esc(card.reason)}</span>` : ''}
-			<div class="metarow"><div class="meta"></div>${card.rec ? '' : `<button class="xr" title="Cross references: verses on the same things">${ICON.link}<span>Cross references</span></button>`}</div>
+			<div class="metarow"><div class="meta"></div></div>
 			${card.rec ? `<div class="voices"></div><div class="recbar onCard"><button class="mic-btn" title="Record">${ICON.mic}</button><span class="rec-t">Tap, then read it aloud</span><span class="take"></span><button class="post" hidden>Save</button></div>` : ''}
 		</div>
 		<div class="rail">
@@ -1592,7 +1591,6 @@ async function passageEl(card) {
 	el.querySelector('.refbtn').onclick = () => openChapters(b, c);
 	drawProgress(el, card);
 	el.querySelector('.cmt').onclick = () => openComments(card);
-	el.querySelector('.xr')?.addEventListener('click', () => openRefs(card));
 	el.querySelector('.shr').onclick = () => share(card);
 	el.querySelector('.rec').onclick = () => openRecord(card);
 	el.querySelector('.edt').onclick = () => openEdit(card);
@@ -2080,10 +2078,10 @@ async function openLikes(card, heart) {
 	if (heart) catsIn($s('#lcat'), card, false, () => liking.then(likes)); // (put in one: liked too)
 	await Promise.all([likes(), heart || seen()]);
 }
-// The cross references of a passage: for each phrase of its verses, then the verses that point to it: buttons, each in its book's colour
-async function openRefs(card) {
-	const {b, c, v1, v2} = card, name = `${bookName(b)} ${refText(b, c, v1, v2)}`, s = sheet(`Cross references · ${esc(name)}`, '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
-	let ns;
+// The cross references of a passage, in its comments' sheet s: for each phrase of its verses, buttons, each in its book's colour
+async function refsIn(body, s, card) {
+	const {b, c, v1, v2} = card, name = `${bookName(b)} ${refText(b, c, v1, v2)}`;
+	let ns; body.innerHTML = '<div class="empty">Loading…</div>';
 	try { ns = await (await openNotes(TSK)).on(b, c, v1, v2) } catch (e) { body.innerHTML = '<div class="empty">Couldn’t load them: no connection?</div>'; return }
 	const nameOf = ([b, c, v, z, c2]) => `${esc(bookName(b))} ${refText(b, c, v, c2 ? v : z)}${c2 ? `–${c2}:${z}` : ''}`, all = [];
 	body.innerHTML = ns.map(n => {
@@ -3391,7 +3389,14 @@ async function openComments(card) {
 	let ctr = sentKey(primary(card.b).path); // (the translation your comment's about)
 	const foot = `<div class="trp-row"><span>About</span>${trs.map(t => `<button class="chip ctr" data-t="${sentKey(t.path)}">${esc(label(t.path))}</button>`).join('')}<span class="mdrow"></span><button class="chip who-sees" title="Who sees your comment"></button></div><div class="compose"><button class="mic" title="Speak a comment">${ICON.mic}</button><span class="take"></span><textarea maxlength="4000" placeholder="${hint}" rows="1"></textarea><button class="post">Post</button></div>`;
 	let take = null, cancel = null, only = false;
-	const s = sheet(`Comments · ${name}`, '<div class="empty">Loading…</div>', {foot, onclose: () => cancel?.()});
+	const s = sheet(name, '<div class="empty">Loading…</div>', {tabs: '<div class="sheet-tabs"><button class="on">Comments</button><button>Cross references</button></div>', foot: `<div class="sheet-body" hidden></div>${foot}`, onclose: () => cancel?.()});
+	// (its two sides: what's been said, with the box to write in; and the cross references, there once they're looked at)
+	const [said, refs] = s.querySelectorAll('.sheet-body'), tabs = s.querySelectorAll('.sheet-tabs button');
+	tabs.forEach((t, i) => t.onclick = () => {
+		tabs.forEach(x => x.classList.toggle('on', x === t));
+		said.hidden = !!i; refs.hidden = !i; s.querySelectorAll('.trp-row, .compose').forEach(x => x.hidden = !!i);
+		if (i && !refs.firstChild) refsIn(refs, s, card);
+	});
 	const body = s.querySelector('.sheet-body'), ta = s.querySelector('textarea'), btn = s.querySelector('.post'), tk = s.querySelector('.take');
 	mdBar(ta, s.querySelector('.mdrow'));
 	// A spoken comment: the take, to hear or drop, posted with the words (if any)
@@ -3941,9 +3946,9 @@ function holdable(b, tap, held) {
 }
 // A sheet dragged down far enough closes; less, it springs back
 function dragDown(bg) {
-	const sh = bg.querySelector('.sheet'), body = bg.querySelector('.sheet-body');
+	const sh = bg.querySelector('.sheet');
 	let y0 = null, dy = 0, on = false, t0 = 0;
-	const start = (y, t) => { if (t.closest('.compose, .pick, input, textarea') || (t.closest('.sheet-body') && body.scrollTop > 0)) return; y0 = y; dy = 0; on = false; t0 = performance.now() };
+	const start = (y, t) => { if (t.closest('.compose, .pick, input, textarea') || t.closest('.sheet-body')?.scrollTop > 0) return; y0 = y; dy = 0; on = false; t0 = performance.now() };
 	const move = (y, e) => {
 		if (y0 == null) return;
 		dy = y - y0;

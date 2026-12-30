@@ -130,7 +130,8 @@ button { font: inherit; color: inherit; cursor: pointer }
 .caption .metarow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px }
 .caption .meta:empty { display: none }
 #friendsBtn.inrow { position: static; transform: none; min-height: 30px; padding: 4px 12px; font-size: 12.5px; text-shadow: none }
-.xr { display: inline-flex; align-items: center; gap: 5px; border: 1px solid #fff4; border-radius: 999px; background: #0005; color: #fff; padding: 4px 11px; font: 600 12.5px/1.2 system-ui, sans-serif } .xr svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round }
+.sheet-tabs { display: flex; padding: 0 16px; border-bottom: 1px solid var(--line) } .sheet-tabs button { flex: 1; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); padding: 11px 6px 9px; font: 700 14.5px/1.2 system-ui, sans-serif } .sheet-tabs button.on { color: var(--text); border-color: var(--accent) }
+.sheet-body[hidden], .trp-row[hidden], .compose[hidden] { display: none }
 .xrefs { display: flex; flex-wrap: wrap; gap: 7px; margin: 6px 0 16px } .xrefs button { border: 0; border-radius: 10px; padding: 8px 12px; background: hsl(var(--h) 55% 34%); color: #fff; font: 600 14px/1.2 system-ui, sans-serif } .xrefs button:active { filter: brightness(1.25) } .xrefs > button.on { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px hsl(var(--h) 55% 50%) } .xr-h { font-weight: 700; font-size: 14.5px }
 .xr-peek { flex: 1 0 100%; box-sizing: border-box; border-inline-start: 4px solid hsl(var(--h) 55% 45%); background: var(--soft); border-radius: 10px; padding: 11px 14px; font-size: 15px } .xr-peek p { margin: 5px 0 8px; line-height: 1.5 } .xr-peek .btn { margin: 0 }
 .comment [data-xref] { color: #3897f0; cursor: pointer }

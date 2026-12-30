@@ -578,8 +578,6 @@ i18n.add({
 	'Italic': 'ទ្រេត',
 	'Couldn’t play it: no connection?': 'មិនអាចចាក់បាន៖ គ្មានអ៊ីនធឺណិតឬ?',
 	'Cross references': 'ខយោងទាក់ទង',
-	'Cross references: verses on the same things': 'ខយោងទាក់ទង៖ ខដែលនិយាយអំពីរឿងដូចគ្នា',
-	'Cross references · {x}': 'ខយោងទាក់ទង · {x}',
 	 'Other verses': 'ខផ្សេងទៀត', 'This translation doesn’t have it': 'ការបកប្រែនេះគ្មានខនេះទេ',
 	'None for this verse': 'គ្មានសម្រាប់ខនេះទេ',
 	'Couldn’t load them: no connection?': 'មិនអាចទាញយកបាន៖ គ្មានអ៊ីនធឺណិតឬ?'
