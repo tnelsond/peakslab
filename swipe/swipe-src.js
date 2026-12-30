@@ -1900,17 +1900,17 @@ async function reviewEl(card) {
 		const cs = (await social.of(card)).comments.filter(m => !m.only && !m.topic && (m.text || m.audio)), own = cs.filter(m => m.mine && !m.audio && m.v1 === v && m.v2 === v).at(-1);
 		card.mine = own?.id; card.was = own?.text;
 		lines = line(label(path), wordsHtml(path, x, b, c, v), 0, x?.text);
-		under = `<div class="edit"><div class="mdrow"></div><textarea rows="5" maxlength="4000" placeholder="Write about this verse…"></textarea></div>` + cs.filter(m => m !== own).map(m => `<div class="note"><div class="c-main"><b translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}</small>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${mdText(m.text)}${replyBtn('c' + m.id, m)}</div>${threadHtml('c' + m.id, m.replies)}</div>`).join('');
-		btns = [['yes', ICON.check, own ? 'Save' : 'Post'], ['cms', ICON.bubble, 'Comments', 'Comments and commentaries']];
+		under = `<div class="edit"><div class="mdrow"></div><textarea rows="5" maxlength="4000" placeholder="Write about this verse…"></textarea><div class="put"><button class="post">${own ? 'Save' : 'Post'}</button></div></div>` + cs.filter(m => m !== own).map(m => `<div class="note"><div class="c-main"><b translate="no">${esc(m.name || 'Anonymous')}</b> <small>${ago(m.ts)}</small>${m.audio ? `<div>${audBtn(m.audio, m.dur)}</div>` : ''}${mdText(m.text)}${replyBtn('c' + m.id, m)}</div>${threadHtml('c' + m.id, m.replies)}</div>`).join('');
+		btns = [['cms', ICON.bubble, 'Comments', 'Comments and commentaries']];
 	} else {
-		lines = M && !may ? line(label(path), '<span class="missing">Not translated yet</span>', 0) : M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea></div>' : line(label(path), wordsHtml(path, x, b, c, v, card.bad = wrongIn(x?.text || '', langOf(path), needs.flatMap(n => n.marks || []))), 0, x?.text);
+		lines = M && !may ? line(label(path), '<span class="missing">Not translated yet</span>', 0) : M ? '<div class="edit"><textarea rows="4" maxlength="3000" placeholder="Your translation"></textarea><div class="put"><button class="post">Save</button></div></div>' : line(label(path), wordsHtml(path, x, b, c, v, card.bad = wrongIn(x?.text || '', langOf(path), needs.flatMap(n => n.marks || []))), 0, x?.text);
 		const good = P && d.checks?.find(y => y.tr === card.tr && y.v === v)?.n;
 		meta = M ? '<span>Not translated yet</span>' : good ? `<span>✓ ${good === 1 ? '1 person says it’s good' : `${good} people say it’s good`}</span>` : '';
 		if (needs.length) lines = lines.replace('<span class="vn">', `<span class="flagmark" title="Flagged">${ICON.flag}</span><span class="vn">`);
 		const ne = editsIn(d, {b, c, v1: v, v2: v}).filter(e => e.tr === tr).length;
 		if (ne) { lines = lines.replace('<span class="vn">', `<span class="flagmark" title="Edited">${ICON.pencil}</span><span class="vn">`); E[2] = `${ne} edit${ne === 1 ? '' : 's'}` }
 		lines += T;
-		btns = M ? [...(may ? [['yes', ICON.check, 'Save']] : []), N] : P ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], ...(may ? [E] : []), C, N] : [...(may ? [E] : []), C, N];
+		btns = M ? [N] : P ? [['yes', ICON.check, 'Good'], ['no', ICON.flag, 'Flag', 'Needs changes'], ...(may ? [E] : []), C, N] : [...(may ? [E] : []), C, N];
 	}
 	lines += (await othersOf(b, c, v, path)).map(([t, s, x], i) => line(label(t.path), wordsHtml(t.path, x, b, c, v), i + 1, s, t.path)).join('');
 	el.className = 'card revcard' + (card.seen ? ' was-read' : '');
@@ -1929,7 +1929,7 @@ async function reviewEl(card) {
 	// (what's saved, flagged or posted shows here: on to the next only when you say)
 	const stay = async () => { social.cache.delete(`${b} ${c}`); if (current === card) await show(card, 'stay') };
 	let busy = false; const once = async f => { if (busy) return; busy = true; try { await f(); await stay() } finally { busy = false } };
-	on('.rail .yes', () => ta && !ta.value.trim() ? ta.focus() : W ? once(() => writeOn(card, 'save')) : M ? once(() => proofread(card, 'save')) : go('save'));
+	on('.rail .yes', () => go('save')); on('.put .post', () => ta.value.trim() ? once(() => (W ? writeOn : proofread)(card, 'save')) : ta.focus()); if (ta) inView(ta);
 	on('.cms', () => openComments({kind: 'passage', b, c, v1: v, v2: v}));
 	on('.fix', () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: path}, path, () => {
 		if (!P) { card.src.done = true; card.needs = []; if (kind === 'edit' && S.edits[k]) Object.assign(card, {own: true, text: S.edits[k]}) }
@@ -3609,7 +3609,7 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 	const {b, c} = card, ts = activeTexts().filter(t => t.books.has(b) && (mayEdit(t.path) || t.path === want)), vs = versesOf(b, c).filter(v => v >= card.v1 && v <= card.v2); // (want: one that's closed, too: its flags)
 	if (!ts.length) return;
 	let tr = (ts.find(t => t.path === (want || card.tr)) || ts[0]).path;
-	const s = sheet(`${mayEdit(tr) ? 'Edit · ' : ''}${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>', {foot: '<div class="compose"><span class="legend">{Braces}: words the translators added</span><button class="post">Save</button></div>'});
+	const s = sheet(`${mayEdit(tr) ? 'Edit · ' : ''}${esc(bookName(b))} ${refText(b, c, card.v1, card.v2)}`, '<div class="empty">Loading…</div>');
 	const body = s.querySelector('.sheet-body');
 	let d = await social.chapter(b, c, true);
 	// Under each verse: who's said it needs correcting, and a button to say so (what's typed above stays)
@@ -3667,10 +3667,11 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 				<div class="needs"></div>
 				${(refs.get(v) || []).map(([r, s]) => `<div class="orig" translate="no">${esc(label(r.path))}: ${esc(spoken(s))}</div>`).join('')}
 				<textarea rows="3" data-was="${esc(now)}"${may ? '' : ' readonly'}${now ? '' : ' placeholder="Your translation"'}>${esc(now)}</textarea>
+				${may ? '<div class="put"><span class="legend">{Braces}: words the translators added</span><button class="post">Save</button></div>' : ''}
 				${n ? `<div class="sec">Edits · ${n}</div>` : ''}${xs.map(ver).join('')}
 			</div>`;
 		}).join('');
-		body.querySelector('.tn').onclick = () => openTnotes(card); s.querySelector('.post').hidden = !may;
+		body.querySelector('.tn').onclick = () => openTnotes(card); body.querySelectorAll('.post').forEach(x => x.onclick = save); body.querySelectorAll('textarea').forEach(inView);
 		body.querySelectorAll('.votes').forEach(votes); body.querySelectorAll('.edit').forEach(mark);
 		body.querySelectorAll('.trp').forEach(x => x.onclick = () => { tr = x.dataset.p; draw() });
 		body.querySelectorAll('.edit').forEach(x => {
@@ -3685,9 +3686,7 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 			});
 		});
 	};
-	await draw();
-	s.querySelector('.post').onclick = async () => {
-		if (!mayEdit(tr)) return s.close();
+	const save = async () => {
 		const changed = [...body.querySelectorAll('.edit')].map(x => {
 			// (as it was: nothing to do; the same as the original, or as another's edit, or empty: yours is taken back, and theirs approved)
 			const ta = x.querySelector('textarea'), v = +x.dataset.v, clean = t => t.replace(/\s+/g, ' ').trim(), text = clean(ta.value), es = versOf(v), same = es.find(e => !e.mine && e.id !== 'orig' && clean(e.text) === text);
@@ -3708,7 +3707,10 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 			toast(social.shared() ? 'Saved, and sent for the translators' : 'Saved on this device');
 		} catch (e) { toast('Saved here; couldn’t send it: ' + e.message) } finally { done?.() }
 	};
+	await draw();
 }
+// A box written in, its Save under it: both seen above the keyboard, once that's up
+const inView = ta => ta.addEventListener('focus', () => setTimeout(() => { if (document.activeElement === ta) ta.closest('.edit').querySelector('.put')?.scrollIntoView({block: 'nearest', behavior: 'smooth'}) }, 400));
 async function share(card) {
 	learn(card, 'share');
 	const t = primary(card.b), vs = await t.chapter(card.b, card.c);
