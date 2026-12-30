@@ -1628,11 +1628,14 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	// ---- Putting things where you like: in your hands it stands where you look, into other rooms too ----
 	function lift(key, moved) {
-		const o = byKey(key); if (!o?.won) { K().queue = K().queue.filter(k => k !== key); return }
-		carry = {key, name: o.name, home: home(key), r: 0, moved, w: wide(o)};
-		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; if (carry.flat = o.thing === 'carpet') carpet(carry.home); else onStand(o, .55, place_?.lid); carry.n = N / 4;
+		const egg = eggOf(key);
+		if (egg) carry = {key, egg, name: 'An egg', home: 'shop', r: 0, moved: true, w: .4};
+		const o = !egg && byKey(key); if (!egg && !o?.won) { K().queue = K().queue.filter(k => k !== key); return }
+		if (o) carry = {key, name: o.name, home: home(key), r: 0, moved, w: wide(o)};
+		N = 0; T = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]; if (egg) eggShape(egg, 0, 0); else if (carry.flat = o.thing === 'carpet') carpet(carry.home); else onStand(o, .55, place_?.lid); carry.n = N / 4;
 		gl.bindBuffer(gl.ARRAY_BUFFER, cb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.STATIC_DRAW);
 	}
+	const eggOf = key => key.startsWith('egg ') && pets().find(p => p.id === key.slice(4) && !p.born);
 	const liftNew = () => { if (K().queue.length) lift(K().queue[0]) };
 	const pickUp = key => { lift(key, true); enter(place_.key, null, true) };
 	function aim() {
@@ -1640,12 +1643,12 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		c.x = x + Math.sin(yaw) * d; c.z = z - Math.cos(yaw) * d;
 		for (const w of place_.walls) { const k = (c.x - w.cx) * w.nx + (c.z - w.cz) * w.nz; const m = c.w + .2; if (k < m) { c.x += w.nx * (m - k); c.z += w.nz * (m - k) } }
 		c.ry = Math.atan2(x - c.x, z - c.z) + c.r;
-		c.ok = c.flat || place_.solids.every(([a, b, r]) => Math.hypot(a - c.x, b - c.z) > r + c.w - .05) && place_.doors.every(o => Math.hypot(o.x - c.x, o.z - c.z) > c.w + .85) && Math.hypot(x - c.x, z - c.z) > c.w + .35;
+		c.ok = c.flat || place_.solids.every(([a, b, r]) => Math.hypot(a - c.x, b - c.z) > r + c.w - .05) && place_.doors.every(o => Math.hypot(o.x - c.x, o.z - c.z) > c.w + .85) && beings.every(b => !b.egg || Math.hypot(b.x - c.x, b.z - c.z) > c.w + .4) && Math.hypot(x - c.x, z - c.z) > c.w + .35;
 	}
 	// Down here; or in its usual spot; the next new one after it
 	function drop(usual) {
 		const c = carry;
-		if (!usual) { aim(); if (!c.ok) return toast('There’s no room for it there'); K().put[c.key] = {at: place_.key, x: +c.x.toFixed(2), z: +c.z.toFixed(2), r: +c.ry.toFixed(2)} } else delete K().put[c.key];
+		if (!usual) { aim(); if (!c.ok) return toast('There’s no room for it there'); const to = {at: place_.key, x: +c.x.toFixed(2), z: +c.z.toFixed(2), r: +c.ry.toFixed(2)}; if (c.egg) setPet(c.egg.id, {nest: to}); else K().put[c.key] = to } else delete K().put[c.key];
 		unbag(c.key); next(c);
 	}
 	// (each to its own room, in its usual spot: what's from the shop has none)
@@ -2051,10 +2054,10 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function hud() {
 		if (!el) return;
 		const c = q$('.card_'), t = target, mouse = matchMedia('(any-pointer: fine)').matches, k = x => mouse ? ` <kbd>${x}</kbd>` : '';
-		c.hidden = !t && !carry; c.classList.toggle('slim', !carry && !!t?.pet);
+		c.hidden = !t && !carry; c.classList.toggle('slim', !carry && !!t?.pet && !t.more);
 		const playing = id => tape.id !== id ? 'Play' : tape.loading ? 'Rewinding…' : 'Stop';
-		const bs = carry ? [['Put it here' + k('E'), () => drop()], ['Turn' + k('R'), turnIt], ...(carry.home === 'shop' ? [] : [['Send it to its room' + k('X'), () => drop(true)]]), ['Put away' + k('Q'), () => stow(carry.key)]]
-			: t ? [...(t.act ? [[(t.tape ? playing(t.tape) : t.verb) + k('E'), t.act]] : []), ...(t.x_ && !t.x_.id ? [[playing(vid(t)) + k('P'), () => playWall(t), heard(t.x_).length ? 'mine' : 'other']] : []), ...(t.alt ? [[t.alt[0] + k('G'), t.alt[1]]] : []), ...(t.key && !guest ? [['Move it' + k('G'), () => pickUp(t.key)], ...(K().put[t.key] && home(t.key) !== 'shop' ? [['Send it to its room', () => { sendHome([t.key]); redraw() }]] : []), ['Put away' + k('Q'), () => stow(t.key)]] : [])] : [];
+		const bs = carry ? [['Put it here' + k('E'), () => drop()], ['Turn' + k('R'), turnIt], ...(carry.home === 'shop' ? [] : [['Send it to its room' + k('X'), () => drop(true)]]), carry.egg ? ['Put it back' + k('Q'), letGo] : ['Put away' + k('Q'), () => stow(carry.key)]]
+			: t ? [...(t.act ? [[(t.tape ? playing(t.tape) : t.verb) + k('E'), t.act]] : []), ...(t.x_ && !t.x_.id ? [[playing(vid(t)) + k('P'), () => playWall(t), heard(t.x_).length ? 'mine' : 'other']] : []), ...(t.alt ? [[t.alt[0] + k('G'), t.alt[1]]] : []), ...(t.more ? [[t.more[0] + k('X'), t.more[1]]] : []), ...(t.key && !guest ? [['Move it' + k('G'), () => pickUp(t.key)], ...(K().put[t.key] && home(t.key) !== 'shop' ? [['Send it to its room', () => { sendHome([t.key]); redraw() }]] : []), ['Put away' + k('Q'), () => stow(t.key)]] : [])] : [];
 		if (carry || t) { c.innerHTML = `<b${!carry && t.raw ? ' translate="no"' : ''}>${esc((carry || t).name)}</b><small>${carry ? 'Where would you like it? Take it to any room' : esc(t.sub || '')}</small>${bs.map(([l, , cls]) => `<button${cls ? ` class="${cls}"` : ''}>${l}</button>`).join(' ')}`; c.querySelectorAll('button').forEach((b, i) => b.onclick = bs[i][1]) }
 		const n = K().queue.length + K().bag.length; q$('[data-b=new]').hidden = !n || !!carry || !!guest; q$('[data-b=new] i').textContent = n;
 		q$('.tape').hidden = !tape.on; if (tape.on) q$('.tape').textContent = '▶ ' + tape.on;
@@ -2335,13 +2338,15 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// ---- With you: the one that comes along (in the hall: the others too, and an egg). beings: [{p, look, x, z, ry, egg, rest, hot}] ----
 	let beings = [], pva, pb;
 	const SPOTS = [-67.5, -112.5, -22.5, -157.5, 22.5, 157.5, 67.5, 112.5, -45, -135, 180, 0].map((a, i) => [Math.cos(a * Math.PI / 180) * (i < 8 ? 3.75 : 2.7), Math.sin(a * Math.PI / 180) * (i < 8 ? 3.75 : 2.7)]); // (each its own, by its number)
+	// (an egg: where you put it, p.nest; else its spot in the hall)
+	const nestOf = p => { const [x, z] = SPOTS[(p.id.slice(1) - 1) % SPOTS.length]; return p.nest && exists(p.nest.at) ? p.nest : {at: 'hall', x, z, r: Math.atan2(-x, 5 - z)} };
 	const forward = (a, d) => [x + Math.sin(yaw + a) * d, z - Math.cos(yaw + a) * d];
 	function gather(P, stay) {
 		const was = stay ? beings : [], hall = P.key === 'hall', now = performance.now(); beings = [];
 		const add = (o, hot) => { o.hot = {x: o.x, y: .5, z: o.z, r: .5, far: 6, pet: 1, raw: !!o.p.name, ...hot}; P.hots.push(o.hot); beings.push(o); return o };
 		// (where it is in the room: where it was, beside you, or a spot of its own)
 		const put = (p, mode) => {
-			const w = was.find(b => b.p.id === p.id && !b.egg), i = beings.filter(b => b.mode === 'you').length, a = chance(p.id + P.key + p.k) * 6.3;
+			const w = was.find(b => b.p.id === p.id), i = beings.filter(b => b.mode === 'you').length, a = chance(p.id + P.key + p.k) * 6.3;
 			const [px, pz] = w ? [w.x, w.z] : mode === 'you' ? forward(.5 + i * .5, 2.3) : hall ? SPOTS[(p.id.slice(1) - 1) % SPOTS.length] : [Math.cos(a) * 2.4, Math.sin(a) * 2.4];
 			return {p, mode: w?.mode === 'roam' && mode === 'sleep' ? 'roam' : mode, x: px, z: pz, hx: w?.hx ?? px, hz: w?.hz ?? pz, ry: w?.ry ?? (mode === 'you' ? yaw : Math.atan2(-px, (hall ? 5 : 0) - pz)), gx: px, gz: pz, next: now + 1500 + Math.random() * 4000, walk: 0, joy: w?.joy, say: w?.say};
 		};
@@ -2356,8 +2361,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (demo && !lab) return;
 		for (const p of pets()) {
 			if (!p.born) {
-				if (!hall) continue;
-				const [px, pz] = SPOTS[(p.id.slice(1) - 1) % SPOTS.length], ready = clock() >= p.hatch, o = add({p, egg: true, ready, x: px, z: pz, ry: Math.atan2(-px, 5 - pz)}, {name: 'An egg', sub: ready ? 'It’s cracking!' : p.hatch - clock() < 24 * HOUR ? 'Something’s moving in it' : 'Warm, and quiet', verb: ready ? 'See what it is' : 'Keep it warm', act: () => ready || clock() >= p.hatch ? hatch(p) : (o.joy = performance.now() + 1500, wake()), ...(!ready && !lab && {alt: ['Give it to a friend', () => giveAway(petGift(p))]})});
+				const nest = nestOf(p); if (nest.at !== P.key || carry?.key === 'egg ' + p.id) continue;
+				const {x: px, z: pz} = nest, ready = clock() >= p.hatch, o = add({p, egg: true, ready, x: px, z: pz, ry: nest.r}, {name: 'An egg', sub: ready ? 'It’s cracking!' : p.hatch - clock() < 24 * HOUR ? 'Something’s moving in it' : 'Warm, and quiet', verb: ready ? 'See what it is' : 'Keep it warm', act: () => ready || clock() >= p.hatch ? hatch(p) : (o.joy = performance.now() + 1500, wake()), alt: ['Move it', () => pickUp('egg ' + p.id)], ...(!ready && !lab && {more: ['Give it to a friend', () => giveAway(petGift(p))]})});
 				continue;
 			}
 			if (died(p)) continue;
@@ -2385,7 +2390,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		let r = chance(slot) * xs.reduce((n, x) => n + x[1], 0); const at_ = (xs.find(x => (r -= x[1]) <= 0) || xs[0])[0];
 		return [at_, at_ === 'you' ? 'you' : 'roam'];
 	}
-	const roomName = k => k === 'hall' ? 'The great hall' : /^w\d$/.test(k) ? WINGS[k[1]][0] : bookName(k);
+	const roomName = k => k === 'hall' ? 'The great hall' : k === 'mine' ? 'Your own wing' : catOf(k) ? catOf(k).name : /^w\d$/.test(k) ? WINGS[k[1]][0] : bookName(k);
 	// A friend's pets as they are now, though they've been away: what's been fed them since (by you, or others) counted
 	function theirPets() {
 		return (Array.isArray(guest?.d.pets) ? guest.d.pets : []).slice(0, 12).filter(d => theirPet(d) && /^e\d{1,2}$/.test(d.id)).map(d => {
@@ -2443,7 +2448,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	const num_ = v => +v || 0, chapterList = fs => fs.map(x => `<button class="saved-item" data-f="${x.b} ${x.c} ${x.ts}"><b translate="no">${esc(bookName(x.b))} ${x.c}</b></button>`).join('') || '<p class="legend">You haven’t finished a chapter in the last 12 hours.</p>';
 	function hatch(p) {
-		setPet(p.id, {born: clock(), fts: clock(), f: .8, petted: clock(), on: clock()});
+		setPet(p.id, {nest: undefined, born: clock(), fts: clock(), f: .8, petted: clock(), on: clock()});
 		if (lab) lab.t = blankTally(); enter(place_.key, null, true); joy(4000, p.id); nameIt({...p, born: 1});
 		if (lay()) toast('There’s another egg');
 	}
@@ -2724,7 +2729,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		arrive(); publish(); if (opts.lab || opts.shop) openLab(); if (opts.shop) { document.querySelector('.sheet-bg')?.close?.(); openShop() }
 		if (!demo && !guest) pastDeeds().catch(e => console.warn('What you’d done before:', e));
 		if (!mineShown()) petNews(); // (else once it's known what friends have fed them)
-		if (lay() || pets().some(p => !p.born && clock() >= p.hatch)) { if (!guest && !demo) { toast(pets().some(p => !p.born && clock() >= p.hatch) ? 'Your egg’s hatching, in the great hall' : 'There’s an egg for you in the great hall'); if (place_.key === 'hall') enter('hall', null, true) } }
+		const laid = lay(), due = pets().find(p => !p.born && clock() >= p.hatch);
+		if ((laid || due) && !guest && !demo) { toast(due ? `Your egg’s hatching: ${i18n.tr(roomName(nestOf(due).at))}` : 'There’s an egg for you in the great hall'); if (laid && place_.key === 'hall') enter('hall', null, true) }
 		// (the first time: how to get about; before turning the phone was told of: that, once)
 		const first = !L.told, turns = !L.toldTilt && canTilt() && !L.still; if (first) L.told = 1; if (canTilt()) L.toldTilt = 1; save('swipe-palace', L);
 		if (opts.shop) { /* (it's the shop they came for) */ } else if (first) explain(); else if (turns) aboutTilt();
@@ -2810,6 +2816,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (k === 'KeyC') return openDecor();
 		if (k === 'KeyB') return openShop();
 		if (k === 'KeyI') return carry ? undefined : openBag();
+		if (k === 'KeyQ' && carry?.egg) return letGo();
 		if (k === 'KeyQ' && (carry || target?.key)) return stow((carry || target).key);
 		if (e.target.closest?.('#palace button')) return;
 		grab(); music.wake(); // (any key captures the mouse)
@@ -2817,6 +2824,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (carry && k === 'KeyR') return turnIt();
 		if (carry && carry.home !== 'shop' && k === 'KeyX') return drop(true);
 		if (target?.x_ && k === 'KeyP') return playWall(target);
+		if (!carry && target?.more && k === 'KeyX') return target.more[1]();
 		if (target?.alt && k === 'KeyG') return target.alt[1]();
 		if (target?.key && k === 'KeyG') return pickUp(target.key);
 		if (/^(Key[WASD]|Shift(Left|Right)|Arrow\w+)$/.test(k)) { keys.add(k); e.preventDefault(); wake() }
