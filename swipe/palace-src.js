@@ -949,7 +949,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		// (what's from the shop: apart, for apps from before it: its things, and the rooms made of what it sells)
 		d.shop = {things: boughtThings().map(x => [x.key, K().put[x.key]]).filter(([, p]) => p && exists(p.at) && !isShut(p.at)), rooms: d.rooms, big: Object.fromEntries(['hall', ...CANON, ...cats().map(c => 'my:' + c.id)].filter(k => !isShut(k) && sizeOf(k)).map(k => [k, sizeOf(k)]))}; if (allRead()) d.all = 1;
 		d.rooms = Object.fromEntries(Object.entries(d.rooms).map(([k, o]) => [k, Object.fromEntries(Object.entries(o).filter(([p, v]) => !MUSICAL.includes(p) && !GOODS[`${p}.${String(v).split('#')[0]}`]))]));
-		d.bag = d.bag.filter(k => d.seen[k]); if (!lab) d.pets = pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0)).map(p => { const {cap, day} = how(p); return {id: p.id, nm: p.name || '', ...lookOf(p), fl: [+(p.f ?? 1).toFixed(2), p.fts || p.born, cap, day, Math.max(p.born, p.ate || 0, tally(p.id).last || 0)], born: p.born, sd: seedOf(p), lk: likes(p).map(xs => xs.filter(([k]) => !isShut(k)))} }); d.tz = new Date().getTimezoneOffset(); if (!lab) d.rip = pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)]);
+		d.bag = d.bag.filter(k => d.seen[k]); if (!lab) d.pets = pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0)).map(p => { const {cap, day} = how(p); return {id: p.id, nm: p.name || '', ...lookOf(p), fl: [+(p.f ?? 1).toFixed(2), p.fts || p.born, cap, day, Math.max(p.born, p.ate || 0, tally(p.id).last || 0)], born: p.born, sd: seedOf(p), lk: likes(p).map(xs => xs.filter(([k]) => !isShut(k)))} }); if (!lab) d.eggs = pets().filter(p => !p.born).map(p => [p, nestOf(p)]).filter(([, n]) => !isShut(n.at)).map(([p, n]) => ({id: p.id, k: shellOf(p.k), h: p.hatch, ...n})); d.tz = new Date().getTimezoneOffset(); if (!lab) d.rip = pets().filter(died).map(p => [p.name || '', p.k, +p.id.slice(1)]);
 		const pins = new Set(Object.entries(K().walls).flatMap(([b, w]) => Object.values(w.pin).map(k => k.includes(' ') ? k : `${b} ${k}`)));
 		const mineOpen = cats().filter(c => !isShut('my:' + c.id)); d.cats = mineOpen.map(c => [c.id, c.name]); d.texts = {};
 		for (const b of [...CANON.filter(b => has(b) && !isShut(b)), ...mineOpen.map(c => 'my:' + c.id), ...HALLS]) {
@@ -2340,6 +2340,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const SPOTS = [-67.5, -112.5, -22.5, -157.5, 22.5, 157.5, 67.5, 112.5, -45, -135, 180, 0].map((a, i) => [Math.cos(a * Math.PI / 180) * (i < 8 ? 3.75 : 2.7), Math.sin(a * Math.PI / 180) * (i < 8 ? 3.75 : 2.7)]); // (each its own, by its number)
 	// (an egg: where you put it, p.nest; else its spot in the hall)
 	const nestOf = p => { const [x, z] = SPOTS[(p.id.slice(1) - 1) % SPOTS.length]; return p.nest && exists(p.nest.at) ? p.nest : {at: 'hall', x, z, r: Math.atan2(-x, 5 - z)} };
+	// (as friends are sent it: an animal whose egg looks the same, not which one's in it)
+	const shellOf = k => { const w = NESTS.findIndex(n => n.includes(k)); return w < 0 ? k : NESTS[w].find(x => NESTS.findIndex(n => n.includes(x)) === w) };
+	const eggHot = h => ({name: 'An egg', sub: clock() >= h ? 'It’s cracking!' : h - clock() < 24 * HOUR ? 'Something’s moving in it' : 'Warm, and quiet'}), cosy = o => { o.joy = performance.now() + 1500; wake() };
 	const forward = (a, d) => [x + Math.sin(yaw + a) * d, z - Math.cos(yaw + a) * d];
 	function gather(P, stay) {
 		const was = stay ? beings : [], hall = P.key === 'hall', now = performance.now(); beings = [];
@@ -2356,13 +2359,17 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				const o = add({...put(d, d.mode === 'you' ? 'roam' : d.mode), look: theirPet(d), how: d}, {name: d.nm || PETS[d.k][0], raw: !!d.nm, sub: mood(d), verb: 'Pet it', act: () => { if (o.mode === 'sleep') o.mode = 'roam'; o.joy = performance.now() + 2200; bubble(o, i18n.tr(PETS[d.k][3]) + '!') }, alt: ['Feed it', () => feedTheirs(o, d)]});
 				nudge(o);
 			}
+			for (const d of (Array.isArray(guest.d.eggs) ? guest.d.eggs : []).slice(0, 12)) {
+				if (d?.at !== P.key || !Object.hasOwn(PETS, d.k) || ![d.x, d.z].every(v => Math.abs(v) < 60)) continue;
+				const o = add({p: {id: String(d.id), k: d.k}, egg: true, ready: Date.now() >= d.h, x: +d.x, z: +d.z, ry: +d.r || 0}, {...eggHot(num_(d.h)), verb: 'Keep it warm', act: () => cosy(o)});
+			}
 			return;
 		}
 		if (demo && !lab) return;
 		for (const p of pets()) {
 			if (!p.born) {
 				const nest = nestOf(p); if (nest.at !== P.key || carry?.key === 'egg ' + p.id) continue;
-				const {x: px, z: pz} = nest, ready = clock() >= p.hatch, o = add({p, egg: true, ready, x: px, z: pz, ry: nest.r}, {name: 'An egg', sub: ready ? 'It’s cracking!' : p.hatch - clock() < 24 * HOUR ? 'Something’s moving in it' : 'Warm, and quiet', verb: ready ? 'See what it is' : 'Keep it warm', act: () => ready || clock() >= p.hatch ? hatch(p) : (o.joy = performance.now() + 1500, wake()), alt: ['Move it', () => pickUp('egg ' + p.id)], ...(!ready && !lab && {more: ['Give it to a friend', () => giveAway(petGift(p))]})});
+				const {x: px, z: pz} = nest, ready = clock() >= p.hatch, o = add({p, egg: true, ready, x: px, z: pz, ry: nest.r}, {...eggHot(p.hatch), verb: ready ? 'See what it is' : 'Keep it warm', act: () => ready || clock() >= p.hatch ? hatch(p) : cosy(o), alt: ['Move it', () => pickUp('egg ' + p.id)], ...(!ready && !lab && {more: ['Give it to a friend', () => giveAway(petGift(p))]})});
 				continue;
 			}
 			if (died(p)) continue;
