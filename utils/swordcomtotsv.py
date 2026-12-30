@@ -32,6 +32,7 @@ BOOK = {}
 for names in (TSK, OSIS, [c.capitalize() for c in CODES]):
 	BOOK.update({n.lower(): c for n, c in zip(names, CODES)})
 BOOK.update({'psa': 'psa', 'is': 'isa', 'jdg': 'jdg', 'jude': 'jud', 'ezk': 'eze', 'mk': 'mar', 'lk': 'luk', 'jn': 'joh'})
+TSKBOOK = {**BOOK, **{n.lower(): c for n, c in zip(TSK, CODES)}}  # (its Jud is Judges; Jude, Jude)
 ORDER = {c: i for i, c in enumerate(CODES)}
 
 names = {}
@@ -65,12 +66,17 @@ def reflist(s, b, c):
 	out = []
 	for part in re.split(r'\s*;\s*', s.strip()):
 		m = re.match(r'([1-3]?[A-Za-z]+)\s+(.*)$', part)
-		if m and m[1].lower() in BOOK:
-			b, part = BOOK[m[1].lower()], m[2]
+		if m and m[1].lower() in TSKBOOK:
+			b, part = TSKBOOK[m[1].lower()], m[2]
 		if ':' in part:
 			c, part = part.split(':', 1)
 		vs = []
 		for v in part.split(','):
+			n = re.match(r'(\d+)-(\d+):(\d+)$', v.strip())  # (into another chapter)
+			if n and c.strip().isdigit():
+				vs.append(tap(b, c.strip(), n[1], tap(b, n[2], n[3])))
+				c = n[2]
+				continue
 			n = re.match(r'(\d+)(?:-(\d+))?$', v.strip())
 			if not n or not c.strip().isdigit():
 				vs.append(escape(v, quote=False))
@@ -102,8 +108,8 @@ def thml(t, b, c):
 			out.append(f'<p>{word}</p>')
 		def ref(m):
 			p = re.match(r'\s*([1-3]?[A-Za-z]+)\s+(\d+):(\d+)', m[1])
-			if p and p[1].lower() in BOOK:
-				return tap(BOOK[p[1].lower()], p[2], p[3])
+			if p and p[1].lower() in TSKBOOK:
+				return tap(TSKBOOK[p[1].lower()], p[2], p[3])
 			return escape(unescape(m[2]), quote=False)
 		s = re.sub(r'<scripRef passage="([^"]*)">(.*?)</scripRef>', ref, s)
 		parts = re.split(r'(<p-a>.*?</p-a>)', s)
@@ -195,7 +201,7 @@ def flush():
 			rows.append(f'{b} {c}.{v}\t@{names[b]} {show}\t{html}')
 	group.clear()
 for b, c, v, t, loc in swordcom.entries(MOD, KJV):
-	if not t.strip():
+	if not t.strip() or thml_mod and v == 0:  # (the TSK's book introductions: the last note of the book before, again)
 		flush(); prev = None
 		continue
 	if loc != prev or v == 0 or group and group[0][2] == 0:
