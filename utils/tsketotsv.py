@@ -55,7 +55,7 @@ def html(rtf):
 		p = re.sub(r'\b([1-3]?[A-Za-z]{2,3})_(\d+):(\d+)(?:-(\d+)(?!:))?', link, p)
 		if rec: p = re.sub(r'\s*(<p-a>)', r'; \1', p).replace('</b>; ', '</b> ').replace('</p-a> - General', '</p-a>').replace('</p-a> - ', '</p-a> ')
 		if re.sub(r'<[^>]*>', '', p).strip(): ps.append(f'<p>{p}</p>')
-	return ''.join(ps)
+	return ps
 db = sqlite3.connect(f'file:{SRC}?mode=ro', uri=True)
 n = 0
 with open(OUT, 'w', encoding='utf-8') as o:
@@ -66,9 +66,11 @@ with open(OUT, 'w', encoding='utf-8') as o:
 	was = None
 	for b, c, v, t in db.execute('SELECT Book, ChapterBegin, VerseBegin, Comments FROM Verses ORDER BY 1, 2, 3'):
 		k, first = CODES[b - 1], was != (b, c)
-		if first and (not was or was[0] != b) and books.get(b): o.write(f'{k}\t@{names[k]}\t{html(books[b])}\n')
-		if first and chaps.get((b, c)): o.write(f'{k} {c}\t@{names[k]} {c}\t{html(chaps[b, c])}\n')
+		if first and (not was or was[0] != b) and books.get(b): o.write(f'{k}\t@{names[k]}\t{''.join(html(books[b]))}\n')
+		if first and chaps.get((b, c)): o.write(f'{k} {c}\t@{names[k]} {c}\t{''.join(html(chaps[b, c]))}\n')
 		was = (b, c)
-		h = html(t)
+		ps = html(t)
+		if (b, c, v) == (1, 1, 1) and '>Num 1.21<' in ps[0]: ps = ps[1:] # (v1.2 begins with a list, on no word of the verse, that has nothing to do with it; the original TSK hasn't it)
+		h = ''.join(ps)
 		if h: o.write(f'{k} {c}.{v}\t@{names[k]} {c}:{v}\t{h}\n'); n += 1
 print(OUT, n, 'verses; books not known:', unknown, file=sys.stderr)
