@@ -580,7 +580,7 @@ i18n.add({
 	'Cross references': 'ខយោងទាក់ទង',
 	'Cross references: verses on the same things': 'ខយោងទាក់ទង៖ ខដែលនិយាយអំពីរឿងដូចគ្នា',
 	'Cross references · {x}': 'ខយោងទាក់ទង · {x}',
-	'Verses that point here': 'ខដែលយោងមកខនេះ',
+	'Verses that point here · {n}': 'ខដែលយោងមកខនេះ · {n}', 'Linked by': 'ភ្ជាប់ដោយពាក្យ', 'Other verses': 'ខផ្សេងទៀត', 'This translation doesn’t have it': 'ការបកប្រែនេះគ្មានខនេះទេ',
 	'None for this verse': 'គ្មានសម្រាប់ខនេះទេ',
 	'Couldn’t load them: no connection?': 'មិនអាចទាញយកបាន៖ គ្មានអ៊ីនធឺណិតឬ?'
 });

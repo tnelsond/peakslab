@@ -50,7 +50,7 @@ const CANON = BOOKS.map(b => b[0]);
 const NOTE_NAMES = {
 	'en-tn': 'Translation Notes', 'en-jfb': 'Jamieson-Fausset-Brown Commentary', 'en-mhc': 'Matthew Henry’s Commentary',
 	'en-mhcc': 'Matthew Henry’s Concise Commentary', 'en-tyndale': 'Tyndale Open Study Notes', 'en-bc': 'English Bible Commentary',
-	'en-gill': 'John Gill’s Exposition', 'en-clarke': 'Adam Clarke’s Commentary', 'en-wesley': 'John Wesley’s Notes',
+	'en-gill': 'John Gill’s Exposition', 'en-clarke': 'Adam Clarke’s Commentary', 'en-wesley': 'John Wesley’s Notes', 'en-barnes': 'Barnes’ Notes', 'en-spurgeon': 'Spurgeon’s Treasury of David',
 	'km-tn': 'កំណត់ចំណាំសម្រាប់អ្នកបកប្រែ', 'lo-biblecommentary': 'ຄູ່ມືອະທິບາຍພຣະຄຳພີ',
 };
 // The Treasury of Scripture Knowledge, Enhanced: the cross references (openRefs), which pick passages too (fromSaved); not among the
@@ -2073,18 +2073,33 @@ async function openRefs(card) {
 	const {b, c, v1, v2} = card, name = `${bookName(b)} ${refText(b, c, v1, v2)}`, s = sheet(`Cross references · ${esc(name)}`, '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	let ns;
 	try { ns = await (await openNotes(TSK)).on(b, c, v1, v2) } catch (e) { body.innerHTML = '<div class="empty">Couldn’t load them: no connection?</div>'; return }
-	const row = (h, p) => {
-		const xs = [...p.matchAll(/<p-a>(\S+) (\d+)\.(\d+)<\/p-a>(?:–(\d+))?/g)].map(m => [m[1].toLowerCase(), +m[2], +m[3], +m[4] || +m[3]]).filter(x => has(x[0]));
-		return xs.length ? `${h ? `<div class="xr-h">${h}</div>` : ''}<div class="xrefs">${xs.map(([b, c, v, z]) => `<button data-r="${b} ${c} ${v}" style="--h:${hueOf(b)}" translate="no">${esc(bookName(b))} ${refText(b, c, v, z)}</button>`).join('')}</div>` : '';
+	// (why: in the verses that point here, the words of theirs that do)
+	const row = (h, p, fold) => {
+		const xs = [...p.matchAll(/<p-a>(\S+) (\d+)\.(\d+)<\/p-a>(?:–(\d+))?([^;<]*)/g)].map(m => [m[1].toLowerCase(), +m[2], +m[3], +m[4] || +m[3], fold == null ? '' : m[5].trim()]).filter(x => has(x[0]));
+		return xs.length ? `${fold != null ? `<button class="xr-more"${fold ? '' : ' hidden'}>${h} · ${xs.length}</button>` : h ? `<div class="xr-h">${h}</div>` : ''}<div class="xrefs"${fold ? ' hidden' : ''}>${xs.map(([b, c, v, z, why]) => `<button data-r="${b} ${c} ${v} ${z}" data-why="${why}" style="--h:${hueOf(b)}" translate="no">${esc(bookName(b))} ${refText(b, c, v, z)}</button>`).join('')}</div>` : '';
 	};
 	const phrase = p => { const w = stripTags(/^<b>(.*?)<\/b>/.exec(p)?.[1] || ''); return w && `<span translate="no">“${esc(w)}”</span>` };
 	body.innerHTML = ns.map(n => {
-		const ps = [...n.html.matchAll(/<p>(.*?)<\/p>/gs)].map(m => m[1]), back = ps.filter(p => p.startsWith('<b>Reciprocal</b>'));
-		const h = ps.filter(p => !back.includes(p)).map(p => row(phrase(p), p)).join('') + back.map(p => row('Verses that point here', p)).join('');
+		const ps = [...n.html.matchAll(/<p>(.*?)<\/p>/gs)].map(m => m[1]), back = ps.filter(p => p.startsWith('<b>Reciprocal</b>')), on = ps.filter(p => !back.includes(p)), said = on.filter(phrase), rest = on.filter(p => !phrase(p)); // (rest: on no word of the verse, so after those that are)
+		const to = said.map(p => row(phrase(p), p)).join('') + rest.map((p, i) => row(said.length && !i ? 'Other verses' : '', p)).join('');
+		const h = to + back.map(p => row('Verses that point here', p, !!to)).join('');
 		return h && (v2 > v1 ? `<div class="sec" translate="no">${esc(bookName(b))} ${c}:${n.v}</div>` : '') + h;
 	}).join('') || '<div class="empty">None for this verse</div>';
 	body.insertAdjacentHTML('beforeend', '<p class="legend"><a href="/english/bible/notes/en-tske-notice.txt" target="_blank" rel="noopener" translate="no">The Treasury of Scripture Knowledge, Enhanced © 2010 Timothy S. Morton</a></p>');
-	body.querySelectorAll('[data-r]').forEach(x => x.onclick = () => { const [b, c, v] = x.dataset.r.split(' '); s.close(); show(passageCard(b, `From ${name}`, [+c, +v], {side: true}), 'in-book') });
+	body.querySelectorAll('.xr-more').forEach(x => x.onclick = () => x.classList.toggle('open', !(x.nextElementSibling.hidden = !x.nextElementSibling.hidden)));
+	// One tapped: its words, under its line of buttons (tapped again: away)
+	let open = null;
+	body.querySelectorAll('[data-r]').forEach(x => x.onclick = async () => {
+		const was = open; open?.classList.remove('on'); open = null; body.querySelector('.xr-peek')?.remove(); if (was === x) return;
+		open = x; x.classList.add('on');
+		const [b, ...ns] = x.dataset.r.split(' '), [c, v, z] = ns.map(Number), t = primary(b), ch = await t.chapter(b, c).catch(() => null); if (open !== x) return;
+		const vs = versesOf(b, c).filter(n => n >= v && n <= z).map(n => [n, spoken(verseIn(t, ch || new Map(), b, c, n)?.text || '')]).filter(([, s]) => s), some = vs.slice(0, 12);
+		const el = document.createElement('div'); el.className = 'xr-peek'; el.style.setProperty('--h', hueOf(b));
+		el.innerHTML = `<b translate="no">${esc(bookName(b))} ${refText(b, c, v, z)}</b>${some.length ? `<p translate="no" lang="${langOf(t.path)}">${some.map(([n, s]) => (z > v ? `<sup>${n}</sup> ` : '') + esc(s)).join(' ')}${vs.length > 12 ? ' …' : ''}</p>` : '<p>This translation doesn’t have it</p>'}${x.dataset.why ? `<small><span>Linked by</span> <i translate="no">“${esc(x.dataset.why)}”</i></small>` : ''}<button class="btn">Go there</button>`;
+		let l = x; while (l.nextElementSibling && l.nextElementSibling.offsetTop === x.offsetTop) l = l.nextElementSibling;
+		l.after(el); el.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+		el.querySelector('.btn').onclick = () => { s.close(); show(passageCard(b, `From ${name}`, [c, v], {side: true}), 'in-book') };
+	});
 }
 // The commentaries with notes on this passage: [{path, name, notes}]
 async function notesFor(card) {
