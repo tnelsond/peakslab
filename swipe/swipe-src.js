@@ -716,7 +716,7 @@ async function nextCard(card, how) {
 		}
 		if (/^(edit|tagrev)$/.test(card.kind) && how !== 'up') deed('review', card.tr || '', card.b, card.c, card.v1);
 		if (card.kind === 'edit' && how !== 'up') social.post('review', {edit: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
-		if (card.kind === 'tagrev' && how !== 'up' && !card.dirty) social.post('tagreview', {tag: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
+		if (card.kind === 'tagrev' && how !== 'up' && !card.dirty && !card.changed) social.post('tagreview', {tag: card.id, ok: how === 'save'}).catch(e => toast('Couldn’t send it: ' + e.message));
 		return editCard((card.ri ?? -1) + 1);
 	}
 	if (S.view === 'record') return recordCard((card.ri ?? -1) + 1);
@@ -1791,7 +1791,7 @@ async function tagEl(card) {
 	if (R) {
 		el.querySelector('.judge .no').onclick = () => go('away');
 		el.querySelector('.judge .yes').onclick = () => go('save');
-		el.querySelector('.judge .skip').onclick = e => { edit = !edit; cutting = false; e.target.textContent = edit ? 'Done' : 'Change'; el.classList.toggle('editing', edit); paint(); if (!edit && card.dirty) go('save') };
+		el.querySelector('.judge .skip').onclick = e => { edit = !edit; cutting = false; e.target.textContent = edit ? 'Done' : 'Change'; el.classList.toggle('editing', edit); paint(); if (!edit && card.dirty) { deed('recheck', card.tr || '', b, c, v); deed('review', card.tr || '', b, c, v); card.src.done = card.changed = true; persist(); saveTag(card) } }; // (sent; on to the next only when you say)
 	} else drawProgress(el, card);
 	paint();
 	return el;
@@ -1926,22 +1926,32 @@ async function reviewEl(card) {
 	bindSeg(el); bindAud(el); if (P || W) drawProgress(el, card);
 	if (el.querySelector('.mdrow')) mdBar(ta, el.querySelector('.mdrow'));
 	on('.refbtn', () => openChapters(b, c)); on('.fresh', () => go('up')); on('.nts', () => openTnotes(card));
-	on('.rail .yes', () => ta && !ta.value.trim() ? ta.focus() : go('save'));
+	// (what's saved, flagged or posted shows here: on to the next only when you say)
+	const stay = async () => { social.cache.delete(`${b} ${c}`); if (current === card) await show(card, 'stay') };
+	let busy = false; const once = async f => { if (busy) return; busy = true; try { await f(); await stay() } finally { busy = false } };
+	on('.rail .yes', () => ta && !ta.value.trim() ? ta.focus() : W ? once(() => writeOn(card, 'save')) : M ? once(() => proofread(card, 'save')) : go('save'));
 	on('.cms', () => openComments({kind: 'passage', b, c, v1: v, v2: v}));
-	on('.fix', () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: path}, path, () => { if (!P) card.src.done = true; if (current === card) go('up') }));
+	on('.fix', () => openEdit({kind: 'passage', b, c, v1: v, v2: v, tr: path}, path, () => {
+		if (!P) { card.src.done = true; card.needs = []; if (kind === 'edit' && S.edits[k]) Object.assign(card, {own: true, text: S.edits[k]}) }
+		stay();
+	}));
 	on('.rail .no', () => {
 		if (!P && !card.own) return go('away');
 		const text = card.own ? card.text : x?.text || '', s = sheet('Needs changes', `<form class="flagform">${flagForm(text)}</form>`);
-		bindFlag(s.querySelector('form'), text, langOf(path), o => { Object.assign(card, o); s.close(); go('away') });
+		bindFlag(s.querySelector('form'), text, langOf(path), o => {
+			Object.assign(card, o); s.close();
+			if (card.own) { deed('recheck', tr, b, c, v); card.src.done = card.flagged = true; (S.checked ||= {})[k] = card.text; persist() } // (back to be corrected)
+			once(() => proofread(card, 'away'));
+		});
 	});
 	const fresh = async () => { await social.chapter(b, c, true); await reviewTalk() };
 	const reviewTalk = async () => {
 		const box = el.querySelector('.talk'); if (!box) return;
-		const d = await social.chapter(b, c).catch(() => ({})), t = talkOf(d, b, c, v, tr); if (kind === 'edit') t.needs = []; else if (kind === 'need' && !t.needs.length) t.needs = card.needs;
+		const d = await social.chapter(b, c).catch(() => ({})), t = talkOf(d, b, c, v, tr); if (kind === 'edit' && !card.flagged) t.needs = []; else if (kind === 'need' && !t.needs.length) t.needs = card.needs;
 		box.innerHTML = talkHtml(t);
 		const tx = kind !== 'edit' && el.querySelector('.t0 .tx');
 		if (tx) tx.outerHTML = wordsHtml(path, x, b, c, v, card.bad = wrongIn(x?.text || '', langOf(path), t.needs.flatMap(n => n.marks || [])));
-		bindTalk(box, {b, c, v, tr, path}, x?.text || '', t.needs, fresh, () => { social.cache.delete(`${b} ${c}`); go('up') });
+		bindTalk(box, {b, c, v, tr, path}, x?.text || '', t.needs, fresh, () => { card.needs = []; card.flagged = false; stay() });
 	};
 	await reviewTalk();
 	on('.say', () => remark({b, c, v, tr}, fresh));
@@ -2636,7 +2646,8 @@ async function travel(d) {
 const sideways = right => inList() ? go(right ? 'save' : 'away') : travel(right ? -1 : 1);
 
 const FRIENDS = $('#friendsBtn'); // (it moves: into each card, beside the views)
-async function show(card, enter = 'in-up', step) {
+async function show(card, enter = 'in-up', step) { // ('stay': the same card, as it is now)
+	const at = enter === 'stay' && deck.querySelector('.card:last-child .card-body')?.scrollTop;
 	const prev = current;
 	prev?.stopRec?.(); // (a recording on the card before: stopped)
 	if (prev?.dirty) saveTag(prev); // (your tagging of the card before: kept)
@@ -2644,7 +2655,7 @@ async function show(card, enter = 'in-up', step) {
 	card.t0 = performance.now();
 	if (card.kind === 'passage' && !card.review) seen(card.b);
 	if (card.kind === 'passage' && !card.review && !inList()) { card.times = timesRead(card.b, card.c, card.v1); card.seen = card.times > 0 }
-	if ((card.kind === 'passage' && !card.rec && S.view !== 'tag') || card.kind === 'edit' || card.kind === 'need' || card.kind === 'proof' || card.kind === 'write' || card.kind === 'tagrev') views(card); // (Review's: each time)
+	if ((card.kind === 'passage' && !card.rec && S.view !== 'tag') || card.kind === 'edit' || card.kind === 'need' || card.kind === 'proof' || card.kind === 'write' || card.kind === 'tagrev') if (enter !== 'stay') views(card); // (Review's: each time)
 	if (card.kind === 'passage' && !inList()) S.readAt = {at: ['b', 'c', 'v1', 'v2'].every(k => S.readAt?.[k] === card[k]) ? S.readAt.at : Date.now(), b: card.b, c: card.c, v1: card.v1, v2: card.v2, reason: card.reason, side: card.side, fixed: card.fixed};
 	if (card.kind === 'passage' && !inList()) trace(card, step);
 	persist();
@@ -2660,6 +2671,7 @@ async function show(card, enter = 'in-up', step) {
 	(row || document.body).append(FRIENDS); FRIENDS.classList.toggle('inrow', !!row);
 	if (el.querySelector('.rail')) { await document.fonts.ready; fit(el, card) } // (measured in its font)
 	if (tagging) el.querySelector('.card-body').style.bottom = el.getBoundingClientRect().bottom - Math.min(...[...el.querySelectorAll('.caption, .judge')].map(x => x.getBoundingClientRect().top)) + 4 + 'px'; // (down to the caption, however tall)
+	if (at) el.querySelector('.card-body').scrollTop = at;
 	el.style.visibility = '';
 	el.classList.add(enter);
 	$('#loading')?.remove();
@@ -3688,14 +3700,13 @@ async function openEdit(card, want, done) { // (done: once something's changed)
 		for (const x of changed) x.next == null ? delete S.edits[x.k] : S.edits[x.k] = x.next;
 		persist(); s.close();
 		if (current === card) show(card, 'in-book');
-		done?.();
 		try {
 			for (const x of changed) if (x.next) local.need({tr: noteKey(tr), b, c, v: x.v, off: true}); // (corrected: a flag kept on this device is answered)
 			if (isMine(tr)) return toast('Saved on this device');
 			for (const x of changed) if (x.same) await social.post('review', {edit: x.same.id, ok: true});
 			for (const x of changed) if (x.next || x.had) await social.post('edit', {b, c, v: x.v, tr: noteKey(tr), text: x.next || '', name: myName()});
 			toast(social.shared() ? 'Saved, and sent for the translators' : 'Saved on this device');
-		} catch (e) { toast('Saved here; couldn’t send it: ' + e.message) }
+		} catch (e) { toast('Saved here; couldn’t send it: ' + e.message) } finally { done?.() }
 	};
 }
 async function share(card) {
