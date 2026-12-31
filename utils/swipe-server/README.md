@@ -115,6 +115,10 @@ curl -s https://peakslab-swipe.<you>.workers.dev/v1/edits?tr=km-ulb > km-ulb-edi
 npx wrangler r2 object get peakslab-swipe-audio/km-ulb/gen/1/1/verse-....webm --remote --file 1.webm
 ```
 
+What's posted is CC0, except what's made from a CC BY-SA 4.0 Bible (km-ulb, for one): its corrections, recordings and
+the translations begun from it are CC BY-SA 4.0. Publish those with that license, the Bible's credit (its
+description in files.json) and a note of what's changed.
+
 ## Emails to reset a password
 
 Sent with [Resend](https://resend.com) (free: 100 a day). Add your domain there, put the DNS records it shows at your

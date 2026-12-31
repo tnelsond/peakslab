@@ -1467,7 +1467,7 @@ const loadScript = src => loadScript[src] ||= new Promise((res, rej) => {
 });
 // Sign in, with Google or a name and password: true once you are, false if you close it
 // What you post is everyone's: said where you sign in
-const PUBLIC = 'Everything you post here (comments, recordings, corrections, taggings and translations) is dedicated to the public domain (CC0), so that Bible resources can be free for anyone, in any language, to use and share.';
+const PUBLIC = 'Everything you post here (comments, recordings, corrections, taggings and translations) is dedicated to the public domain (CC0), so that Bible resources can be free for anyone, in any language, to use and share. What’s made from a CC BY-SA 4.0 Bible (like the ULB) is CC BY-SA 4.0 instead.';
 function signIn() {
 	return new Promise(res => {
 		let done = false;
@@ -4344,6 +4344,7 @@ async function openSettings() {
 		<p class="legend">Shown together, in this order: the first is the one you read and listen to. What you work on under Create is chosen there.</p>
 		<input type="search" class="trq" id="trq" placeholder="Add a Bible: a language, a name" autocomplete="off">
 		<div class="rows" id="found"></div>
+		<details class="lang"><summary>Credits and licenses</summary><div id="creds" translate="no"></div></details>
 		<button class="btn" id="mineNew">+ Open a file of your own</button>
 		<p class="legend"><span>A Bible or a commentary made for PeakSlab (.peak or .peak.m77). It stays on this device: nobody else sees it.</span> <a href="/peakgen.html" target="_blank">Make one</a></p>
 		<button class="btn" id="collabNew">+ Start an open translation</button>
@@ -4390,6 +4391,8 @@ async function openSettings() {
 	const DEL = '<button class="del" title="Delete it from this device">🗑</button>';
 	const drawChips = () => {
 		s.querySelector('#mine').innerHTML = trs.map((p, i) => row(p, `${collabs.some(x => x.id === p) ? '<button class="co" title="Its name, references, who can edit it">⚙</button>' : ''}${i ? '<button class="up" title="Move up">↑</button>' : ''}<button class="rm" title="Remove">×</button>`, ' on').replace('<span class="nm">', `<span class="ord">${i + 1}</span><span class="nm">`)).join('') || '<p class="legend">Pick at least one</p>';
+		// (whose each is, its license and what's changed: its description; an open translation's, the Bible it began as)
+		s.querySelector('#creds').innerHTML = [...new Set(trs.map(p => { const x = collabs.find(x => x.id === p); return x?.full ? x.base : p }))].map(p => bibles.find(d => d[0] === p && !isMine(p))).filter(Boolean).map(d => `<p class="legend">${d[2]}</p>`).join('');
 		const q = norm(s.querySelector('#trq').value), mineL = myLangs();
 		const all = [...bibles.map(d => d[0]).filter(isMine), ORIGINAL, ...bibles.map(d => d[0]).filter(p => !isMine(p)), ...collabs.map(x => x.id)].filter(p => !trs.includes(p));
 		const hit = p => { const [n, sub] = info(p); return norm(`${n} ${sub} ${p}`).includes(q) };
