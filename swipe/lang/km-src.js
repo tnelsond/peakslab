@@ -156,8 +156,7 @@ i18n.add({
 	'Load the {x} commentaries? Their notes show in the comments on each verse. They download once, then work offline. (Settings → {y} to change it later.)': 'ផ្ទុកសេចក្តីអធិប្បាយភាសា{x}? កំណត់ចំណាំរបស់វាបង្ហាញក្នុងមតិលើខនីមួយៗ។ វាទាញយកម្តង រួចដំណើរការដោយគ្មានអ៊ីនធឺណិត។ (ការកំណត់ → {y} ដើម្បីប្តូរពេលក្រោយ។)',
 	'Khmer': 'ខ្មែរ', 'English': 'អង់គ្លេស', '🇰🇭 Khmer': '🇰🇭 ខ្មែរ', '🇺🇸 English': '🇺🇸 អង់គ្លេស',
 	'Downloading {x} ({n} MB, once)…': 'កំពុងទាញយក {x} ({n} MB ម្តងប៉ុណ្ណោះ)…', 'Loading…': 'កំពុងផ្ទុក…', 'Downloading {x}…': 'កំពុងទាញយក {x}…',
-	'The rest of the Bible is still downloading…': 'ផ្នែកដែលនៅសល់នៃព្រះគម្ពីរកំពុងទាញយកនៅឡើយ…', 'Not loaded yet: the connection is slow, or there’s none': 'មិនទាន់ផ្ទុកនៅឡើយ៖ អ៊ីនធឺណិតយឺត ឬគ្មាន',
-	'The rest of the Bible isn’t downloaded yet: are you offline?': 'ផ្នែកដែលនៅសល់នៃព្រះគម្ពីរមិនទាន់ទាញយកនៅឡើយ៖ តើអ្នកគ្មានអ៊ីនធឺណិតឬ?',
+	'Not loaded yet: the connection is slow, or there’s none': 'មិនទាន់ផ្ទុកនៅឡើយ៖ អ៊ីនធឺណិតយឺត ឬគ្មាន',
 	// Toasts and errors
 	'Copied': 'បានចម្លង', 'Something went wrong: {x}': 'មានបញ្ហា៖ {x}', 'Couldn\'t open the Bible: {x}': 'មិនអាចបើកព្រះគម្ពីរបាន៖ {x}',
 	'Couldn’t save it: {x}': 'មិនអាចរក្សាទុកបាន៖ {x}', 'Couldn’t send it: {x}': 'មិនអាចផ្ញើបាន៖ {x}', 'Couldn’t load them: {x}': 'មិនអាចផ្ទុកបាន៖ {x}',

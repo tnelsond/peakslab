@@ -173,10 +173,9 @@ const stripTags = s => String(s || '').replace(/<[^>]*>/g, '');
 const REF = /^([0-9a-z]{3}) (\d+)\.(\d+)/;
 
 // ---- A Bible text: which verses it has, a chapter's verses ----
-// (have: its first verses, {line: its body}, on a first visit, before the file itself is here: did null till then. See startText)
 class Text {
-	constructor(path, did, heads, have) {
-		this.path = path; this.did = did; this.have = have; this.chapters = new Map(); this.books = new Map(); this.cache = new Map(); this.names = {};
+	constructor(path, did, heads) {
+		this.path = path; this.did = did; this.chapters = new Map(); this.books = new Map(); this.cache = new Map(); this.names = {};
 		heads.forEach((h, i) => {
 			const m = REF.exec(h); if (!m) return;
 			const k = m[1] + ' ' + +m[2];
@@ -185,19 +184,10 @@ class Text {
 		});
 		for (const cs of this.books.values()) cs.sort((a, b) => a - b);
 	}
-	async lines(is) {
-		if (this.have && is.every(i => i in this.have)) return is.map(i => ({body: this.have[i]}));
-		if (this.did == null) {
-			const t = setTimeout(() => toast('The rest of the Bible is still downloading…'), 400);
-			this.did = await engine.open(this.path); clearTimeout(t);
-			if (this.did == null) throw new Error('The rest of the Bible isn’t downloaded yet: are you offline?');
-		}
-		return engine.render(this.did, is);
-	}
 	// Every book's name in this translation (from its first verse's title: "លោកុប្បត្តិ 1:1")
 	async loadNames() {
 		const bs = [...this.books.keys()], lines = bs.map(b => this.chapters.get(b + ' ' + this.books.get(b)[0])[0][1]);
-		(await this.lines(lines)).forEach((e, i) => {
+		(await engine.render(this.did, lines)).forEach((e, i) => {
 			const f = e?.body.split('\t');
 			if (f?.length > 1) this.names[bs[i]] = stripTags(f[0]).replace(/\s*\d+\s*:\s*[\d\-–]+\s*$/, '').trim();
 		});
@@ -207,7 +197,7 @@ class Text {
 		const k = b + ' ' + c;
 		if (!this.cache.has(k)) this.cache.set(k, (async () => {
 			const vs = this.chapters.get(k) || [];
-			const es = await this.lines(vs.map(v => v[1]));
+			const es = await engine.render(this.did, vs.map(v => v[1]));
 			const out = new Map();
 			es.forEach((e, i) => {
 				if (!e) return;
@@ -361,7 +351,6 @@ async function openText(path) {
 	}
 	const did = await engine.open(path); if (did == null) return null;
 	if (!texts.has(path)) { const t = new Text(path, did, await engine.heads(did)); await t.loadNames().catch(() => {}); texts.set(path, t) }
-	texts.get(path).did ??= did; // (its start was here first)
 	return texts.get(path);
 }
 async function openNotes(path) {
@@ -4505,7 +4494,6 @@ const onDevice = async p => p === ORIGINAL ? (await Promise.all([ORIG.ot, ORIG.n
 async function loadTexts(booting) {
 	langNames = Object.fromEntries(Object.entries((await engine.files.catch(() => null))?.abbr || {}).map(([l, a]) => [a[0], l[0].toUpperCase() + l.slice(1).replace(/-/g, ' ')]));
 	const ps = allTexts(), here = await Promise.all(ps.map(onDevice));
-	if (booting && !here.includes(true)) await startText(S.trs[0]).catch(e => console.warn('Its start:', e));
 	const opening = ps.map(p => openText(p).catch(e => { console.warn(p, e); return null }));
 	await Promise.all(opening.filter((_, i) => here[i] || (ps[i] === work() && (!booting || CREATE[S.view]))));
 	if (!activeTexts().length) await Promise.any(opening.map(async o => { if (!await o) throw 0 })).catch(() => {}); // (the first there is)
@@ -4522,19 +4510,6 @@ async function openWork() { toast(`Downloading ${label(work())}…`); await open
 // The card you're reading, as it is now (not while you're doing something with it: the next one then)
 function redraw() {
 	if (current?.kind === 'passage' && !current.rec && !CREATE[S.view] && !busy && !hlMode && !speech.on && !document.querySelector('.sheet-bg, #palace')) show(current, 'stay').catch(e => console.warn(e));
-}
-// A first visit: a Bible's first chapters, and which verses it has (swipe/start/, utils/swipestart.mjs), a hundredth of
-// it, to read from while it's downloaded. Not if you're further on than they go
-const STARTS = [...DEFAULT_TRS, 'khmer/bible/text/km-ulb.peak.m77'];
-async function startText(path) {
-	if (!STARTS.includes(path) || CREATE[S.view]) return;
-	const ts = await engine.ts(path), r = await fetch(`/swipe/start/${noteKey(path)}.json?v=${ts}`, {signal: AbortSignal.timeout(10e3)}), j = r.ok && await r.json();
-	if (!j || j.ts !== ts) return; // (of another version of it)
-	const heads = [];
-	for (const [k, a, n] of j.outline) for (const [v, i] of n ? Array.from({length: n}, (_, i) => [i + 1, a + i]) : a) heads[i] = `${k}.${v}`;
-	const t = new Text(path, null, Array.from(heads, h => h || ''), j.lines), at = S.readAt;
-	t.names = j.names;
-	if (!at || t.chapters.get(`${at.b} ${at.c}`)?.every(([, i]) => i in j.lines)) texts.set(path, t);
 }
 
 // Settings changed: load what's new, the card drawn again
