@@ -15,8 +15,9 @@ const Palace = (() => {
 	// ---- Materials (the shader's) ----
 	const PLAIN = 0, BLOCK = 1, TILE = 2, PLANK = 3, SOFT = 4, WATER = 5, FIRE = 6, SKY = 7, MARBLE = 8, CLOTH = 9, GOLD = 10, DOOR = 11, GLOW = 12, STILL = 13, REED = 14, HERRING = 16, GLASS = 17, STARRY = 18, PAPERED = 19, HEXA = 20, BRICK = 21, CHECKS = 22, COAT = 15, COATED = 1 << 24; // (STILL: water in something, without WATER's waves; COAT: a pet's, whatever is of a colour with COATED in it)
 	const VS = `#version 300 es
-layout(location=0) in vec3 a; layout(location=1) in vec4 b; uniform mat4 V; uniform vec4 o, mv, pet; out vec3 p, r; out vec3 c; flat out int m;
-void main() { r = (a - vec3(0, pet.x, 0)) * pet.y; p = vec3(mv.z * a.x + mv.w * a.z + mv.x, a.y, mv.z * a.z - mv.w * a.x + mv.y); c = b.rgb * b.rgb; m = int(b.a * 255. + .5); vec3 q = p; if (m == 5) q.y += .03 * sin(o.x * 1.3 + a.x * 2. + a.z * 1.7); gl_Position = V * vec4(q, 1); }`; // (mv: what's carried, or a pet: where, and its turn's cos and sin; r: on the pet itself: pet: how far off the ground, 1 over its size, its own number, its pattern)
+layout(location=0) in vec3 a; layout(location=1) in vec4 b; uniform mat4 V; uniform vec4 o, mv, pet, nk; out vec3 p, r; out vec3 c; flat out int m;
+void main() { r = (a - vec3(0, pet.x, 0)) * pet.y; vec3 h = a; if (nk.x != 0.) { float t = nk.x * smoothstep(nk.y, nk.z, a.z) * smoothstep(nk.w - .12 / pet.y, nk.w, a.y), z = a.z - nk.y; h.x = cos(t) * a.x + sin(t) * z; h.z = nk.y + cos(t) * z - sin(t) * a.x; }
+	p = vec3(mv.z * h.x + mv.w * h.z + mv.x, h.y, mv.z * h.z - mv.w * h.x + mv.y); c = b.rgb * b.rgb; m = int(b.a * 255. + .5); vec3 q = p; if (m == 5) q.y += .03 * sin(o.x * 1.3 + a.x * 2. + a.z * 1.7); gl_Position = V * vec4(q, 1); }`; // (mv: what's carried, or a pet: where, and its turn's cos and sin; r: on the pet itself: pet: how far off the ground, 1 over its size, its own number, its pattern; nk: how far its head's turned, from where to where along it its neck is, and above what)
 	// (colours squared going in, square rooted going out: near enough to linear light)
 	const FS = `#version 300 es
 precision highp float;
@@ -2295,6 +2296,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			else if (body === 'sea') leviathan(look_, o);
 			else lizard(look_);
 		});
+		const {neck, face, mouth, hr} = look_.A; coat.nk = [neck[2] - .5 * (face[2] - neck[2]), face[2], Math.min(neck[1], mouth[1]) - hr * .6 + lift / s].map(v => v * s);
 		return coat;
 	}
 	// What only the rare ones have
@@ -2336,6 +2338,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const flames = ([x, y, z], k, t) => { for (let i = 0; i < 4; i++) { const f = (t * 1.7 + i / 4) % 1, r = (.02 + .05 * f) * k * (1 - f * .5); ball(x + Math.sin(i * 9 + t * 5) * .03 * f, y + .07 * f * f, z + .3 * f * k, r, [0xfff0a0, 0xffb030, 0xff6a1c, 0xd8401c][f * 4 | 0], STILL, undefined, undefined, 4) } };
 	// What its food's animals have given it, each as big as there's been of them. A: where its parts are
 	function grown(A, q) {
+		q.A = A;
 		RARE[q.k]?.(A, q);
 		if (GOODS[q.hat]) at(A.head[0], A.head[1] + A.hr * .3, A.head[2] - A.hr * .1, 0, A.hr * 1.15, GOODS[q.hat][3], -.1);
 		const {g, cs, k} = q, [, b, c, d] = cs, {hr, l, r, y} = A, [, hy, hz] = A.head, horned = ['O', 'G', 'D'].filter(x => g(x) && !({ox: 'O', goat: 'G', deer: 'D'}[k] === x)).sort((x, z) => g(z) - g(x))[0], bone = 0xd8c8a4, line_ = (ps, w, c, n = 4) => rods(ps, w, c, PLAIN, 0, n);
@@ -2552,13 +2555,18 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				const a = Math.random() * 6.3, to = !you && d < 7 && !h?.shy && Math.random() < .9 / near; [o.gx, o.gz] = to ? forward(Math.random() - .5, near) : [(you ? o.x : o.hx) + Math.cos(a) * 1.6, (you ? o.z : o.hz) + Math.sin(a) * 1.6];
 				if (!to && Math.hypot(o.gx - x, o.gz - z) < 1.3) { o.gx = o.x; o.gz = o.z } o.next = t + (4000 + Math.random() * 11000) / busy;
 			}
-			const dx = o.gx - o.x, dz = o.gz - o.z, g = Math.hypot(dx, dz), to = g > .12 ? Math.atan2(dx, dz) : d < 6 ? Math.atan2(x - o.x, z - o.z) : o.ry, a = Math.atan2(Math.sin(to - o.ry), Math.cos(to - o.ry));
-			o.ry += a * Math.min(1, dt * (g > .12 ? 9 : 3));
+			// (near you and standing: its side a little to you, its head turned to look; now and then it shifts, to more or less, or the other side)
+			const side_ = () => (Math.random() < .5 ? -1 : 1) * (.4 + Math.random() * .55), you_ = Math.atan2(x - o.x, z - o.z);
+			if (t > (o.shift ||= t + 3000) && !still.matches) { o.shift = t + (3500 + Math.random() * 7000) / Math.sqrt(busy); o.lean = Math.random() < .35 ? side_() : Math.sign(o.lean || 1) * (.4 + Math.random() * .55); o.away = Math.random() < .2 ? (Math.random() - .5) * 1.2 : 0 }
+			const dx = o.gx - o.x, dz = o.gz - o.z, g = Math.hypot(dx, dz), to = g > .12 ? Math.atan2(dx, dz) : d < 6 ? you_ + (o.lean ||= side_()) : o.ry, a = Math.atan2(Math.sin(to - o.ry), Math.cos(to - o.ry));
+			o.ry += a * Math.min(1, dt * (g > .12 ? 9 : 2.2));
+			const see_ = g > .12 || d > 6 ? 0 : Math.max(-.85, Math.min(.85, .9 * Math.atan2(Math.sin(you_ - o.ry), Math.cos(you_ - o.ry)) + (o.away || 0))), n_ = see_ - (o.neck || 0);
+			o.neck = (o.neck || 0) + n_ * Math.min(1, dt * 4); if (Math.abs(n_) > .03) stir = t + 200;
 			if (g > .12) {
 				const v = Math.min(you && d > far ? 7 : .7 + .35 * busy, g * 2.5 + .3), px = o.x, pz = o.z; o.x += dx / g * v * dt; o.z += dz / g * v * dt; nudge(o);
 				if (Math.hypot(o.x - px, o.z - pz) < v * dt * .3) { o.gx = o.x; o.gz = o.z } // (something's in the way)
 				o.go = Math.min(1, v / 1.5); o.walk += v * dt * 7; stir = t + 200;
-			} else if (Math.abs(a) > .05) stir = t + 200;
+			} else if (Math.abs(a) > .05) { stir = t + 200; if (PETS[o.look.k][1] !== 'bird') { o.go = Math.min(.45, Math.abs(a)); o.walk += dt * 6 } } // (it steps round)
 			o.hot.x = o.x; o.hot.z = o.z;
 			if (!guest && o.p.name && d < 7 && !document.querySelector('.sheet-bg') && t > (o.chat ||= t + 20000)) { o.chat = t + (90 - 70 * talk(o.p)) * (600 + Math.random() * 800) / temper(o.p)[5]; if (!o.say) speak(o.p) }
 		}
@@ -2588,11 +2596,11 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		}
 		gl.bindVertexArray(pva); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.DYNAMIC_DRAW);
 		for (const [o, from, n, coat] of parts) {
-			gl.uniform4f(u.mv, o.x, o.z, Math.cos(o.ry), Math.sin(o.ry));
+			gl.uniform4f(u.mv, o.x, o.z, Math.cos(o.ry), Math.sin(o.ry)); gl.uniform4f(u.nk, coat && o.mode !== 'sleep' && !o.how?.weak && o.neck || 0, ...(coat?.nk || [0, 1, 0]));
 			if (coat) { gl.uniform4f(u.pet, y + coat.lift, 1 / coat.s, coat.sd * 40, coat.pt); gl.uniform4fv(u.pw, coat.w); gl.uniform4fv(u.pj, coat.f); gl.uniform1f(u.ph, coat.h); gl.uniform1f(u.pb, coat.lum); gl.uniform3fv(u['ct[0]'], coat.c) }
 			gl.drawArrays(gl.TRIANGLES, from, n);
 		}
-		gl.uniform4f(u.mv, 0, 0, 1, 0);
+		gl.uniform4f(u.mv, 0, 0, 1, 0); gl.uniform4f(u.nk, 0, 0, 1, 0);
 	}
 	// What it says, over its head
 	function bubble(o, text) { o.say = {text, till: performance.now() + 2200 + text.length * 55}; wake() }
