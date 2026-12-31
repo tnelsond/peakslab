@@ -100,6 +100,7 @@ This project uses the following libraries:
 
 The dictionaries, Bibles and recordings aren't under the GPL3: each has its own license, in its description. Among them:
 - The Unlocked Literal Bibles (`*-ulb`, `*-ulbs`, `*-ULB`: Khmer, Lao, Nepali, Spanish, English), by Wycliffe Associates and Door43 World Missions Community, are <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>, and so is what's made from them: our corrected texts, the Khmer recording (`km-ulb-thearith-*`), and the corrections, recordings and translations made from them in Swipe.
+- The Bible Translation Words (`*-bibleword`, `*-biblewords`), by Door43 World Missions Community, Wycliffe Associates and their translators, are CC BY-SA 4.0 too.
 - The Berean Standard Bible (`en-bsb`) and Bob Souer's reading of it (`en-bsb-souer-*`) are <a href="https://berean.bible/terms.htm">public domain</a>.
 
 ## Design Goals
