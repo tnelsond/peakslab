@@ -1940,7 +1940,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 				const had = new Set(Object.keys(buys())); spend({i: id, cost: p});
 				if (id[0] === 'z') { keep(); if (place_.key === id.slice(2)) redraw(); toast('The room’s bigger now'); const t = s.querySelector('.sheet-body'), y = t.scrollTop; draw(); t.scrollTop = y; return }
 				if (/^[ioy]\./.test(id)) { const key = own('shop').find(x => !had.has(x.key.split(' ')[1])).key; K().bag.push(key); keep(); s.close(); lift(key, true); hud(); return wake() }
-				if (id[0] === 'e') { layRare(id.slice(2)); s.close(); toast('Your egg’s in the great hall'); return place_.key === 'hall' ? redraw() : go('hall') }
+				if (id.startsWith('e.')) { layRare(id.slice(2)); s.close(); toast('Your egg’s in the great hall'); return place_.key === 'hall' ? redraw() : go('hall') }
 				if (id[0] === 'h') { const ps = pets().filter(p => p.born && !died(p)); if (ps.length === 1 && !ps[0].hat) wear(ps[0].id, id); else toast(ps.length ? 'Choose who wears it: look at a pet, and Feed it' : 'It’s there for when you have a pet'); return draw() }
 				toast(id[0] === 't' ? 'Look at an instrument to play it' : 'It’s in Decorate, for any room'); draw();
 			});
@@ -2151,7 +2151,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// (the lab: a pretend pet, its clock (skew) and what it's been fed (t) set by hand)
 	let lab = null;
 	const PS = () => lab || S, clock = () => Date.now() + (lab?.skew || 0), savePets = () => { if (!lab) { persist(); keep() } };
-	const allPets = () => Object.entries(PS().pets || {}).map(([id, p]) => ({id, ...p})).sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
+	// (an edging bought in the shop was an egg too once, of no animal there is: 'edge.lamps', 'ge.lamps'. It's one now, the same on every device)
+	const kindOf = (id, {k, got}) => { if (Object.hasOwn(PETS, k ?? '')) return k; const ks = [...new Set(NESTS.flat())]; return ks[chance(`${id} ${got}`) * ks.length | 0] };
+	const allPets = () => Object.entries(PS().pets || {}).map(([id, p]) => ({id, ...p, k: kindOf(id, p)})).sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1));
 	const pets = () => allPets().filter(p => !p.gave); // (gave: when you gave it to a friend)
 	const setPet = (id, o) => { const P = PS().pets ||= {}; P[id] = {...P[id], ...o, ts: Date.now()}; savePets() };
 	const yours = () => pets().filter(p => p.born && !died(p)).sort((a, b) => (b.on || 0) - (a.on || 0))[0]; // (the one that comes along)
@@ -2366,7 +2368,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			return;
 		}
 		if (demo && !lab) return;
-		for (const p of pets()) {
+		for (const p of pets()) try { // (one that can't be shown: the others, and the room, without it)
 			if (!p.born) {
 				const nest = nestOf(p); if (nest.at !== P.key || carry?.key === 'egg ' + p.id) continue;
 				const {x: px, z: pz} = nest, ready = clock() >= p.hatch, o = add({p, egg: true, ready, x: px, z: pz, ry: nest.r}, {...eggHot(p.hatch), verb: ready ? 'See what it is' : 'Keep it warm', act: () => ready || clock() >= p.hatch ? hatch(p) : cosy(o), alt: ['Move it', () => pickUp('egg ' + p.id)], ...(!ready && !lab && {more: ['Give it to a friend', () => giveAway(petGift(p))]})});
@@ -2376,7 +2378,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			const [at_, mode] = haunt(p); if (at_ !== 'you' && at_ !== P.key) continue;
 			const o = add(put(p, mode), {name: p.name || PETS[p.k][0], verb: p.name ? 'Pet it' : 'Name it', act: () => p.name ? petIt(p.id) : nameIt(p), alt: ['Feed it', () => openPet(p.id)]});
 			nudge(o); refresh(o);
-		}
+		} catch (e) { console.error('A pet:', p.id, e) }
 	}
 	// ---- What it's like: each has a temper of its own, and is about the palace as it likes: with you, in the hall, in the rooms
 	// of the books it's been fed, or where you feed it; which, by the time of day; asleep at night (some, by day). Every 3
@@ -2461,7 +2463,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	}
 	function nameIt(p) {
 		document.exitPointerLock?.();
-		const s = sheet(p.name ? 'Its name' : `It’s a${/^[aeiou]/i.test(PETS[p.k][0]) ? 'n' : ''} ${i18n.tr(PETS[p.k][0]).toLowerCase()}!`, `<p class="legend">${p.name ? '' : 'What will you call it?'}</p><div class="row"><input type="text" id="pn" maxlength="24" value="${esc(p.name || '')}" placeholder="Its name"><button class="btn">Name it</button></div>`, {peek: true});
+		const s = sheet(p.name ? 'Its name' : `It’s a${/^([aeio]|u(?!ni))/i.test(PETS[p.k][0]) ? 'n' : ''} ${i18n.tr(PETS[p.k][0]).toLowerCase()}!`, `<p class="legend">${p.name ? '' : 'What will you call it?'}</p><div class="row"><input type="text" id="pn" maxlength="24" value="${esc(p.name || '')}" placeholder="Its name"><button class="btn">Name it</button></div>`, {peek: true});
 		const i = s.querySelector('#pn'), ok = () => { const n = i.value.replace(/\s+/g, ' ').trim(); if (!n) return i.focus(); setPet(p.id, {name: n}); s.close(); enter(place_.key, null, true); joy(2000, p.id) };
 		s.querySelector('.btn').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') ok(); e.stopPropagation() }; i.focus();
 	}
@@ -2732,7 +2734,11 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		cv.addEventListener('webglcontextlost', e => { e.preventDefault(); cancelAnimationFrame(raf); clearTimeout(rest); raf = rest = 0 }); cv.addEventListener('webglcontextrestored', () => { if (el) { setup(); enter(place_.key, null, true) } });
 		setup(); bind(cv); tilt(true); tiltBtn();
 		if (fresh) liftNew();
-		enter(key); q$('.veil').style.opacity = 0;
+		try { enter(key) } catch (e) { // (something in that room it can't show: the hall, else out again, so that it can be opened again, or a friend's)
+			console.error(e);
+			try { if (key === 'hall') throw e; enter(key = 'hall') } catch (x) { try { close() } catch (y) { el?.remove(); el = place_ = guest = null } throw x }
+		}
+		q$('.veil').style.opacity = 0;
 		arrive(); publish(); if (opts.lab || opts.shop) openLab(); if (opts.shop) { document.querySelector('.sheet-bg')?.close?.(); openShop() }
 		if (!demo && !guest) pastDeeds().catch(e => console.warn('What you’d done before:', e));
 		if (!mineShown()) petNews(); // (else once it's known what friends have fed them)
