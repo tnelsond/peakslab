@@ -155,13 +155,13 @@ async function install() {
   await cache.put('/files.json', filesJson(text, etag, files));
   // Only what was already cached is kept: current copies carried forward,
   // outdated core files downloaded again (the app must stay available
-  // offline). A file that can't be had doesn't stop the install: it's
-  // fetched when next requested.
+  // offline: one that can't be had, and this worker isn't installed; the
+  // old one goes on with its own, and the browser tries again).
   const core = coreOf(data);
   await Promise.all([...files].filter(([p]) => p !== '/files.json').map(async ([p, ts]) => {
     const r = await freshIn(old, p, ts).catch(() => null);
     if (r) await cache.put(p, r);
-    else if (core.includes(p) && await freshIn(old, p).catch(() => null)) await fetchInto(p, ts, cache);
+    else if (core.includes(p) && await freshIn(old, p).catch(() => null) && !await fetchInto(p, ts, cache)) throw new Error(`${p}: couldn't be downloaded`);
   }));
   // Files cached but not listed (icons, ...), else they'd be lost
   const done = new Set();
@@ -185,10 +185,10 @@ async function install() {
 
 // One file into the cache, tagged with its timestamp; once more if the
 // network failed (not for a 404: it won't appear)
-async function fetchInto(path, ts, cache, force) {
+async function fetchInto(path, ts, cache, force, priority = 'auto') {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch(force ? `${path}?v=${ts}&f=${force}` : versioned(path, ts), {cache: force ? 'reload' : 'no-cache'});
+      const res = await fetch(force ? `${path}?v=${ts}&f=${force}` : versioned(path, ts), {cache: force ? 'reload' : 'no-cache', priority, signal: AbortSignal.timeout(priority === 'low' ? 600e3 : 120e3)}); // (one that stalls doesn't hold up all the others)
       if (!res.ok || outdated(res, ts)) return false;
       await cache.put(path, await tagged(res, ts));
       return true;
@@ -222,7 +222,7 @@ async function keepNow(paths) {
     const r = await cache.match(p);
     if (!r || tsOf(r) < files.get(p)) jobs.push(p);
   }
-  const worker = async () => { for (let p; (p = jobs.shift());) await fetchInto(p, files.get(p), cache); };
+  const worker = async () => { for (let p; (p = jobs.shift());) await fetchInto(p, files.get(p), cache, 0, 'low'); }; // (after what the page asks for)
   await Promise.all([worker(), worker()]);
 }
 
@@ -274,8 +274,11 @@ async function checkFilesNow() {
   const stale = async p => { const r = await cache.match(p); return r && tsOf(r) < map.get(p); };
   const core = coreOf(data);
   const fresh = (await Promise.all(core.map(async p => await stale(p) && p))).filter(Boolean);
-  const ok = await Promise.all(fresh.map(p => fetchInto(p, map.get(p), cache)));
+  // (all of them first, then all kept: a page is never half the old app and half the new, however slowly they come)
+  const next = new Map(), into = {put: async (p, r) => { next.set(p, r); }};
+  const ok = await Promise.all(fresh.map(p => fetchInto(p, map.get(p), into)));
   if (ok.includes(false)) throw new Error('core files could not be downloaded');
+  await Promise.all([...next].map(([p, r]) => cache.put(p, r)));
   if (fresh.length) await appUpdated(cache);
   const shell = await cache.match('/404.html');
   if (shell) await cache.put('/', shell);
@@ -290,7 +293,7 @@ async function checkFilesNow() {
   //    served until then), two at a time
   const jobs = [];
   for (const p of map.keys()) if (!core.includes(p) && p !== '/files.json' && await stale(p)) jobs.push(p);
-  const worker = async () => { for (let p; (p = jobs.shift());) await fetchInto(p, map.get(p), cache); };
+  const worker = async () => { for (let p; (p = jobs.shift());) await fetchInto(p, map.get(p), cache, 0, 'low'); };
   await Promise.all([worker(), worker()]);
 }
 

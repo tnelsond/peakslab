@@ -95,7 +95,7 @@ const allTexts = () => [...new Set([...S.trs, work()])];
 // ---- The engine (peakworker.js): load a file, its headwords, its entries ----
 const engine = (() => {
 	const worker = new Worker('/peakworker.js', {name: JSON.stringify(allTexts().flatMap(filesOf))}); // (its name: what to read from the cache early)
-	const files = fetch('/files.json', {cache: 'no-cache'}).then(r => r.json()).then(f => { f.dicts.push(...Object.keys(S.mine || {}).map(p => mineEntry(p))); return f }); // (and your own files)
+	const files = (window.FILES || fetch('/files.json', {cache: 'no-cache'})).then(r => r.json()).then(f => { f.dicts.push(...Object.keys(S.mine || {}).map(p => mineEntry(p))); return f }); // (and your own files)
 	const entry = async path => (await files).dicts.find(d => d[0] === path);
 	const ts = async path => { const f = await files; return ((f.dicts.find(d => d[0] === path) || f.core.find(c => c[0] === path)) || [])[1] || 0 };
 	const paths = [], ready = [], dids = new Map(), waits = new Map();
@@ -173,9 +173,10 @@ const stripTags = s => String(s || '').replace(/<[^>]*>/g, '');
 const REF = /^([0-9a-z]{3}) (\d+)\.(\d+)/;
 
 // ---- A Bible text: which verses it has, a chapter's verses ----
+// (have: its first verses, {line: its body}, on a first visit, before the file itself is here: did null till then. See startText)
 class Text {
-	constructor(path, did, heads) {
-		this.path = path; this.did = did; this.chapters = new Map(); this.books = new Map(); this.cache = new Map(); this.names = {};
+	constructor(path, did, heads, have) {
+		this.path = path; this.did = did; this.have = have; this.chapters = new Map(); this.books = new Map(); this.cache = new Map(); this.names = {};
 		heads.forEach((h, i) => {
 			const m = REF.exec(h); if (!m) return;
 			const k = m[1] + ' ' + +m[2];
@@ -184,10 +185,19 @@ class Text {
 		});
 		for (const cs of this.books.values()) cs.sort((a, b) => a - b);
 	}
+	async lines(is) {
+		if (this.have && is.every(i => i in this.have)) return is.map(i => ({body: this.have[i]}));
+		if (this.did == null) {
+			const t = setTimeout(() => toast('The rest of the Bible is still downloading…'), 400);
+			this.did = await engine.open(this.path); clearTimeout(t);
+			if (this.did == null) throw new Error('The rest of the Bible isn’t downloaded yet: are you offline?');
+		}
+		return engine.render(this.did, is);
+	}
 	// Every book's name in this translation (from its first verse's title: "លោកុប្បត្តិ 1:1")
 	async loadNames() {
 		const bs = [...this.books.keys()], lines = bs.map(b => this.chapters.get(b + ' ' + this.books.get(b)[0])[0][1]);
-		(await engine.render(this.did, lines)).forEach((e, i) => {
+		(await this.lines(lines)).forEach((e, i) => {
 			const f = e?.body.split('\t');
 			if (f?.length > 1) this.names[bs[i]] = stripTags(f[0]).replace(/\s*\d+\s*:\s*[\d\-–]+\s*$/, '').trim();
 		});
@@ -197,7 +207,7 @@ class Text {
 		const k = b + ' ' + c;
 		if (!this.cache.has(k)) this.cache.set(k, (async () => {
 			const vs = this.chapters.get(k) || [];
-			const es = await engine.render(this.did, vs.map(v => v[1]));
+			const es = await this.lines(vs.map(v => v[1]));
 			const out = new Map();
 			es.forEach((e, i) => {
 				if (!e) return;
@@ -207,7 +217,7 @@ class Text {
 				out.set(vs[i][0], {para: /^\s*¶/.test(stripTags(raw)), text, raw, strongs, html: verseHtml(text, langOf(this.path), null, strongs)});
 			});
 			return out;
-		})());
+		})().catch(e => { this.cache.delete(k); throw e })); // (not got: tried again)
 		return this.cache.get(k);
 	}
 }
@@ -228,11 +238,12 @@ const firstText = (d, tr, v, text) => ({up: 0, down: 0, vote: null, ...d.origs?.
 class Collab {
 	constructor(path, base, full) { Object.assign(this, {path, base, full, books: base.books, chapters: base.chapters, names: full ? base.names : {}}) }
 	async chapter(b, c) {
-		const [from, d] = await Promise.all([this.base.chapter(b, c), social.chapter(b, c)]), best = new Map(), lang = langOf(this.path);
+		const asked = social.chapter(b, c), [from, d] = await Promise.all([this.base.chapter(b, c), Promise.race([asked, wait(2000).then(() => ({offline: true}))])]), best = new Map(), lang = langOf(this.path);
+		asked.then(x => x !== d && !x.offline && current?.b === b && current.c === c && redraw()).catch(() => {}); // (too slow: drawn again when it's here)
 		if (this.full) for (const o of d.origs || []) if (o.tr === this.path) best.set(o.v, firstText(d, o.tr, o.v, ''));
 		for (const e of d.edits || []) if (e.tr === this.path && e.text) best.set(e.v, [best.get(e.v) || (this.full ? firstText(d, e.tr, e.v, '') : e), e].sort(byVotes)[0]);
 		return new Map([...from].map(([v, x]) => { const text = best.get(v)?.text || ''; return [v, this.full && !text ? x : {para: x.para, text, strongs: null,
-			html: text ? verseHtml(text, lang) : '<span class="missing">Not translated yet: Edit, to translate it</span>'}] }));
+			html: text ? verseHtml(text, lang) : `<span class="missing">${d.offline ? 'Not loaded yet: the connection is slow, or there’s none' : 'Not translated yet: Edit, to translate it'}</span>`}] }));
 	}
 }
 // A verse's text: the markup (word tags, Strong's) out
@@ -350,6 +361,7 @@ async function openText(path) {
 	}
 	const did = await engine.open(path); if (did == null) return null;
 	if (!texts.has(path)) { const t = new Text(path, did, await engine.heads(did)); await t.loadNames().catch(() => {}); texts.set(path, t) }
+	texts.get(path).did ??= did; // (its start was here first)
 	return texts.get(path);
 }
 async function openNotes(path) {
@@ -777,7 +789,7 @@ async function loadRecorded() {
 	const t = texts.get(tr), k = noteKey(tr), any = new Set(), mine = new Set(), others = new Set();
 	const add = (b, c, v1, v2, me, n = 1) => { for (let v = v1; v <= v2; v++) { const x = `${b} ${c}:${v}`; any.add(x); if (me) mine.add(x); if (n > (me ? 1 : 0)) others.add(x) } };
 	if (social.shared()) {
-		const r = await net(`${server()}/v1/recorded?tr=${encodeURIComponent(k)}&d=${S.device}`, {headers: authed()});
+		const r = await net(`${server()}/v1/recorded?tr=${encodeURIComponent(k)}&d=${S.device}`, {quick: () => {}, headers: authed()});
 		if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
 		for (const [b, c, v1, v2, me, n] of await r.json()) add(b, c, v1, v2, me, n);
 	} else for (const x of local.get().recordings || []) if (x.tr === k) add(x.b, x.c, x.v1, x.v2, true);
@@ -824,7 +836,7 @@ async function loadEveryones(kind) {
 	everyones = new Map();
 	const tr = noteKey(proofText()?.path || work());
 	if (kind === 'record' || solo(kind) || !social.shared() || isMine(tr)) return;
-	const done = async tr => { const r = await net(`${server()}/v1/done?what=${kind}&tr=${encodeURIComponent(tr)}`); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json() };
+	const done = async tr => { const r = await net(`${server()}/v1/done?what=${kind}&tr=${encodeURIComponent(tr)}`, {quick: () => {}}); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json() };
 	const was = kind === 'edits' && begunAs(tr), [xs, before] = await Promise.all([done(kind === 'tag' ? noteKey(work()) : tr), was && !isMine(was) ? done(was) : []]);
 	for (const [k, b, c, vs] of [...before.filter(x => x[0] === 'good'), ...xs]) { const o = everyones.get(`${b} ${c}`) || {}; for (const v of vs.split(',')) o[v] = k; everyones.set(`${b} ${c}`, o) }
 }
@@ -853,11 +865,12 @@ async function loadEdits() {
 	const flagged = xs => { const m = new Map(); for (const x of xs.filter(of)) { const k = `${x.tr} ${x.b} ${x.c}:${x.v}`, o = m.get(k); o ? o.needs.push(x) : m.set(k, {...x, needs: [x]}) } const mine = o => o.needs.every(x => x.mine); return [...m.values()].sort((x, y) => mine(x) - mine(y)) };
 	edList = flagged(local.needs());
 	if (!server() || !S.auth) return;
-	const nr = await net(`${server()}/v1/needs?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()}).catch(() => null), needs = nr?.ok ? await nr.json() : [];
-	const r = await net(`${server()}/v1/review?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
-	const j = await r.json().catch(() => ({}));
+	const [nr, r, tr] = await Promise.all([
+		net(`${server()}/v1/needs?tr=${encodeURIComponent(trs)}&d=${S.device}`, {quick: () => {}, headers: authed()}).catch(() => null),
+		net(`${server()}/v1/review?tr=${encodeURIComponent(trs)}&d=${S.device}`, {quick: () => {}, headers: authed()}),
+		net(`${server()}/v1/tagreview?tr=${encodeURIComponent(trs)}&d=${S.device}`, {quick: () => {}, headers: authed()}),
+	]), needs = nr?.ok ? await nr.json() : [], j = await r.json().catch(() => ({}));
 	if (!r.ok) throw new Error(j.error || r.status);
-	const tr = await net(`${server()}/v1/tagreview?tr=${encodeURIComponent(trs)}&d=${S.device}`, {headers: authed()});
 	const tj = tr.ok ? await tr.json() : [];
 	edList = [...tj.map(x => ({...x, tag: true})), ...j].filter(of).concat(flagged([...local.needs(), ...needs]));
 }
@@ -969,9 +982,8 @@ async function openList(m) {
 	if (m === 'review') { reviewList = reviewQueue(); return show(reviewCard(0), 'in-book') }
 	speech.stop(); proofs = [];
 	try {
-		await loadEveryones(m).catch(e => toast('Couldn’t load them: ' + e.message));
-		if (m === 'record') await loadRecorded();
-		else if (m === 'edits') await loadEdits();
+		if (CREATE[m] && !texts.get(work())) await openWork();
+		await Promise.all([loadEveryones(m).catch(e => toast('Couldn’t load them: ' + e.message)), m === 'record' ? loadRecorded() : m === 'edits' && loadEdits()]);
 	} catch (e) { toast('Couldn’t load them: ' + e.message); if (m === 'record') rec = {...rec, list: []}; else edList = []; if (m === 'edits' && /sign in/i.test(e.message)) signOut() }
 	if (S.view === m) show(LISTS[m](0), 'in-book');
 }
@@ -1006,6 +1018,7 @@ async function setView(m, again) {
 	if (CREATE[m]) S.work = work();
 	useTrack(m === 'tag' ? 'tag' : 'read');
 	S.view = m; tabs();
+	if (m === 'tag' && !texts.get(work())) await openWork();
 	if (m === 'tag') await loadEveryones(m).catch(e => toast('Couldn’t load them: ' + e.message)); else everyones = new Map();
 	const r = S.readAt;
 	show(r && has(r.b) ? {...r, kind: 'passage'} : passageCard(journeyBook(), 'Your journey'), 'in-book');
@@ -1046,9 +1059,21 @@ function previousCard(card) {
 // The server's API (utils/swipe-server/worker.js), or the same kept in this browser
 const server = () => (S.server || COMMENTS_SERVER).replace(/\/+$/, '');
 // The comments server, offline too: what it last answered (a GET's) is kept and given when there's no connection
-// (or it doesn't answer in 10 seconds); what you send without one waits in the outbox (social.post)
+// (or it doesn't answer in 10 seconds); what you send without one waits in the outbox (social.post).
+// quick: given after 1.2 seconds already, if there is one (a weak connection never keeps you waiting for what's only
+// extra), and at once for the half minute after that; quick is then called with the answer, still coming (and kept for the next time)
 const NET = 'swipe-net';
-async function net(url, opts = {}) {
+let slowTill = 0;
+async function net(url, {quick, ...opts} = {}) {
+	if (quick) {
+		const asked = net(url, opts), r = await Promise.race([asked, wait(Date.now() < slowTill ? 0 : 1200)]);
+		if (r) return r;
+		slowTill = Date.now() + 30e3;
+		const hit = await caches.open(NET).then(c => c.match(url, {ignoreVary: true})).catch(() => null);
+		if (!hit) return asked;
+		asked.then(quick).catch(() => {});
+		return hit;
+	}
 	const get = !opts.method || opts.method === 'GET';
 	try {
 		const r = await fetch(url, {...opts, signal: AbortSignal.timeout(get ? 10e3 : 60e3)});
@@ -1184,13 +1209,13 @@ const outbox = (() => {
 const social = {
 	cache: new Map(),
 	shared: () => !!server(),
-	async chapter(b, c, fresh) {
+	async chapter(b, c, fresh) { // (fresh: asked again, and waited for; 'soon': asked again, but what's kept will do if it's slow)
 		const k = b + ' ' + c;
 		if (fresh || !this.cache.has(k)) this.cache.set(k, (async () => {
 			if (!server()) return local.chapter(b, c);
 			let d;
 			try {
-				const r = await net(`${server()}/v1/chapter?b=${b}&c=${c}&d=${encodeURIComponent(S.device)}`, {headers: authed()});
+				const r = await net(`${server()}/v1/chapter?b=${b}&c=${c}&d=${encodeURIComponent(S.device)}`, {...(fresh !== true && {quick: () => this.cache.delete(k)}), headers: authed()});
 				if (!r.ok) throw new Error(r.status);
 				d = await r.json();
 			} catch (e) { this.cache.delete(k); d = {comments: [], likes: [], offline: true} }
@@ -1238,19 +1263,19 @@ const social = {
 	},
 	// The server's settings: {google: its Google client id (signing in), or null, names: a name and password will do too}
 	config() {
-		return this._config ||= server() ? net(`${server()}/v1/config`).then(r => r.json()).catch(() => { this._config = null; return {} }) : Promise.resolve({});
+		return this._config ||= server() ? net(`${server()}/v1/config`, {quick: () => {}}).then(r => r.json()).catch(() => { this._config = null; return {} }) : Promise.resolve({});
 	},
 	reset() { this.cache.clear(); this._config = null; bookLikes = null },
 	// The translations made together: [{id, name, lang, base, by, verses, mine}]
 	async collabs() {
 		if (!server()) return [];
-		const r = await net(`${server()}/v1/collabs`, {headers: authed()});
+		const r = await net(`${server()}/v1/collabs`, {quick: () => {}, headers: authed()});
 		return r.ok ? r.json() : [];
 	},
 	// Likes by book: {b: n}
 	async books() {
 		if (!server()) { const n = {}; for (const l of local.get().likes) n[l.b] = (n[l.b] || 0) + 1; return n }
-		const r = await net(`${server()}/v1/books`);
+		const r = await net(`${server()}/v1/books`, {quick: () => {}});
 		if (!r.ok) throw new Error(r.status);
 		return r.json();
 	},
@@ -1672,7 +1697,7 @@ const tagCache = new Map();
 async function tagsOf(tr, b, c, fresh) {
 	const k = `${noteKey(tr)} ${b} ${c}`;
 	if (!social.shared() || isMine(tr)) return Object.entries(S.tagsHere || {}).filter(([x]) => x.startsWith(k + ':')).map(([x, links]) => ({v: +x.split(':')[1], links, mine: true}));
-	if (fresh || !tagCache.has(k)) tagCache.set(k, net(`${server()}/v1/tags?tr=${encodeURIComponent(noteKey(tr))}&b=${b}&c=${c}&d=${S.device}`, {headers: authed()}).then(r => r.ok ? r.json() : []).catch(() => []));
+	if (fresh || !tagCache.has(k)) tagCache.set(k, net(`${server()}/v1/tags?tr=${encodeURIComponent(noteKey(tr))}&b=${b}&c=${c}&d=${S.device}`, {...(!fresh && {quick: () => tagCache.delete(k)}), headers: authed()}).then(r => r.ok ? r.json() : []).catch(() => []));
 	// (yours still in the outbox: as if sent)
 	const out = (await outbox.all().catch(() => [])).filter(x => x.path === 'tag' && x.body.tr === noteKey(tr) && x.body.b === b && x.body.c === c);
 	return [...(await tagCache.get(k)).filter(t => !(t.mine && out.some(x => x.body.v === t.v))), ...out.map(x => ({...x.body, id: x.key, ts: x.ts, mine: true, pending: true}))];
@@ -1911,7 +1936,7 @@ const bindSeg = el => el.querySelectorAll('.seg button').forEach(x => x.onclick 
 async function reviewEl(card) {
 	const {b, c, v, path, kind} = card, t = texts.get(path), P = kind === 'proof', W = kind === 'write', may = mayEdit(path), x = verseIn(t, t.books.has(b) ? await t.chapter(b, c) : new Map(), b, c, v), k = editKey(path, b, c, v), el = document.createElement('div');
 	const M = card.missing = P && !x?.text, line = (l, html, i = 1, s = '', p = path) => `<span class="tr t${i}"${p ? ` data-p="${esc(p)}"` : ''}${/[\u0590-\u05ff]/.test(s) ? ' dir="rtl"' : ''}>${i ? '' : `<span class="vn">${v}</span>`}${i || activeTexts().length > 1 || S.collabs?.[path] ? `<span class="tl">${esc(l)}</span>` : ''}${html}</span>`;
-	const d = await social.chapter(b, c, W || kind === 'need').catch(() => ({})), tr = noteKey(path), talk = talkOf(d, b, c, v, tr), needs = kind === 'need' && !talk.needs.length ? card.needs : kind === 'edit' || W ? [] : talk.needs;
+	const d = await social.chapter(b, c, (W || kind === 'need') && 'soon').catch(() => ({})), tr = noteKey(path), talk = talkOf(d, b, c, v, tr), needs = kind === 'need' && !talk.needs.length ? card.needs : kind === 'edit' || W ? [] : talk.needs;
 	let lines, meta = '', under = '', btns;
 	const N = ['nts', ICON.book, 'Notes', 'Translation notes'], E = ['fix', ICON.pencil, 'Edit', 'Correct it'], C = ['say', ICON.bubble, 'Comment', 'Comment on the translation'], T = '<div class="talk"></div>';
 	if (kind === 'edit') {
@@ -2708,7 +2733,10 @@ async function show(card, enter = 'in-up', step) { // ('stay': the same card, as
 	deck.append(el);
 	const row = el.querySelector('.metarow'); // (the friends button: beside the views, else at the bottom)
 	(row || document.body).append(FRIENDS); FRIENDS.classList.toggle('inrow', !!row);
-	if (el.querySelector('.rail')) { await document.fonts.ready; fit(el, card) } // (measured in its font)
+	if (el.querySelector('.rail')) { // (measured in its font; one that's slow to come: measured again then)
+		if (!fontsLate && !await Promise.race([document.fonts.ready, wait(1500)])) { fontsLate = true; document.fonts.ready.then(() => { fontsLate = false; redraw() }) }
+		fit(el, card);
+	}
 	if (tagging) el.querySelector('.card-body').style.bottom = el.getBoundingClientRect().bottom - Math.min(...[...el.querySelectorAll('.caption, .judge')].map(x => x.getBoundingClientRect().top)) + 4 + 'px'; // (down to the caption, however tall)
 	if (at) el.querySelector('.card-body').scrollTop = at;
 	el.style.visibility = '';
@@ -2717,6 +2745,7 @@ async function show(card, enter = 'in-up', step) { // ('stay': the same card, as
 	if (!card.rec && !tagging && card.kind === 'passage') speech.say(card); // (listening: this one, now)
 	if (wordTapped && !speech.on && !tagging && card.kind === 'passage') setTimeout(() => { if (current === card && !speech.on) bibleAudio.warm(primary(card.b), card).catch(() => {}) }, 700);
 }
+let fontsLate = false;
 let wordTapped = false; // (you've tapped a word to hear it: the cards after are made ready for it)
 
 // The end of Saved (or nothing saved yet)
@@ -4131,7 +4160,7 @@ function keepCollabs(cs) {
 	if (any) persist();
 	return any;
 }
-async function freshCollabs() { if (keepCollabs(await social.collabs())) await loadTexts() }
+async function freshCollabs() { if (keepCollabs(await social.collabs())) { await loadTexts(); redraw() } }
 const whoText = x => x.who === 'friends' ? `Only ${x.by || 'its owner'}’s friends can edit it` : x.who === 'invite' ? 'Only people who’ve been invited can edit it' : 'Anyone can edit it';
 let langNames = {}; // {km: 'Khmer'}
 // Another translation to work on: from Create's menu (done: once it's picked)
@@ -4468,11 +4497,43 @@ async function keepOffline() {
 }
 addEventListener('online', () => keepOffline().catch(() => {}));
 function status(msg) { const m = $('#loadMsg'); if (m) m.textContent = msg }
-async function loadTexts() {
+// Your Bibles, opened. Those on this device are waited for, and no others: one that still has to be downloaded shows when
+// it's here (the card drawn again), unless there's nothing else to read, or it's the one worked on. (booting: the app's start)
+let loaded = Promise.resolve(); // (all of them, or not to be had)
+const onDevice = async p => p === ORIGINAL ? (await Promise.all([ORIG.ot, ORIG.nt].map(onDevice))).every(Boolean) : S.collabs?.[p] ? onDevice(S.collabs[p].base) : isMine(p) || !!await caches.match('/' + p).catch(() => null);
+async function loadTexts(booting) {
 	langNames = Object.fromEntries(Object.entries((await engine.files.catch(() => null))?.abbr || {}).map(([l, a]) => [a[0], l[0].toUpperCase() + l.slice(1).replace(/-/g, ' ')]));
-	await Promise.all(allTexts().map(p => openText(p).catch(e => { console.warn(p, e); return null })));
+	const ps = allTexts(), here = await Promise.all(ps.map(onDevice));
+	if (booting && !here.includes(true)) await startText(S.trs[0]).catch(e => console.warn('Its start:', e));
+	const opening = ps.map(p => openText(p).catch(e => { console.warn(p, e); return null }));
+	await Promise.all(opening.filter((_, i) => here[i] || (ps[i] === work() && (!booting || CREATE[S.view]))));
+	if (!activeTexts().length) await Promise.any(opening.map(async o => { if (!await o) throw 0 })).catch(() => {}); // (the first there is)
 	if (!activeTexts().length) for (const p of DEFAULT_TRS) if (await openText(p) && !S.trs.includes(p)) S.trs.push(p); // (yours gone from this device: the app's own)
 	if (!activeTexts().length) throw new Error("None of the translations could be opened");
+	const late = ps.filter(p => !texts.get(p));
+	loaded = Promise.all(opening);
+	if (late.length) {
+		if (!booting) toast(`Downloading ${label(late[0])}…`);
+		loaded.then(() => { if (late.some(p => texts.get(p))) redraw() });
+	}
+}
+async function openWork() { toast(`Downloading ${label(work())}…`); await openText(work()) }
+// The card you're reading, as it is now (not while you're doing something with it: the next one then)
+function redraw() {
+	if (current?.kind === 'passage' && !current.rec && !CREATE[S.view] && !busy && !hlMode && !speech.on && !document.querySelector('.sheet-bg, #palace')) show(current, 'stay').catch(e => console.warn(e));
+}
+// A first visit: a Bible's first chapters, and which verses it has (swipe/start/, utils/swipestart.mjs), a hundredth of
+// it, to read from while it's downloaded. Not if you're further on than they go
+const STARTS = [...DEFAULT_TRS, 'khmer/bible/text/km-ulb.peak.m77'];
+async function startText(path) {
+	if (!STARTS.includes(path) || CREATE[S.view]) return;
+	const ts = await engine.ts(path), r = await fetch(`/swipe/start/${noteKey(path)}.json?v=${ts}`, {signal: AbortSignal.timeout(10e3)}), j = r.ok && await r.json();
+	if (!j || j.ts !== ts) return; // (of another version of it)
+	const heads = [];
+	for (const [k, a, n] of j.outline) for (const [v, i] of n ? Array.from({length: n}, (_, i) => [i + 1, a + i]) : a) heads[i] = `${k}.${v}`;
+	const t = new Text(path, null, Array.from(heads, h => h || ''), j.lines), at = S.readAt;
+	t.names = j.names;
+	if (!at || t.chapters.get(`${at.b} ${at.c}`)?.every(([, i]) => i in j.lines)) texts.set(path, t);
 }
 
 // Settings changed: load what's new, the card drawn again
@@ -4616,9 +4677,8 @@ setTimeout(() => {
 (async () => {
 	try {
 		await langOfPath();
-		await i18n.start(S.ui);
-		await loadTexts();
-		if (allTexts().some(p => S.collabs?.[p])) await Promise.race([freshCollabs(), wait(2000)]).catch(() => {});
+		await Promise.all([Promise.race([i18n.start(S.ui), wait(4000)]), loadTexts(true)]); // (its words too slow: in English till they're here)
+		if (allTexts().some(p => S.collabs?.[p])) freshCollabs().catch(() => {});
 		setTimeout(likeMarked, 20e3); setTimeout(wipePalace, 3e3);
 		migrate();
 		// Where you were: on a side trip, the journey card first (with the side trip to go back to)
@@ -4634,8 +4694,7 @@ setTimeout(() => {
 		here.check();
 		const pal = new URLSearchParams(location.search).get('palace'); // (?palace: straight in; =demo: as if everything were read; =animaltest: so, and a pretend pet to try everything with; =shoptest: so, and pretend money)
 		if (pal != null) { $('#help')?.remove(); openPalace(CANON.includes(pal) ? pal : /test$/.test(pal) ? 'hall' : undefined, pal === 'demo' ? {demo: 'all'} : pal === 'shoptest' ? {demo: 'all', shop: true} : pal === 'animaltest' ? {demo: 'all', lab: true} : {}) }
-		notePaths().then(ps => ps.forEach(openNotes)); // (the commentaries load meanwhile)
-		keepOffline().catch(e => console.warn('Keeping it offline:', e));
+		loaded.then(async () => { (await notePaths()).forEach(openNotes); await keepOffline() }).catch(e => console.warn('Keeping it offline:', e)); // (the commentaries, and all the rest: after your Bibles)
 		if (server()) { outbox.send(); sync().then(fillViews).catch(() => {}); palaceSoon(12e3) }
 	} catch (e) {
 		console.error(e);

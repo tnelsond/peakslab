@@ -34,6 +34,9 @@ SLAB_META_FILES := $(patsubst dict_src/%,meta/%.meta,$(SLAB_DIRS))
 # Its 404.html is its index.html (the service worker serves a directory's 404.html, GitHub Pages its index.html). Its comments server is utils/swipe-server/.
 SWIPE_FILES := swipe/404.html swipe/swipe.js swipe/themes.js swipe/palace.js swipe/lang/km.js
 SWIPE_META := $(SWIPE_FILES:%=meta/%.meta)
+# (a first visit reads from these while its Bible's downloaded: made again when files.json gives the Bible a new time)
+swipe/start/%.json: utils/swipestart.mjs files.json
+	node $< $(shell ls */bible/text/$*.peak.m77) 5 > $@.new && mv $@.new $@
 swipe/404.html: swipe/index.html
 	cp $< $@
 # The pages and scripts are minified from their *-src.* beside them (edit those; make)
