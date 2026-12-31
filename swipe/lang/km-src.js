@@ -156,6 +156,8 @@ i18n.add({
 	'Load the {x} commentaries? Their notes show in the comments on each verse. They download once, then work offline. (Settings → {y} to change it later.)': 'ផ្ទុកសេចក្តីអធិប្បាយភាសា{x}? កំណត់ចំណាំរបស់វាបង្ហាញក្នុងមតិលើខនីមួយៗ។ វាទាញយកម្តង រួចដំណើរការដោយគ្មានអ៊ីនធឺណិត។ (ការកំណត់ → {y} ដើម្បីប្តូរពេលក្រោយ។)',
 	'Khmer': 'ខ្មែរ', 'English': 'អង់គ្លេស', '🇰🇭 Khmer': '🇰🇭 ខ្មែរ', '🇺🇸 English': '🇺🇸 អង់គ្លេស',
 	'Downloading {x} ({n} MB, once)…': 'កំពុងទាញយក {x} ({n} MB ម្តងប៉ុណ្ណោះ)…', 'Loading…': 'កំពុងផ្ទុក…', 'Downloading {x}…': 'កំពុងទាញយក {x}…',
+	'Downloading {x}… {n}%': 'កំពុងទាញយក {x}… {n}%', 'The Bible is still downloading: wait for it to finish': 'ព្រះគម្ពីរកំពុងទាញយកនៅឡើយ៖ សូមរង់ចាំឲ្យចប់', 'The Bible couldn’t be downloaded: check your connection and reload': 'មិនអាចទាញយកព្រះគម្ពីរបានទេ៖ សូមពិនិត្យអ៊ីនធឺណិត រួចផ្ទុកឡើងវិញ',
+	'Couldn’t load the Bible’s engine. Check your connection and reload.': 'មិនអាចផ្ទុកម៉ាស៊ីនព្រះគម្ពីរបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចផ្ទុកឡើងវិញ។',
 	'Not loaded yet: the connection is slow, or there’s none': 'មិនទាន់ផ្ទុកនៅឡើយ៖ អ៊ីនធឺណិតយឺត ឬគ្មាន',
 	// Toasts and errors
 	'Copied': 'បានចម្លង', 'Something went wrong: {x}': 'មានបញ្ហា៖ {x}', 'Couldn\'t open the Bible: {x}': 'មិនអាចបើកព្រះគម្ពីរបាន៖ {x}',
@@ -351,7 +353,7 @@ i18n.add({
 	'Praise to the Lord, the Almighty': 'សរសើរតម្កើងព្រះអម្ចាស់ដ៏មានគ្រប់ព្រះចេស្ដា', 'The God of Abraham Praise': 'សរសើរព្រះនៃលោកអ័ប្រាហាំ', 'The King Shall Come': 'ព្រះមហាក្សត្រនឹងយាងមក', 'What Child Is This': 'ព្រះឱរសនេះជានរណា',
 	'What a Friend We Have in Jesus': 'ព្រះយេស៊ូវជាមិត្តដ៏ល្អ', 'Shop': 'ហាង', 'The shop': 'ហាង', 'to spend': 'សម្រាប់ចាយ', 'Instruments': 'ឧបករណ៍តន្ត្រី', 'Tunes': 'បទភ្លេង', 'Furniture': 'គ្រឿងសង្ហារិម', 'Pets': 'សត្វចិញ្ចឹម',
 	'Walls, floors and roofs': 'ជញ្ជាំង កម្រាល និងដំបូល', 'Colours': 'ពណ៌', 'Give': 'ឲ្យ', 'Earn': 'រកប្រាក់', 'Toys': 'របស់លេង', 'Hats': 'មួក', 'Rare eggs': 'ស៊ុតកម្រ', 'Yours': 'របស់អ្នក', 'Sold': 'បានលក់', 'Get it out': 'យកចេញ',
-	'Roll it': 'រមៀលវា', 'None': 'គ្មាន', 'Its hat': 'មួករបស់វា', 'Hats in the shop': 'មួកក្នុងហាង', 'An instrument': 'ឧបករណ៍តន្ត្រី', 'A toy for your pet': 'របស់លេងសម្រាប់សត្វរបស់អ្នក', 'From the shop': 'ពីហាង',
+	'Roll it': 'រមៀលវា', 'None': 'គ្មាន', '{n} of {m} chapters eaten today': 'បានស៊ី {n} ក្នុងចំណោម {m} ជំពូកថ្ងៃនេះ', 'Its hat': 'មួករបស់វា', 'Hats in the shop': 'មួកក្នុងហាង', 'An instrument': 'ឧបករណ៍តន្ត្រី', 'A toy for your pet': 'របស់លេងសម្រាប់សត្វរបស់អ្នក', 'From the shop': 'ពីហាង',
 	'Something found in no other egg': 'អ្វីមួយដែលគ្មានក្នុងស៊ុតផ្សេង', 'Choose a tune': 'ជ្រើសបទភ្លេង', 'More tunes': 'បទភ្លេងទៀត', 'More in the shop': 'មានទៀតក្នុងហាង', 'Music in this room': 'តន្ត្រីក្នុងបន្ទប់នេះ',
 	'Quiet in this room': 'ស្ងាត់ក្នុងបន្ទប់នេះ', 'Quiet': 'ស្ងាត់', 'Music: it’s off': 'តន្ត្រី៖ បិទ', 'Music: it’s on': 'តន្ត្រី៖ បើក', 'Playing: {x}': 'កំពុងលេង៖ {x}', 'Buy: {x}': 'ទិញ៖ {x}', 'Buy it back: {x}': 'ទិញវិញ៖ {x}',
 	'Sell: {x}': 'លក់៖ {x}', 'Sell for {x}?': 'លក់យក {x}?', 'Sold: you have {x}': 'លក់ហើយ៖ អ្នកមាន {x}', 'Give {x}?': 'ឲ្យ {x}?', 'Give to {x}': 'ឲ្យទៅ {x}', 'You have {x}': 'អ្នកមាន {x}', 'You need {x} more': 'អ្នកត្រូវការ {x} ទៀត',

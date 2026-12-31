@@ -91,10 +91,12 @@ const order = () => S.order === 'canon' ? CANON : CHRONO;
 // Create's menu (at first: your first Bible then). There, it comes before the Bibles you read; elsewhere it isn't shown
 const work = () => S.work || S.trs.find(p => p !== ORIGINAL) || S.trs[0];
 const shown = () => CREATE[S.view] ? [work(), ...S.trs.filter(p => p !== work())] : S.trs;
+let came = 0; // (when the last of a first Bible's download came in)
 const allTexts = () => [...new Set([...S.trs, work()])];
 // ---- The engine (peakworker.js): load a file, its headwords, its entries ----
 const engine = (() => {
 	const worker = new Worker('/peakworker.js', {name: JSON.stringify(allTexts().flatMap(filesOf))}); // (its name: what to read from the cache early)
+	worker.onerror = () => { starting &&= 'failed'; status('Couldn’t load the Bible’s engine. Check your connection and reload.') };
 	const files = (window.FILES || fetch('/files.json', {cache: 'no-cache'})).then(r => r.json()).then(f => { f.dicts.push(...Object.keys(S.mine || {}).map(p => mineEntry(p))); return f }); // (and your own files)
 	const entry = async path => (await files).dicts.find(d => d[0] === path);
 	const ts = async path => { const f = await files; return ((f.dicts.find(d => d[0] === path) || f.core.find(c => c[0] === path)) || [])[1] || 0 };
@@ -110,7 +112,7 @@ const engine = (() => {
 					break;
 				} catch (err) {
 					console.warn('peak.wasm', err); wasm = null;
-					if (i === 2) { status(`Couldn't load the Bible's engine (${err.message}). Check your connection and reload.`); break }
+					if (i === 2) { starting &&= 'failed'; status(`Couldn't load the Bible's engine (${err.message}). Check your connection and reload.`); break }
 					await new Promise(r => setTimeout(r, 1000 * (i + 1)));
 				}
 			}
@@ -119,7 +121,13 @@ const engine = (() => {
 			const have = isMine(path) || await caches.match('/' + path).catch(() => null); // (here already: only opened)
 			status(have ? `Opening ${label(path)}…` : `Downloading ${label(path)}${e ? ` (${(e[7] / 1e6).toFixed(1)} MB, once)` : ''}…`);
 			try {
-				const buf = isMine(path) ? await blobs.get(path) : await fetch(`/${path}?v=${e ? e[1] : 0}`).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer() });
+				const buf = isMine(path) ? await blobs.get(path) : await fetch(`/${path}?v=${e ? e[1] : 0}`).then(async r => {
+					if (!r.ok) throw new Error(r.status);
+					if (have || !e || !$('#loadMsg') || path !== filesOf(S.trs[0])[0]) return r.arrayBuffer();
+					const bs = []; // (the first one, waited for: how far it is)
+					for (let n = 0, rd = r.body.getReader(), x; !(x = await rd.read()).done;) { bs.push(x.value); n += x.value.length; came = Date.now(); status(`Downloading ${label(path)}… ${Math.min(100, Math.round(n / e[7] * 100))}%`) }
+					return new Blob(bs).arrayBuffer();
+				});
 				worker.postMessage({type: 'bytes', did: m.did, buf}, [buf]);
 			} catch (err) { console.warn(path, err); worker.postMessage({type: 'bytes', did: m.did, buf: null}) }
 		} else if (m.type === 'loaded' || m.type === 'loadfailed') ready[m.did]?.(m.type === 'loaded');
@@ -374,6 +382,7 @@ async function notePaths() { const ds = new Set((await engine.files).dicts.map(d
 const allNotes = async () => (await engine.files).dicts.filter(d => d[0].includes('/bible/notes/') && !d[0].includes('_articles') && !isTsk(d[0]));
 // A Bible in a language whose commentaries you haven't been asked about: asked now, once (the light ones picked)
 async function askNotes() {
+	if (starting) return;
 	const ns = await allNotes(), asked = S.notesAsked ||= [...new Set((S.notes || []).map(langOf))]; // (yours picked before: asked)
 	const l = myLangs().find(l => !asked.includes(l) && ns.some(d => langOf(d[0]) === l));
 	if (!l || document.querySelector('.sheet-bg')) return;
@@ -2458,6 +2467,7 @@ const sync = (() => {
 		const keep_ = (ts, h) => { S.synced = kept = {who, ts, h}; persist() };
 		for (let i = 0; i < 3; i++) {
 			if (!ask) {
+				if (starting) return; // (without a Bible, how far you are can't be told: sent once it's here)
 				const now = mine(), how = progress(), h = hash(canon([now, how]));
 				if (h === kept.h || (theirs != null && !i && Date.now() - sent < EVERY)) return;
 				const body = JSON.stringify({data: now, base: kept.ts, progress: how});
@@ -2697,7 +2707,7 @@ async function travel(d) {
 	busy = false;
 }
 // (in a list, right is yes and left no; else they're along the trail)
-const sideways = right => fixing() ? busy || fixMove(right ? -1 : 1, 0) : inList() ? go(right ? 'save' : 'away') : travel(right ? -1 : 1);
+const sideways = right => notYet() ? undefined : fixing() ? busy || fixMove(right ? -1 : 1, 0) : inList() ? go(right ? 'save' : 'away') : travel(right ? -1 : 1);
 
 const FRIENDS = $('#friendsBtn'); // (it moves: into each card, beside the views)
 async function show(card, enter = 'in-up', step) { // ('stay': the same card, as it is now)
@@ -2884,6 +2894,7 @@ function showEmpty() {
 })();
 // Away with this card (up; left: another book; in a list, right too: yes), then what comes next
 async function go(how) {
+	if (notYet()) return;
 	if (busy || !current || current.kind === 'empty') return;
 	if (how === 'up' && fixing()) return fixMove(0, 1);
 	busy = true;
@@ -2905,6 +2916,7 @@ async function go(how) {
 }
 // Down: the card before (or the passage before this one)
 async function goBack() {
+	if (notYet()) return;
 	if (busy || !current) return;
 	if (fixing()) return current.kind === 'empty' ? fixMove(-1, 0) : fixMove(0, -1);
 	const p = current.kind === 'write' && !current.ri && before(current.b, current.c, current.v1); // (a commentary: the verse before, written or not)
@@ -4479,13 +4491,35 @@ async function openSettings() {
 async function keepOffline() {
 	navigator.storage?.persisted?.().then(p => p || navigator.storage.persist()).catch(() => {}); // (asked not to clear it all when the phone's short of room)
 	const f = await engine.files, ds = f.dicts.map(d => d[0]), langs = [...new Set([...S.trs.map(langOf), S.ui || 'en', 'en'])], trs = allTexts().flatMap(filesOf);
-	const paths = [...f.core.map(c => c[0]).filter(p => !p.startsWith('swipe/lang/') || p === langFile(S.ui).slice(1)), // (of the languages: yours)
+	// (in this order, once a Bible's here to read; what you ask for meanwhile goes before all of it)
+	const voice = p => /^(tnefar|codec2)\.wasm$/.test(p), core = f.core.map(c => c[0]).filter(p => !p.startsWith('swipe/lang/') || p === langFile(S.ui).slice(1)); // (of the languages: yours)
+	const paths = [...core.filter(p => !voice(p)),
 		...trs, ...(S.notes || []), TSK, ORIG.ot, ORIG.nt, 'biblical-hebrew/bible/dict/hbo-tbesh.peak.m77', 'ancient-greek/bible/dict/grc-tbesg.peak.m77',
 		...ds.filter(p => langs.some(l => p.endsWith(`/bible/dict/${l}-strongs.peak.m77`))),
-		...ds.filter(p => trs.some(t => p.startsWith(`${t.split('/')[0]}/bible/audio/${noteKey(t)}-`))), ...ds.filter(p => p.startsWith('tnefar/aux/tnefar-'))];
+		...core.filter(voice), ...ds.filter(p => trs.some(t => p.startsWith(`${t.split('/')[0]}/bible/audio/${noteKey(t)}-`))), ...ds.filter(p => p.startsWith('tnefar/aux/tnefar-'))];
 	if ('serviceWorker' in navigator) (await navigator.serviceWorker.ready).active?.postMessage({type: 'keep', paths: [...new Set(paths)].filter(p => !isMine(p))});
 }
 addEventListener('online', () => keepOffline().catch(() => {}));
+// Till a Bible's here: the page isn't held up. On a first visit there's a verse to read meanwhile, Settings and Friends
+// open, and whatever needs the Bible says that it's still coming (starting: true, then false; or 'failed')
+let starting = true;
+const STARTER = {'english/bible/text/en-bsb.peak.m77': ['Genesis 1:1', 'In the beginning God created the heavens and the earth.'],
+	'khmer/bible/text/km-ulb.peak.m77': ['លោកុប្បត្តិ 1:1', 'កាល\u200bដំបូង\u200bឡើយ ព្រះជាម្ចាស់\u200bបាន\u200bបង្កើត\u200bស្ថានសួគ៌ និង\u200bផែនដី។']};
+function notYet() {
+	if (starting) { toast(starting === 'failed' ? 'The Bible couldn’t be downloaded: check your connection and reload' : 'The Bible is still downloading: wait for it to finish'); $('#loading')?.classList.add('nudge'); setTimeout(() => $('#loading')?.classList.remove('nudge'), 400) }
+	return !!starting;
+}
+document.addEventListener('click', e => { if (starting && e.target.closest('#palaceBtn, #modes button, .friend:not(.ask), #prog, #savedList, #reset, #mineNew, #collabNew, .co') && notYet()) { e.stopPropagation(); e.preventDefault() } }, true);
+function starter() {
+	const l = $('#loading'), x = STARTER[S.trs[0]]; if (!l || !x) return;
+	l.classList.add('first');
+	l.insertAdjacentHTML('afterbegin', `<div translate="no"><p>${x[1]}</p><b>${x[0]}</b></div>`);
+	let at = null;
+	l.onpointerdown = e => { at = e };
+	l.onpointerup = e => { if (at && Math.hypot(e.clientX - at.clientX, e.clientY - at.clientY) > 30) notYet(); at = null };
+	l.onwheel = notYet;
+	backdrop.set(themeOf('gen', 1));
+}
 function status(msg) { const m = $('#loadMsg'); if (m) m.textContent = msg }
 // Your Bibles, opened. Those on this device are waited for, and no others: one that still has to be downloaded shows when
 // it's here (the card drawn again), unless there's nothing else to read, or it's the one worked on. (booting: the app's start)
@@ -4494,9 +4528,11 @@ const onDevice = async p => p === ORIGINAL ? (await Promise.all([ORIG.ot, ORIG.n
 async function loadTexts(booting) {
 	langNames = Object.fromEntries(Object.entries((await engine.files.catch(() => null))?.abbr || {}).map(([l, a]) => [a[0], l[0].toUpperCase() + l.slice(1).replace(/-/g, ' ')]));
 	const ps = allTexts(), here = await Promise.all(ps.map(onDevice));
+	if (booting && !here.includes(true)) starter();
 	const opening = ps.map(p => openText(p).catch(e => { console.warn(p, e); return null }));
 	await Promise.all(opening.filter((_, i) => here[i] || (ps[i] === work() && (!booting || CREATE[S.view]))));
 	if (!activeTexts().length) await Promise.any(opening.map(async o => { if (!await o) throw 0 })).catch(() => {}); // (the first there is)
+	if (booting && allTexts().some(p => !ps.includes(p))) return loadTexts(true); // (others picked meanwhile)
 	if (!activeTexts().length) for (const p of DEFAULT_TRS) if (await openText(p) && !S.trs.includes(p)) S.trs.push(p); // (yours gone from this device: the app's own)
 	if (!activeTexts().length) throw new Error("None of the translations could be opened");
 	const late = ps.filter(p => !texts.get(p));
@@ -4517,6 +4553,7 @@ async function apply(reload) {
 	linkTag(); // (your first translation changed: its tagging)
 	persist();
 	document.documentElement.style.setProperty('--size', S.size + 'px');
+	if (starting) return; // (the start opens them)
 	if (reload) { await loadTexts() }
 	keepOffline().catch(() => {});
 	if (reload && CREATE[S.view]) return setView(S.view, true); // (what's been done in the translation that's first now)
@@ -4608,7 +4645,7 @@ document.querySelectorAll('#modes button').forEach(b => b.onclick = () => b.data
 document.addEventListener('keydown', e => {
 	if (e.target.closest('input, textarea') || document.querySelector('.sheet-bg, #match, #help, #palace')) return;
 	const k = {ArrowDown: 'up', ' ': 'up', j: 'up', ArrowUp: 'back', k: 'back', ArrowRight: 'right', ArrowLeft: 'left'}[e.key];
-	if (!k) { if (e.key === 'c' || e.key === 'C') openComments(current); return }
+	if (!k) { if ((e.key === 'c' || e.key === 'C') && !notYet()) openComments(current); return }
 	e.preventDefault();
 	k === 'back' ? goBack() : k === 'up' ? go(k) : sideways(k === 'right');
 });
@@ -4643,10 +4680,11 @@ addEventListener('resize', () => {
 	}, 300);
 });
 
-// (still opening after 25 s: what it's waiting on, and a way out)
-setTimeout(() => {
+// (still opening after 25 s, and nothing coming in: what it's waiting on, and a way out)
+setTimeout(function slow() {
 	const m = $('#loadMsg');
 	if (!m) return;
+	if (Date.now() - came < 10e3) return setTimeout(slow, 5e3); // (it's coming in)
 	m.insertAdjacentHTML('afterend', '<div style="margin-top:14px;font-size:14px">Taking a long time…<br><button class="pill" style="margin-top:10px">Reload</button></div>');
 	m.nextElementSibling.querySelector('button').onclick = () => location.reload();
 }, 25000);
@@ -4654,6 +4692,7 @@ setTimeout(() => {
 	try {
 		await langOfPath();
 		await Promise.all([Promise.race([i18n.start(S.ui), wait(4000)]), loadTexts(true)]); // (its words too slow: in English till they're here)
+		starting = false;
 		if (allTexts().some(p => S.collabs?.[p])) freshCollabs().catch(() => {});
 		setTimeout(likeMarked, 20e3); setTimeout(wipePalace, 3e3);
 		migrate();
@@ -4666,14 +4705,15 @@ setTimeout(() => {
 			const r = S.readAt;
 			await show(r && has(r.b) ? {...r, kind: 'passage'} : side ? passageCard(S.detour, 'Your side trip') : passageCard(journeyBook(), 'Your journey'), 'in-book');
 		}
-		if (invite) openInvite(invite); else if (!S.helped) help(); else askNotes(); // (invited: how it works, the next time)
+		const hi = () => document.querySelector('.sheet-bg') ? setTimeout(hi, 500) : invite ? openInvite(invite) : S.helped ? askNotes() : help(); // (not over what you've opened meanwhile. Invited: how it works, the next time)
+		hi();
 		here.check();
 		const pal = new URLSearchParams(location.search).get('palace'); // (?palace: straight in; =demo: as if everything were read; =animaltest: so, and a pretend pet to try everything with; =shoptest: so, and pretend money)
 		if (pal != null) { $('#help')?.remove(); openPalace(CANON.includes(pal) ? pal : /test$/.test(pal) ? 'hall' : undefined, pal === 'demo' ? {demo: 'all'} : pal === 'shoptest' ? {demo: 'all', shop: true} : pal === 'animaltest' ? {demo: 'all', lab: true} : {}) }
 		loaded.then(async () => { (await notePaths()).forEach(openNotes); await keepOffline() }).catch(e => console.warn('Keeping it offline:', e)); // (the commentaries, and all the rest: after your Bibles)
 		if (server()) { outbox.send(); sync().then(fillViews).catch(() => {}); palaceSoon(12e3) }
 	} catch (e) {
-		console.error(e);
+		console.error(e); starting &&= 'failed';
 		status("Couldn't open the Bible: " + e.message + '. Check your connection and reload.');
 	}
 })();

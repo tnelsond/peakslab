@@ -21,20 +21,21 @@ void main() { r = (a - vec3(0, pet.x, 0)) * pet.y; p = vec3(mv.z * a.x + mv.w * 
 	const FS = `#version 300 es
 precision highp float;
 in vec3 p, r; in vec3 c; flat in int m; out vec4 O;
-uniform vec3 eye, sun, sunC, sky0, sky1, amb, lamp; uniform vec4 o; uniform float dk, pb; uniform vec4 pet, pw; uniform vec3 ct[4]; // o: time, stars, fog, light; dk: 1 in a room not read in yet: dark, but for the candle by its Bible
+uniform vec3 eye, sun, sunC, sky0, sky1, amb, lamp; uniform vec4 o; uniform float dk, pb, ph; uniform vec4 pet, pw, pj; uniform vec3 ct[4]; // o: time, stars, fog, light; dk: 1 in a room not read in yet: dark, but for the candle by its Bible
 float h(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + 1.), f.x), f.y); }
 float w3(vec3 r) { return .5 * (n(r.xy + r.z * .6) + n(r.zy * 1.1 - r.x * .6 + 19.)); }
-// A pet's coat: its own colour (c) and up to four others (ct, by how much of each: pw), each strongest where its own field is:
+// A pet's coat: its own colour (c) and up to four others (ct, by how much of each: pw), each strongest where its own field is (pj: a
+// number of the colour's own, so that one stays where it was as others come; ph: how sharp its edges are, the more there is of them all the sharper):
 // 0 clouds, one into another; 1 marbled; 2 stripes; 3 patches; 4 spots. Where two are as strong, they mix
 vec3 coat() {
 	vec3 u = r + pet.z, s = u * 5. + 1.5 * (vec3(w3(u * 3.), w3(u * 3. + 31.), w3(u * 3. + 57.)) - .5), sum = vec3(0), cell = fract(s * 1.7) - .5;
-	int t = int(pet.w + .5); float z = clamp(dot(c, vec3(1)) / pb, .5, 1.25), all = 0., hard = t == 0 ? 9. : t == 1 ? 17. : t == 2 ? 5. : t == 3 ? 42. : 7.;
-	vec3 g = floor(s * 1.7); float pick = h(g.xy + g.z * 7.3) * 5., in_ = smoothstep(.5, .36, length(cell));
+	int t = int(pet.w + .5); float z = clamp(dot(c, vec3(1)) / pb, .5, 1.25), all = 0., hard = t == 0 ? 9. : t == 1 ? 17. : t == 2 ? 5. : t == 3 ? 42. : 7.; hard *= ph;
+	vec3 g = floor(s * 1.7); float in_ = smoothstep(.5, .36, length(cell));
 	for (int i = 0; i < 5; i++) {
-		float a = i == 0 ? 1. - pw.x - pw.y - pw.z - pw.w : pw[i - 1], j = float(i), f; if (a < .004) continue;
-		if (t == 2) f = .5 + .5 * sin(u.z * 24. + u.y * 9. + 6. * w3(u * 4.) + j * 2.5);
-		else if (t == 4) f = floor(pick) == j ? in_ : 0.;
+		float a = i == 0 ? 1. - pw.x - pw.y - pw.z - pw.w : pw[i - 1], j = i == 0 ? 0. : pj[i - 1], f; if (a < .004) continue;
+		if (t == 2) f = .5 + .5 * sin(u.z * (20. + 1.7 * j) + u.y * 9. + 6. * w3(u * 4.) + j * 2.4);
+		else if (t == 4) f = i == 0 ? 0. : in_ * h(g.xy + g.z * 7.3 + j * 3.1);
 		else if (t == 1) f = w3(s * .7 + 2.6 * w3(s * .9 + j * 7.) + j * 17.);
 		else f = w3(s * (t == 3 ? .75 : .5) + j * 17.);
 		float e = a * exp(hard * f); all += e; sum += e * (i == 0 ? c : ct[i - 1] * z);
@@ -2168,7 +2169,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// (chapters you listened to), its shape (the animals in them). S.pets: {e1: {k: which animal, w: the verses you'd read in
 	// each wing then, got, hatch, born, name, f: how full it was at fts, petted, pets: how many times (once an hour), on: when chosen to come along, ts}};
 	// S.larder: {"gen 1": {ts: when you finished it}}; S.heard: {"gen 1": {v: "1-31", ts}}; S.meals: {"<the chapter's ts> <pet> gen 1
-	// <colours> <listened: 0, b the audio Bible, p the phone's voice, r someone's recording>": 1}: everything it has become is counted from these, the same on every device ----
+	// <colours> <listened: 0, b the audio Bible, p the phone's voice, r someone's recording>": when it was fed (1: an older app's, or a friend fed it: about when the chapter's ts is)}: everything it has become is counted from these, the same on every device ----
 	const HOUR = 36e5, KEEPS = 12 * HOUR, EGG1 = 3, EGGS = 10;
 	// [name, body, how many hours a full meal lasts it, what it says, size]
 	const PETS = {lamb: ['Lamb', 'beast', 24, 'Baa', 1.1, 7], goat: ['Goat', 'beast', 24, 'Meh', 1, 8], donkey: ['Donkey', 'beast', 36, 'Hee-haw', .85, 9], ox: ['Ox', 'beast', 30, 'Moo', .85, 8], deer: ['Deer', 'beast', 24, 'Eep', .9, 7], horse: ['Horse', 'beast', 24, 'Neigh', .8, 7],
@@ -2240,6 +2241,8 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const t = tally(p.id), [, stage, day] = stageOf(t.n), cap = Math.round(Math.max(2, day * PETS[p.k][2] / 24) * 1.5), f = Math.min(cap, (p.f ?? 1) - (clock() - (p.fts || p.born)) / DAY * day);
 		return {t, stage, day, cap, f, full: f > cap - .6, hungry: f <= 0, weak: left(p) < PETS[p.k][5] * DAY * .4, shy: clock() - (p.petted || p.born) > 1.5 * DAY};
 	}
+	// How many chapters it has had since midnight
+	const today = id => { const d = new Date(clock()).setHours(0, 0, 0, 0); return Object.entries(PS().meals || {}).filter(([m, t]) => m.split(' ')[1] === id && (t > 1 ? t : parseInt(m)) >= d).length };
 	const mood = h => h.weak ? 'Starving: feed it soon' : h.hungry ? 'Hungry' : h.shy ? 'Shy: it wants petting' : h.full ? 'Full and happy' : 'Happy';
 	// The chapters you've read in the last 12 hours, and not fed to one: the newest first
 	function food() {
@@ -2259,7 +2262,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		if (died(p)) return toast('It’s too late'); const h = how(p); if (h.full) return toast('It’s full: later');
 		if (!food().some(y => y.b === x.b && y.c === x.c && y.ts === x.ts)) return toast('That’s gone bad');
 		const was = h.stage;
-		(PS().meals ||= {})[`${x.ts} ${p.id} ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}${early(x.ts)}`] = 1; if (lab) eat(lab.t, x);
+		(PS().meals ||= {})[`${x.ts} ${p.id} ${x.b} ${x.c} ${x.h || '-'} ${x.e || 0}${early(x.ts)}`] = clock(); if (lab) eat(lab.t, x);
 		setPet(p.id, {f: Math.max(0, h.f) + 1, fts: clock(), ate: clock(), rooms: {...p.rooms, [place_.key]: (p.rooms?.[place_.key] || 0) + 1}});
 		const now = how({...p, ...PS().pets[p.id]}).stage; joy(2200, p.id); speak(p, true);
 		if (now !== was) toast(`${p.name} has grown: ${i18n.tr(now)}`);
@@ -2273,14 +2276,15 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	const EGGC = [0xe8c890, 0xc8b8a0, 0xd8d090, 0xc8b0d8, 0xb8d0c0, 0xf0d8c0, 0xd8b0a0, 0xb0c8e0];
 	// (o: {t: seconds, walk: how far through a step, go: how fast 0 to 1, up: off the ground, low: lying down, dull})
 	function creature(L_, o = {}) {
-		if (L_.k === 'leopard') L_ = {...L_, pt: 4, c: [...L_.c.slice(0, 3), ['K', 5, 0]]}; // (its spots)
-		const [, body, , , size] = PETS[L_.k], young = Math.exp(-L_.n / 14), s = size * (.6 + .57 * (1 - Math.exp(-L_.n / 42))), sum = L_.c.reduce((n, [, v]) => n + v, 0), much = Math.min(1, sum / 11);
+		const spots = L_.k === 'leopard'; if (spots) L_ = {...L_, pt: 4, c: L_.c.slice(0, 3)}; // (its own, below)
+		const [, body, , , size] = PETS[L_.k], young = Math.exp(-L_.n / 14), s = size * (.6 + .57 * (1 - Math.exp(-L_.n / 42))), sum = L_.c.reduce((n, [, v]) => n + v, 0), much = .95 * (1 - Math.exp(-sum / 40)); // (much: how far its colours have come through, a little with each chapter)
 		const base = {eagle: 0x6b4a2c, raven: 0x2c2e3c, dove: 0xeef0f4, peacock: 0x1a5cb0, lizard: 0x7f9a58, leviathan: 0x2f7a86}[L_.k] ?? BEASTS[L_.k][0], fade = c => o.dull ? mix(c, 0x77716a, .55) : c;
 		// (its coat: its own colour, and those it's been fed, by how much of each, in a pattern of its own: the shader's COAT;
 		// here only how light each part is)
-		const own_ = fade(base), cs = [1, .92, 1, .84].map(k => dim(own_, k) | COATED), of = c => [16, 8, 0].map(s => (c >> s & 255) / 255).map(v => v * v), cols = L_.c.map(([k, , l]) => of(fade(shade(k, l))));
+		const own_ = fade(base), cs = [1, .92, 1, .84].map(k => dim(own_, k) | COATED), of = c => [16, 8, 0].map(s => (c >> s & 255) / 255).map(v => v * v), cols = L_.c.map(([k, v, l]) => of(fade(mix(base, shade(k, l), .4 + .6 * (1 - Math.exp(-v / 12)))))), w = L_.c.map(([, v]) => v / sum * much * (spots ? .6 : 1)), fields = L_.c.map(([k]) => 1 + Object.keys(PURE).indexOf(k)); // (each a tint of its own colour first, purer the more of it)
+		if (spots) { cols.push(of(fade(PURE.K))); w.push(.4); fields.push(12) }
 		if (L_.k === 'eagle') cs[2] = fade(0xe8dcc4) | COATED;
-		const lift = (o.up || 0) + (body === 'bird' ? o.low ? -.36 * s : (.12 + .05 * Math.sin((o.t || 0) * 2.2)) * s : 0), coat = {s, lift, sd: L_.sd || 0, pt: L_.pt ?? Math.floor(chance('coat' + (L_.sd || 0)) * COATS.length), w: [0, 1, 2, 3].map(i => L_.c[i] ? L_.c[i][1] / sum * much : 0), lum: of(own_).reduce((a, b) => a + b) + .01, c: [0, 1, 2, 3].flatMap(i => cols[i] || [0, 0, 0])};
+		const lift = (o.up || 0) + (body === 'bird' ? o.low ? -.36 * s : (.12 + .05 * Math.sin((o.t || 0) * 2.2)) * s : 0), coat = {s, lift, sd: L_.sd || 0, pt: L_.pt ?? Math.floor(chance('coat' + (L_.sd || 0)) * COATS.length), w: [0, 1, 2, 3].map(i => w[i] || 0), f: [0, 1, 2, 3].map(i => fields[i] || 0), h: spots ? 1 : .3 + .7 * much, lum: of(own_).reduce((a, b) => a + b) + .01, c: [0, 1, 2, 3].flatMap(i => cols[i] || [0, 0, 0])};
 		const g = k => { const n = (L_.t[k] || 0) * ('RV'.includes(k) ? 4 : 1); return n < 2 ? 0 : Math.min(1, .15 + (n - 2) / 10) }, look_ = {cs, g, k: L_.k, flap: o.go || o.up > .02 ? Math.sin((o.t || 0) * 13) : Math.sin((o.t || 0) * 1.6) * .25 - .55, step: Math.sin(o.walk || 0) * (o.go || 0), young, t: o.t || 0, up: o.up > .01, hat: L_.h};
 		cyl(0, .012, 0, .3 * s, .3 * s, 0, 0x201a16, PLAIN, 10); // (its shadow)
 		at(0, lift, 0, 0, s, () => {
@@ -2585,7 +2589,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		gl.bindVertexArray(pva); gl.bindBuffer(gl.ARRAY_BUFFER, pb); gl.bufferData(gl.ARRAY_BUFFER, F.subarray(0, N), gl.DYNAMIC_DRAW);
 		for (const [o, from, n, coat] of parts) {
 			gl.uniform4f(u.mv, o.x, o.z, Math.cos(o.ry), Math.sin(o.ry));
-			if (coat) { gl.uniform4f(u.pet, y + coat.lift, 1 / coat.s, coat.sd * 40, coat.pt); gl.uniform4fv(u.pw, coat.w); gl.uniform1f(u.pb, coat.lum); gl.uniform3fv(u['ct[0]'], coat.c) }
+			if (coat) { gl.uniform4f(u.pet, y + coat.lift, 1 / coat.s, coat.sd * 40, coat.pt); gl.uniform4fv(u.pw, coat.w); gl.uniform4fv(u.pj, coat.f); gl.uniform1f(u.ph, coat.h); gl.uniform1f(u.pb, coat.lum); gl.uniform3fv(u['ct[0]'], coat.c) }
 			gl.drawArrays(gl.TRIANGLES, from, n);
 		}
 		gl.uniform4f(u.mv, 0, 0, 1, 0);
@@ -2690,7 +2694,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			if (!el || !get()) return;
 			const p = get(), fs = food();
 			const hats = Object.keys(GOODS).filter(h => h.startsWith('h.') && (p.hat === h || hatsLeft(h) > 0));
-			body.innerHTML = chapterList(fs) + `<div class="sec">Its hat</div><div class="chips">${hats.length ? ['', ...hats].map(h => `<button class="chip${(p.hat || '') === h ? ' on' : ''}" data-hat="${h}">${h ? GOODS[h][0] : 'None'}</button>`).join('') : ''}<button class="chip" data-hats>Hats in the shop</button></div>` + '<div class="row"><button class="btn" id="nm">Rename</button>' + (with_(id)?.mode === 'you' ? '' : '<button class="btn" id="br">Bring it along</button>') + (lab ? '' : '<button class="btn" id="gv">Give it to a friend</button>') + '</div>';
+			body.innerHTML = (died(p) ? '' : `<p style="margin:0 0 10px"><b>${today(id)} of ${how(p).day} chapters eaten today</b></p>`) + chapterList(fs) + `<div class="sec">Its hat</div><div class="chips">${hats.length ? ['', ...hats].map(h => `<button class="chip${(p.hat || '') === h ? ' on' : ''}" data-hat="${h}">${h ? GOODS[h][0] : 'None'}</button>`).join('') : ''}<button class="chip" data-hats>Hats in the shop</button></div>` + '<div class="row"><button class="btn" id="nm">Rename</button>' + (with_(id)?.mode === 'you' ? '' : '<button class="btn" id="br">Bring it along</button>') + (lab ? '' : '<button class="btn" id="gv">Give it to a friend</button>') + '</div>';
 			if (body.querySelector('#br')) body.querySelector('#br').onclick = () => { s.close(); bring(p) };
 			if (body.querySelector('#gv')) body.querySelector('#gv').onclick = () => { s.close(); giveAway(petGift(p)) };
 			body.querySelector('#nm').onclick = () => { s.close(); nameIt(p) };

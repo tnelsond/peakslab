@@ -64,7 +64,7 @@ self.addEventListener('fetch', e => {
   if (url.origin !== self.location.origin) return;
   const path = decodeURIComponent(url.pathname);
   if (path.endsWith('/manifest.json')) return e.respondWith(manifest(path, e.request.referrer)); // (never the network: there's none there)
-  e.respondWith(LOCAL ? networkFirst(e.request, path) : handleFetch(e.request, path));
+  e.respondWith(LOCAL ? networkFirst(e.request, path) : handleFetch(e.request, path, e));
   if (e.request.mode === 'navigate') e.waitUntil(checkFiles()); // (throttled)
 });
 
@@ -312,7 +312,7 @@ async function activate() {
   await self.clients.claim();
 }
 
-async function handleFetch(request, path) {
+async function handleFetch(request, path, event) {
   if (request.mode === 'navigate' || path.endsWith('.html') || path.endsWith('/')) {
     const p = await pageOf(path);
     // A directory without its slash (/swipe): to it with the slash, as
@@ -324,12 +324,12 @@ async function handleFetch(request, path) {
     const hit = await (await caches.open(await currentCache())).match(p);
     if (hit) return hit;
     if (p !== '/404.html') { // A page of its own (/swipe/404.html) not yet cached: downloaded
-      const res = await cacheFirst(new Request(p), p).catch(() => null);
+      const res = await cacheFirst(new Request(p), p, event).catch(() => null);
       if (res?.ok) return res;
     }
-    return cacheFirst(new Request('/404.html'), '/404.html');
+    return cacheFirst(new Request('/404.html'), '/404.html', event);
   }
-  return cacheFirst(request, path);
+  return cacheFirst(request, path, event);
 }
 // The file a page's address is: one files.json lists, else the app's page
 async function pageOf(path) {
@@ -356,7 +356,7 @@ function manifest(path, referrer) {
 
 // The cache, else a fresh copy in an old cache (copied forward), else the
 // network (cached, so it works offline from now on)
-async function cacheFirst(request, path) {
+async function cacheFirst(request, path, event) {
   await ensureFiles();
   const name = await currentCache();
   const cache = await caches.open(name);
@@ -371,8 +371,10 @@ async function cacheFirst(request, path) {
   try {
     const res = await (ts ? fetch(versioned(path, ts), {cache: 'no-cache'}) : fetch(request));
     // (A dictionary no longer listed is served, not cached)
-    if (res.ok && !outdated(res, ts) && !(DICT_RE.test(path) && files.size && !files.has(path)))
-      await cache.put(path, await tagged(res.clone(), ts || Date.now()));
+    if (res.ok && !outdated(res, ts) && !(DICT_RE.test(path) && files.size && !files.has(path))) {
+      const kept = tagged(res.clone(), ts || Date.now()).then(t => cache.put(path, t)).catch(e => console.warn(`Keeping ${path} failed:`, e));
+      event ? event.waitUntil(kept) : await kept; // (the page has it as it comes in: it shows how far it is)
+    }
     return res;
   } catch (e) {
     return new Response('Offline', {status: 503});

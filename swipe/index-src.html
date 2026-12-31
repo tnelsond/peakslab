@@ -451,6 +451,8 @@ details.lang .chips { padding: 6px 0 4px }
 .hit small { font-size: 14px; line-height: 1.5 } .hit mark { background: none; color: var(--accent); font-weight: 700 } .hits .chips { margin: 4px 0 8px } .tips { margin-top: 14px; line-height: 1.9 } .tips code { background: var(--soft); border-radius: 5px; padding: 2px 6px; color: var(--text) }
 
 #loading { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; text-align: center; padding: 20px; opacity: .85 }
+#loading.first { align-content: center; gap: 44px; opacity: 1; touch-action: none; transition: transform .2s } #loading.nudge { transform: translateY(-10px) }
+#loading.first p { font-size: calc(var(--size) * 1.35); line-height: 1.6; margin: 0 auto 14px; max-width: 560px; text-shadow: 0 1px 8px #0008 } #loading.first .spin { width: 26px; height: 26px; border-width: 3px }
 #loading .spin { width: 42px; height: 42px; border-radius: 50%; border: 4px solid #fff3; border-top-color: #fff; margin: 0 auto 12px; animation: spin 1s linear infinite }
 @keyframes spin { to { transform: rotate(360deg) } }
 #toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 64px); transform: translateX(-50%); background: #000c; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 14px; z-index: 30; white-space: nowrap; max-width: 92vw; overflow: hidden; text-overflow: ellipsis; transition: opacity .3s; backdrop-filter: blur(6px) }
