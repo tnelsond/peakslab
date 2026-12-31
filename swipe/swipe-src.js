@@ -2422,7 +2422,7 @@ function mergeTrack(L, R) {
 	Object.assign(L, {read, pos, liked, gone, since, readAt, again: max(...[L, R].map(x => Object.fromEntries(Object.entries(x.again || {}).filter(([k]) => ok(x, byBook(k)))))), days: max(L.days, R.days, d => d >= today(60))});
 }
 const readTotal = () => Object.values(trackOf('read').read || {}).reduce((n, b) => n + Object.values(b).reduce((m, r) => m + expand(r).length, 0), 0);
-const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard', 'bought', 'gifts', 'idle', 'kept']; // (pets to heard: the palace's pets; then its shop's: purse())
+const NEWER = ['cats', 'filed', 'walls', 'jots', 'closed', 'pets', 'meals', 'larder', 'heard', 'bought', 'gifts', 'idle', 'kept', 'pal']; // (pal: the palace itself: palace.js, S.pal) (pets to heard: the palace's pets; then its shop's: purse())
 // D (the server's, or another window's), taken into this device's
 function merge(D) {
 	startedOver(D);
@@ -2431,6 +2431,7 @@ function merge(D) {
 	for (const k of NEWER) S[k] = newer(S[k], D[k]);
 	for (const [k, vs] of Object.entries(D.deeds || {})) (S.deeds ||= {})[k] = ranges(new Set([...expand(S.deeds[k]), ...expand(vs)]));
 	linkTag();
+	if (window.palaceHere) Palace.pull(); // (else when it's opened)
 }
 // Signed in here for the first time: what was done here before it was an account's (or in another) isn't undone by what was
 // started over in it, nor the other way round: both kept, whole
@@ -4001,10 +4002,10 @@ async function pick(b, c, v) {
 	show(passageCard(b, b === journeyBook() ? 'Your journey' : 'You picked it', c ? [c, v || versesOf(b, c)[0] || 1] : undefined), 'in-book');
 }
 // Your Bible palace (palace.js, loaded when it's wanted): the hall, or a book's room
-const palace = () => loadScript('/swipe/palace.js').then(() => Palace);
+const palace = () => loadScript('/swipe/palace.js').then(() => { window.palaceHere = true; return Palace });
 // Yours sent again for your friends, if you've one here and it's changed (what you've saved or highlighted since): a little
 // after the app's opened, and after you save or highlight something
-const palaceSoon = (ms = 60e3) => { palaceSoon.t ||= setTimeout(() => { palaceSoon.t = 0; const L = load('swipe-palace', {}); if (S.auth && server() && navigator.onLine && (L.told || Object.keys(L.seen || {}).length)) palace().then(p => p.publish()).catch(e => console.warn('Palace:', e)) }, ms) };
+const palaceSoon = (ms = 60e3) => { palaceSoon.t ||= setTimeout(() => { palaceSoon.t = 0; const L = load('swipe-palace', {}); if (S.auth && server() && navigator.onLine && (L.told || Object.keys(L.seen || {}).length || Object.keys(S.pal || {}).length)) palace().then(p => p.publish()).catch(e => console.warn('Palace:', e)) }, ms) };
 const openPalace = (b, opts) => (speech.stop(), player.stop(), palace()).then(p => p.open(b, opts)).catch(e => toast('Couldn’t open your palace: ' + e.message));
 // A chapter finished: anything earned for the palace since the last is given now, not in the middle of reading (a moment
 // later: the swipe first); or something posted, counted for it

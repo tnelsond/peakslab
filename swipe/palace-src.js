@@ -730,10 +730,48 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	// {frame: verse}, off: [verses]}}: the verses you chose for a room's frames, and the ones they took the place of}
 	const blank = o => { for (const k of ['seen', 'put', 'did', 'rooms', 'walls']) o[k] ||= {}; o.queue ||= []; o.bag ||= []; return o };
 	const L = blank(load('swipe-palace', {})), trial = blank({queue: ['gen 7 ark', 'gen x2', 'hall f3']});
+	// Yours on every device you're signed in on: each thing given, where it stands, each room's look and walls, ... an entry
+	// of S.pal, {"seen gen 7 ark": {v, ts}} (no v: gone), which goes with your reading (swipe.js: NEWER, the newer of each). What
+	// was here before that was so: older than whatever's been changed since (ts: small, and the same for the same thing)
+	const PARTS = ['seen', 'put', 'rooms', 'walls', 'did'], ONES = ['base', 'since', 'shut'];
+	function noteParts(first) {
+		const P = S.pal ||= {}, now = {}; let any = false;
+		for (const p of PARTS) for (const [k, v] of Object.entries(L[p])) now[`${p} ${k}`] = v;
+		for (const k of L.bag) now['bag ' + k] = 1;
+		for (const k of ONES) if (L[k] != null) now['one ' + k] = L[k];
+		for (const [id, v] of Object.entries(now)) {
+			const j = JSON.stringify(v), was = P[id];
+			if (j === undefined || JSON.stringify(was?.v) === j || (!was && id.startsWith('walls ') && !Object.values(v).some(x => Object.keys(x || {}).length))) continue; // (walls as they come: nothing to say)
+			P[id] = {v: JSON.parse(j), ts: first ? 1 + Math.floor(chance(j) * 1e6) : Date.now()}; any = true;
+		}
+		if (!first) for (const id in P) if (P[id].v != null && !(id in now)) { P[id] = {ts: Date.now()}; any = true }
+		if (any) persist();
+	}
+	const saveL = () => { noteParts(); save('swipe-palace', L) };
+	// Your other devices', taken into this one's: whether anything's changed
+	function takeParts() {
+		let any = false;
+		for (const [id, {v}] of Object.entries(S.pal || {})) {
+			const i = id.indexOf(' '), p = id.slice(0, i), k = id.slice(i + 1);
+			if (p === 'bag') { const at = L.bag.indexOf(k); if (v && at < 0 && !L.queue.includes(k)) L.bag.push(k); else if (!v && at >= 0) L.bag.splice(at, 1); else continue; any = true; continue }
+			const o = p === 'one' ? L : PARTS.includes(p) ? L[p] : null; if (!o || (p === 'one' && !ONES.includes(k)) || k === '__proto__') continue;
+			const x = p === 'seen' && v ? Math.max(v, o[k] || 0) : v;
+			if (JSON.stringify(o[k] ?? null) === JSON.stringify(x ?? null)) continue;
+			x == null ? delete o[k] : o[k] = structuredClone(x); any = true;
+		}
+		const n = L.queue.length; L.queue = L.queue.filter(k => !L.put[k] && !L.bag.includes(k)); // (put somewhere, there)
+		return any || n !== L.queue.length;
+	}
+	// (when they come: as you stand in it)
+	function pull() {
+		if (!takeParts()) return;
+		saveL(); shares.clear(); counts.clear(); mine = null; publish();
+		if (el && !guest && !demo && !lab && !carry && !going && !document.querySelector('.sheet-bg')) enter(place_.key, null, true);
+	}
 	let demo = null; // (trying it out: 'all' as if everything were read, 'half'; nothing kept: in trial)
 	// A friend's palace you're in: {code, name, d: theirs (snapshot())}; and the messages in the one you're in: [{id, room, name, text, ts, mine}]
 	let guest = null, notes = [];
-	const K = () => guest ? guest.d : demo ? trial : L, keep = () => { if (!demo && !guest) { save('swipe-palace', L); publish() } };
+	const K = () => guest ? guest.d : demo ? trial : L, keep = () => { if (!demo && !guest) { saveL(); publish() } };
 	const R = () => trackOf('read');
 	const shares = new Map(); // (counted once each time you come in: you don't read in here)
 	const share = b => { if (guest) return guest.d.share[b] || 0; if (demo) return demo === 'all' ? 1 : (hue(b) % 100) / 100; if (!shares.has(b)) { const t = totalVerses(b); shares.set(b, t ? readCount(b, R()) / t : 0) } return shares.get(b) };
@@ -772,7 +810,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			shares.clear(); counts.clear(); mine = null; numbers();
 			const now = {...Object.fromEntries(NUMS.map(k => [k, mine[k] || 0])), did: {...L.did}}, low = b => b && {...Object.fromEntries(NUMS.map(k => [k, Math.min(b[k] || 0, now[k])])), did: b.did};
 			L.base = {a: on('won') ? now : low(L.base?.a), c: on('colours') ? now : low(L.base?.c)};
-			L.since ||= Date.now(); save('swipe-palace', L);
+			L.since ||= Date.now(); saveL();
 		});
 		publish(); room_ = null; if (el) redraw();
 	}
@@ -831,19 +869,19 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		for (const x of all) { x.up = !!L.seen[x.key]; L.seen[x.key] = +x.won } // (up: a better one of what you have, where it stands)
 		const some = xs.length <= 12; // (more: read on another device: just there)
 		if (some) { L.queue.push(...xs.filter(x => !x.paint && !x.up).map(x => x.key)); if (xs.some(x => x.up)) room_ = null }
-		save('swipe-palace', L);
+		saveL();
 		return some ? xs : [];
 	}
 	// Told by the app: chapter c of b is finished, and only then is anything given, whatever it's for; or something's been
 	// posted (did: 'comment' ...): only counted
 	function news({b, c, did}) {
-		if (did) { L.did[did] = (L.did[did] || 0) + 1; return save('swipe-palace', L) }
+		if (did) { L.did[did] = (L.did[did] || 0) + 1; return saveL() }
 		const t = new Date(), h = t.getHours(), md = `${t.getMonth() + 1}-${t.getDate()}`, d = today();
 		L.day = L.day?.[0] === d ? [d, L.day[1] + 1] : [d, 1];
 		for (const [k, on] of Object.entries({night: h < 4, dawn: h >= 4 && h < 6, noon: h === 12, sunday: !t.getDay(), christmas: md === '12-25', newyear: md === '1-1', five: L.day[1] >= 5})) if (on) L.did[k] = (L.did[k] || 0) + 1;
 		L.best = Math.max(L.best || 0, L.day[1]);
 		asMe(() => {
-			if (lay()) unlocked([i18n.tr('An egg')]); else { const w = L.warned !== d && mourn(true); if (w) { L.warned = d; save('swipe-palace', L); $('#palaceBtn').classList.add('lit'); toast(w) } }
+			if (lay()) unlocked([i18n.tr('An egg')]); else { const w = L.warned !== d && mourn(true); if (w) { L.warned = d; saveL(); $('#palaceBtn').classList.add('lit'); toast(w) } }
 			const xs = given(b, c); if (xs.length) unlocked(xs.map(x => { const n = i18n.tr(x.name); return i18n.tr(x.paint ? `${n}, a new colour (${i18n.tr(x.sub)})` : x.up ? `${n} (improved)` : n) }));
 		});
 		publish();
@@ -967,9 +1005,9 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function publish(wait = 3000) {
 		clearTimeout(later); if (lab) return;
 		if (mineShown()) later = setTimeout(async () => {
-			const data = L.shut ? null : asMe(() => { shares.clear(); counts.clear(); return snapshot() }), s = S.auth?.id + JSON.stringify(data), k = [...s].reduce((h, c) => (h * 33 ^ c.charCodeAt(0)) >>> 0, 5381) + '.' + s.length; // (kept: the same isn't sent again the next time either)
+			const data = L.shut ? null : asMe(() => { shares.clear(); counts.clear(); return snapshot() }), s = '2 ' + S.auth?.id + JSON.stringify(data), k = [...s].reduce((h, c) => (h * 33 ^ c.charCodeAt(0)) >>> 0, 5381) + '.' + s.length; // (kept: the same isn't sent again the next time either)
 			if (!S.auth || lab || k === L.sent) return;
-			try { await social.send('palace', {data}); L.sent = k; save('swipe-palace', L) } catch (e) { console.warn('Palace not sent:', e.message) }
+			try { await social.send('palace', {data}); L.sent = k; saveL() } catch (e) { console.warn('Palace not sent:', e.message) }
 		}, wait);
 	}
 	// (what's written with no connection waits in the outbox: shown as if sent; a message deleted without one: gone)
@@ -1024,7 +1062,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const at = guest, still_ = () => el && guest === at;
 		const again = () => { if (still_() && !carry && !going) enter(place_.key, null, true) };
 		loadTaped().then(rs => { if (!still_()) return; tapes(rs); if (rs.length) bibleAudio.ready().catch(() => {}); hud(); if (taped.has(place_.key) || place_.key === 'hall') again() }).catch(e => console.warn('Recordings:', e));
-		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; const pet = takeGifts(ns), by = !lab && fedBy(ns) || pet; ns = ns.filter(x => x.room !== 'pet' && x.room !== 'gift'); petNews(); if (by && !ns.length) again(); notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); save('swipe-palace', L); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
+		if (!guest && !demo && mineShown()) fetchPalace().catch(() => ({})).then(j => withWaiting(j)).then(ns => { if (!still_() || demo) return; const pet = takeGifts(ns), by = !lab && fedBy(ns) || pet; ns = ns.filter(x => x.room !== 'pet' && x.room !== 'gift'); petNews(); if (by && !ns.length) again(); notes = ns; L.noteSeen = Math.max(L.noteSeen || 0, ...notes.map(x => x.ts)); saveL(); if (notes.length) again() }).catch(e => console.warn('Messages:', e.message));
 	}
 	const hasNotes = () => !!guest || !!demo || mineShown();
 	const notesIn = room => notes.filter(x => x.room === room), fresh_ = room => !guest && !demo ? notesIn(room).filter(x => !x.mine && x.ts > (L.read?.[room] || 0)).length : 0;
@@ -1055,7 +1093,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 			} catch (e) { toast(e.message) } finally { post.disabled = false }
 		};
 		draw();
-		if (fresh_(room)) { (L.read ||= {})[room] = Date.now(); save('swipe-palace', L); enter(place_.key, null, true) }
+		if (fresh_(room)) { (L.read ||= {})[room] = Date.now(); saveL(); enter(place_.key, null, true) }
 	}
 
 	// ---- What you've recorded, played: all of the book's, one after another (the cassette player), or a verse's on the wall ----
@@ -1533,7 +1571,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		b.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M8 5h8v14H8zM4 8c-2 2.500-2 5.500 0 8M20 8c2 2.500 2 5.500 0 8${L.still ? 'M3 3l18 18' : ''}"/></svg>`;
 		b.onclick = () => { setTilt(!L.still); toast(L.still ? 'Turning the phone no longer turns you' : 'Turn the phone to look around') };
 	}
-	const setTilt = still => { L.still = still; save('swipe-palace', L); tiltBtn(); if (still) tilt(false); else tryTilt() };
+	const setTilt = still => { L.still = still; saveL(); tiltBtn(); if (still) tilt(false); else tryTilt() };
 	function lockBtn() {
 		const b = q$('[data-b=lock]'), on = isShut(place_.key); b.hidden = !place_.room || !!guest || !mineShown();
 		b.style.background = on ? 'var(--accent)' : '';
@@ -1959,7 +1997,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const draw = () => {
 			const t = tuneOf(key), {style, pace} = playedAs(key), chips = (k, xs, now) => `<div class="chips">${xs.map(([v, n]) => `<button class="chip${String(now) === v ? ' on' : ''}" data-how="${k}" data-v="${v}">${n}</button>`).join('')}</div>`;
 			body.innerHTML = (t ? `<div class="sec">Speed</div>${chips('pace', Object.entries(PACES).sort((a, b) => a[0] - b[0]), pace)}<div class="sec">Style</div>${chips('style', Object.entries(STYLES).map(([k, x]) => [k, x[0]]), style)}<div class="sec">Tune</div>` : '') + Object.entries(TUNES).filter(([k]) => owns('t.' + k)).map(([k, [n, by]]) => `<button class="saved-item${k === t ? ' on' : ''}" data-t="${k}"><b>${k === t ? '♪ ' : ''}${i18n.tr(n)}</b><small>${by}</small></button>`).join('') + `<button class="saved-item${t ? '' : ' on'}" data-t=""><b>${i18n.tr('Nothing')}</b><small>Quiet in this room</small></button><div class="row"><button class="btn" id="more">More tunes</button></div>`;
-			body.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { (K().rooms[key] ||= {}).tune = b.dataset.t; if (b.dataset.t && L.mute) { L.mute = false; save('swipe-palace', L) } keep(); redraw(); draw() });
+			body.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { (K().rooms[key] ||= {}).tune = b.dataset.t; if (b.dataset.t && L.mute) { L.mute = false; saveL() } keep(); redraw(); draw() });
 			body.querySelectorAll('[data-how]').forEach(b => b.onclick = () => { (K().rooms[key] ||= {})[b.dataset.how] = b.dataset.v; keep(); redraw(); draw() });
 			body.querySelector('#more').onclick = () => { s.close(); openShop('t') };
 		};
@@ -1968,7 +2006,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function muteBtn() {
 		const b = q$('[data-b=mute]'); b.hidden = !place_.insts?.length; b.title = L.mute ? 'Music: it’s off' : 'Music: it’s on'; b.style.opacity = L.mute ? .6 : '';
 		b.innerHTML = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M9 18V6l10-2v12M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z${L.mute ? 'M3 3l18 18' : ''}"/></svg>`;
-		b.onclick = () => { L.mute = !L.mute; save('swipe-palace', L); muteBtn(); music.turn() };
+		b.onclick = () => { L.mute = !L.mute; saveL(); muteBtn(); music.turn() };
 	}
 
 	// ---- Decorating a place ----
@@ -2420,7 +2458,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	function mourn(only) { // (only: those starving)
 		if (guest || demo || lab) return;
 		const gone = pets().filter(p => died(p) && !L.mourned?.includes(p.id)), nm = p => p.name || i18n.tr(PETS[p.k][0]);
-		if (gone.length && !only) { L.mourned = [...(L.mourned || []), ...gone.map(p => p.id)]; save('swipe-palace', L); return `${gone.map(nm).join(', ')} went unfed too long, and died. There’s a stone in the great hall` }
+		if (gone.length && !only) { L.mourned = [...(L.mourned || []), ...gone.map(p => p.id)]; saveL(); return `${gone.map(nm).join(', ')} went unfed too long, and died. There’s a stone in the great hall` }
 		const w = pets().find(p => p.born && !died(p) && how(p).weak); if (w) return `${nm(w)} is starving: feed it soon`;
 	}
 	// A friend's: a chapter of yours to it, gone from your own. Their app gives it to it (fedBy), and it changes as theirs would
@@ -2745,7 +2783,7 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 		const laid = lay(), due = pets().find(p => !p.born && clock() >= p.hatch);
 		if ((laid || due) && !guest && !demo) { toast(due ? `Your egg’s hatching: ${i18n.tr(roomName(nestOf(due).at))}` : 'There’s an egg for you in the great hall'); if (laid && place_.key === 'hall') enter('hall', null, true) }
 		// (the first time: how to get about; before turning the phone was told of: that, once)
-		const first = !L.told, turns = !L.toldTilt && canTilt() && !L.still; if (first) L.told = 1; if (canTilt()) L.toldTilt = 1; save('swipe-palace', L);
+		const first = !L.told, turns = !L.toldTilt && canTilt() && !L.still; if (first) L.told = 1; if (canTilt()) L.toldTilt = 1; saveL();
 		if (opts.shop) { /* (it's the shop they came for) */ } else if (first) explain(); else if (turns) aboutTilt();
 	}
 	function bind(cv) {
@@ -2847,5 +2885,6 @@ const tube = [[-.72, .055], [-.68, .024], [-.6, .026], [.34, .034], [.46, .05], 
 	document.addEventListener('visibilitychange', () => { keys.clear(); wake() });
 	// (once a sheet over it closes: drawn again)
 	new MutationObserver(() => el && wake()).observe(document.body, {childList: true});
-	return {publish, forget, quiet: () => tape.stop(), texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2]), ...Object.values(PETS).flatMap(p => [p[0], p[3]]), ...STAGES.map(s => s[1]), ...Object.values(GOODS).map(g => g[0]), ...Object.values(TUNES).flatMap(t => t.slice(0, 2)), ...Object.values(SHELVES), ...EARN.map(e => e[0])], music, shop: {open: openShop, picture, GOODS, TUNES, owns, cash, buys, tuneOf}, pet: () => ({beings, lab, food: food(), how: yours() && how(yours()), voiced: sound.n || 0, theirs: guest ? theirPets() : [], feedTheirs: n => { const d = theirPets().find(d => d.nm === n), o = beings.find(b => b.p.id === d.id) || {p: d, look: theirPet(d), hot: {name: n}}; feedTheirs(o, d) }}), openLab, openPet, labSet: f => { f(lab, tapes); enter(place_.key, null, true) }, open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
+	takeParts(); noteParts(!L.parted); L.parted = 1; save('swipe-palace', L);
+	return {publish, pull, forget, quiet: () => tape.stop(), texts: () => [...all_().flatMap(own).flatMap(x => [x.name, x.sub]), ...PAINTS.flatMap(x => [x[1], x[2]]), ...Object.values(NAMES).flatMap(([t, xs]) => [t, ...Object.values(xs)]), ...CANON.map(b => ROOMS[b].split('|')[0]), ...WINGS.map(w => w[0]), ...Object.values(BIG), ...FEATS.map(f => f[2]), ...Object.values(PETS).flatMap(p => [p[0], p[3]]), ...STAGES.map(s => s[1]), ...Object.values(GOODS).map(g => g[0]), ...Object.values(TUNES).flatMap(t => t.slice(0, 2)), ...Object.values(SHELVES), ...EARN.map(e => e[0])], music, shop: {open: openShop, picture, GOODS, TUNES, owns, cash, buys, tuneOf}, pet: () => ({beings, lab, food: food(), how: yours() && how(yours()), voiced: sound.n || 0, theirs: guest ? theirPets() : [], feedTheirs: n => { const d = theirPets().find(d => d.nm === n), o = beings.find(b => b.p.id === d.id) || {p: d, look: theirPet(d), hot: {name: n}}; feedTheirs(o, d) }}), openLab, openPet, labSet: f => { f(lab, tapes); enter(place_.key, null, true) }, open, close, news, go, stats: () => ({at: place_?.key, corners: place_?.n, ms: place_?.ms, scale, x, z, yaw, pitch, things: place_?.hots.length}), set: (o) => { if ('x' in o) x = o.x; if ('z' in o) z = o.z; if ('yaw' in o) yaw = o.yaw; if ('pitch' in o) pitch = o.pitch; wake() }, callOn, notes: () => notes, where_: () => guest?.name, papers: () => place_.papers.filter(x => !x.note).map(vkey), use: i => openVerse(place_.papers[i], i), state: () => ({carry, ...K()}), give: (k, n = 1) => { for (const x of [k].flat()) L.seen[x] = n; keep() }, where: n => place_.hots.find(h => h.name === n), hots: () => place_.hots.map(h => h.name), all: () => ['hall', ...WINGS.map((w, i) => 'w' + i), ...CANON].flatMap(own).map(o => [o.key, o.thing === 'carpet' || !!THINGS[o.thing]])};
 })();
