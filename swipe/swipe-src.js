@@ -93,6 +93,8 @@ const work = () => S.work || S.trs.find(p => p !== ORIGINAL) || S.trs[0];
 const shown = () => CREATE[S.view] ? [work(), ...S.trs.filter(p => p !== work())] : S.trs;
 let came = 0; // (when the last of a first Bible's download came in)
 const allTexts = () => [...new Set([...S.trs, work()])];
+// (an address that isn't https: no cache there. Nothing's kept, and it works)
+if (!window.caches) { const none = async () => undefined, c = {match: none, put: none, delete: none, keys: async () => []}; window.caches = {...c, open: async () => c} }
 // ---- The engine (peakworker.js): load a file, its headwords, its entries ----
 const engine = (() => {
 	const worker = new Worker('/peakworker.js', {name: JSON.stringify(allTexts().flatMap(filesOf))}); // (its name: what to read from the cache early)
@@ -2977,6 +2979,118 @@ function burst() {
 // first word to their last and each word is marked as it's said. A slab is named for its text and its first and last
 // books, so only the one with the chapter is downloaded. It's coded with the general codebook and played through its
 // neural decoder, every language's (tnefar/aux/tnefar-codebook.slab, tnefar-decoder.slab) ----
+// The same reading in better sound (Opus at 10 kbps: 1.3 KB a second), heard as it downloads; what's on the phone is for where
+// there's no connection, or too little. A chapter's a WebM, in 4 second pieces (clusters), its index first (cues), so that a
+// verse far in is asked for from where it is.
+// Pieces are decoded as they come, each after the one before it (Opus needs its past), as a little file of their own.
+// HQ: where they are (Cloudflare R2, the bucket peakslab-audio: en-bsb-souer/gen-1.webm ...), and which readings there are
+const HQ = {at: 'https://audio.peakslab.org/', readings: ['en-bsb-souer']};
+const readingOf = path => /([^/]+)-[0-9a-z]{3}-[0-9a-z]{3}\.slab$/.exec(path || '')?.[1]; // ("en-bsb-souer")
+const startsFile = path => `/${path.replace(/[^/]+$/, '')}${readingOf(path)}.starts`;
+const betterOf = (path, b, c) => { const n = readingOf(path); return S.small !== true && navigator.onLine && !navigator.connection?.saveData && HQ.readings.includes(n) ? `${HQ.at}${n}/${b}-${c}` : null };
+const SR = 16000, betters = new Map();
+function better(url) {
+	if (betters.has(url)) return betters.get(url);
+	const parts = [], waiting = new Set(); // (parts: [{a, x}]: sound x from sample a, as far as it's here, in order)
+	let head = null, cues = null, end = Infinity, job = null, failed = 0, want = 0, kick = () => {}; // (want: what was last asked for, ms)
+	const num = (b, p, n) => { let v = 0; for (let i = 0; i < n; i++) v = v * 256 + b[p + i]; return v };
+	// An EBML element at p: {s: p, id, d: where its data begins, n: how long it is}; null: its beginning isn't all here
+	function el(b, p) {
+		const il = Math.clz32(b[p]) - 23, sl = Math.clz32(b[p + il]) - 23;
+		if (!(p + il + sl <= b.length)) return null;
+		let n = b[p + il] & (255 >> sl); for (let i = 1; i < sl; i++) n = n * 256 + b[p + il + i];
+		return {s: p, id: num(b, p, il), d: p + il + sl, n};
+	}
+	function* within(b, p, z) { for (let e; p < z && (e = el(b, p)); p = e.d + e.n) yield e }
+	const CLUSTER = 0x1F43B675, CUES = 0x1C53BB6B;
+	// The file's beginning: what every little file begins with (head: its kind, a segment of no said length, its tracks) and where
+	// each piece is (cues: [[ms, byte]]). Where its first piece begins, or 0 if that isn't here yet
+	function top(b) {
+		const kind = el(b, 0), seg = kind && el(b, kind.d + kind.n); if (!seg) return 0;
+		const h = [b.slice(0, kind.d + kind.n), new Uint8Array([0x18, 0x53, 0x80, 0x67, 1, 255, 255, 255, 255, 255, 255, 255])], cs = [];
+		for (const e of within(b, seg.d, b.length)) {
+			if (e.id === CLUSTER) { head = h; cues = cs.length ? cs : [[0, e.s]]; return e.s }
+			if (e.d + e.n > b.length) return 0;
+			if (e.id === 0x1549A966 || e.id === 0x1654AE6B) h.push(b.slice(e.s, e.d + e.n));
+			if (e.id === CUES) for (const c of within(b, e.d, e.d + e.n)) {
+				let t = 0, o = 0;
+				for (const x of within(b, c.d, c.d + c.n)) if (x.id === 0xB3) t = num(b, x.d, x.n); else if (x.id === 0xB7) for (const y of within(b, x.d, x.d + x.n)) if (y.id === 0xF1) o = num(b, y.d, y.n);
+				cs.push([t, seg.d + o]);
+			}
+		}
+		return 0;
+	}
+	const store = (a, x) => { let i = parts.length; while (i && parts[i - 1].a > a) i--; parts.splice(i, 0, {a, x}); wake() };
+	const wake = () => { waiting.forEach(f => f()); waiting.clear() };
+	// The sound from sample a, n of it, or null if it isn't all here (at its end: what there is)
+	function read(a, n) {
+		want = a / 16; kick();
+		n = Math.min(n, end - a); if (n <= 0) return new Float32Array(0);
+		const out = new Float32Array(n); let at = 0;
+		for (let i = Math.max(0, parts.findLastIndex(p => p.a <= a)); i < parts.length && at < n; i++) {
+			const {a: pa, x} = parts[i], o = a + at - pa; if (o < 0) return null; if (o >= x.length) continue;
+			const s = x.subarray(o, o + n - at); out.set(s, at); at += s.length;
+		}
+		return at === n ? out : null;
+	}
+	// Downloaded from a byte on (a piece's first, or the file's), a minute (128 KB) at a time, the next when what's heard is within
+	// half a minute of it: till its end, or another place is asked for. Nothing's kept but the last few chapters' while the app's open
+	async function get(from, ms) {
+		const me = job = {ctl: new AbortController(), at: ms}, here = () => job === me;
+		try {
+			let b = new Uint8Array(0), p = 0, prev = null, inside = from > 0;
+			while (here()) {
+				const r = await fetch(url + '.webm', {headers: {Range: `bytes=${from}-${from + 131071}`}, signal: me.ctl.signal});
+				if (!r.ok) throw new Error(r.status);
+				if (r.status !== 206 && from) throw new Error('no ranges');
+				let got = 0;
+				for (const rd = r.body.getReader(); here();) {
+					const x = await rd.read(); if (x.done) break;
+					got += x.value.length;
+					const n = new Uint8Array(b.length - p + x.value.length); n.set(b.subarray(p)); n.set(x.value, b.length - p); b = n; p = 0;
+					if (!inside) { if (!(p = top(b))) continue; inside = true }
+					for (let e; here() && (e = el(b, p)) && e.d + e.n <= b.length; p = e.d + e.n) if (e.id === CLUSTER) { const c = b.slice(e.s, e.d + e.n); await piece(c, prev, me); prev = c }
+				}
+				from += got; if (r.status !== 206 || got < 131072) break; // (the last of it)
+				while (here() && me.at > want + 30e3) await new Promise(f => { kick = f });
+			}
+			if (here() && parts.length) { const l = parts.at(-1); end = l.a + l.x.length }
+		} catch (e) { if (here()) { failed = Date.now(); console.warn('Better sound:', e.message) } }
+		if (here()) { job = null; wake() }
+	}
+	const clock = c => { for (const e of within(c, el(c, 0).d, c.length)) if (e.id === 0xE7) return {...e, t: num(c, e.d, e.n)} };
+	// One more piece c (after prev): decoded, and kept but for its last 20 ms (the next one's has them better, and begins 40 ms back)
+	async function piece(c, prev, me) {
+		const {t} = clock(c), t0 = prev ? clock(prev).t : t, a = prev ? t * 16 - 640 : t ? t * 16 + 1600 : 0; // (the first after a jump: not its first 100 ms, still finding its way)
+		if (!parts.some(p => Math.abs(p.a - a) < 50)) {
+			const both = (prev ? [prev, c] : [c]).map(x => { const y = x.slice(), e = clock(y); for (let k = e.n, w = e.t - t0; k--; w = Math.floor(w / 256)) y[e.d + k] = w % 256; return y }); // (their times: from 0)
+			const pcm = (await new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, SR).decodeAudioData(await new Blob([...head, ...both]).arrayBuffer())).getChannelData(0);
+			// (a WebM's times are in whole ms: laid, by a few samples either way, where it's the same as the end of the one before)
+			const l = prev && parts.findLast(p => p.a < a && p.a + p.x.length > a); let shift = me.shift || 0;
+			if (l) { const o = l.a + l.x.length - 320; let least = Infinity; for (let d = -40; d <= 40; d++) { let e = 1e-9 * Math.abs(d - shift); for (let i = 0; i < 300; i++) e += Math.abs(l.x[o + i - l.a] - (pcm[o + i - d - t0 * 16] || 0)); if (e < least) { least = e; shift = d } } }
+			me.shift = shift;
+			store(a + shift, pcm.slice(a - t0 * 16, pcm.length - 320));
+		}
+		me.at = t;
+	}
+	// Sample a on its way: what's downloading goes on if it'll soon be there, else it's asked for from the piece before its own
+	async function ensure(a) {
+		if (read(a, 800) || Date.now() - failed < 3000 || job && !job.ctl) return;
+		const t = a / 16;
+		if (job && (job.at <= t && t - job.at < 15e3)) return;
+		if (t > 15e3 && !cues) { // (its index first)
+			const me = job = {};
+			try { const r = await fetch(url + '.webm', {headers: {Range: 'bytes=0-8191'}}); if (r.status !== 206 || !top(new Uint8Array(await r.arrayBuffer()))) cues = [[0, 0]] } catch (e) { failed = Date.now() }
+			job = null; if (!cues) return wake();
+		}
+		job?.ctl.abort();
+		const i = cues ? Math.max(0, cues.findLastIndex(c => c[0] <= t) - 1) : 0;
+		get(head && i ? cues[i][1] : 0, cues?.[i][0] || 0);
+	}
+	const me = {read, ensure, get end() { return end }, get down() { return Date.now() - failed < 5000 }, more: ms => Promise.race([new Promise(f => waiting.add(f)), wait(ms)])};
+	betters.set(url, me); for (const k of betters.keys()) { if (betters.size <= 3) break; betters.delete(k) }
+	return me;
+}
 const bibleAudio = (() => {
 	let x = null, ac = null, out = null, job = 0, srcs = [], held = null, marked = [];
 	const wasm = () => x ??= (async () => {
@@ -3026,6 +3140,27 @@ const bibleAudio = (() => {
 		first.push(starts.length);
 		return {first, starts, ends};
 	}
+	// Every word's start in reading n ("en-bsb-souer"), in one file (english/bible/audio/en-bsb-souer.starts: utils/wordstarts.py): its
+	// timing, whichever sound's heard (so it begins before the slab's here). {"gen-1": () => as readTimes()}; a word ends where the next begins (a verse's
+	// last a little before: the next verse begins with a breath of its own)
+	const begun = {};
+	const startsOf = (path, n) => begun[n] ||= (async () => {
+		const res = await fetch(startsFile(path), {signal: AbortSignal.timeout(15e3)}); if (!res.ok) throw new Error(res.status);
+		const x = new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+		let at = x.indexOf(10) + 1; const books = new TextDecoder().decode(x.subarray(0, at)).trim().split(' '), all = {};
+		const num = () => { let n = 0, s = 0, c; do { c = x[at++]; n |= (c & 127) << s; s += 7 } while (c > 127); return n };
+		for (let i = 0; i < books.length; i += 2) for (let c = 1; c <= +books[i + 1]; c++) all[`${books[i]}-${c}`] = Array.from({length: num()}, num);
+		for (const k in all) { // (read when it's asked for)
+			const ns = all[k], from = at; for (let z = ns.reduce((a, n) => a + n, 0); z--;) num();
+			all[k] = () => {
+				const first = [0], starts = [], ends = []; let t = 0; at = from;
+				for (let n of ns) { while (n--) { starts.push(t += num() * 2); ends.push(0) } first.push(starts.length) }
+				for (const z of first) if (z && z < starts.length) ends[z - 1] = Math.max(starts[z - 1] + 2, starts[z] - 8);
+				return {first, starts, ends};
+			};
+		}
+		return all;
+	})().catch(err => { delete begun[n]; throw err });
 	const wordEnd = (r, i) => (r.ends[i] || r.starts[i + 1] || r.starts[i] + 100) + 3;
 	// A verse's line's words as the timing counts them (whitespace-separated, with a letter or digit): each one's spans
 	// (the card's words, which the browser split), or null if they don't come to n
@@ -3094,12 +3229,17 @@ const bibleAudio = (() => {
 		const k = `${t.path} ${b} ${c}`;
 		if (!chs.has(k)) {
 			chs.set(k, (async () => {
-				const path = await slabOf(t, b, c);
-				const did = path && await engine.open(path);
-				if (did == null) return null;
-				const [rec, tm] = await engine.media(did, [`${b} ${c}`, `${b} ${c} ${noteKey(t.path)}`]);
-				if (!rec?.[1] || !/tnefar/i.test(rec[0])) return null;
-				return {path, did, rec: rec[1], r: tm?.[1] ? readTimes(tm[1]) : null};
+				const path = await slabOf(t, b, c); if (!path) return null;
+				const ch = {path};
+				ch.small = () => ch.got ||= (async () => {
+					const did = await engine.open(path); if (did == null) return null;
+					const [rec, tm] = await engine.media(did, [`${b} ${c}`, `${b} ${c} ${noteKey(t.path)}`]);
+					return rec?.[1] && /tnefar/i.test(rec[0]) ? {rec: rec[1], r: tm?.[1] ? readTimes(tm[1]) : null} : null;
+				})().catch(err => { ch.got = null; throw err });
+				// (its timing: the reading's one file, if it has one; else, or if that can't be had, what's in the slab)
+				const n = readingOf(path), all = HQ.readings.includes(n) && await startsOf(path, n).catch(() => null);
+				ch.r = all?.[`${b}-${c}`]?.(); if (!ch.r) { const s = await ch.small(); if (!s) return null; ch.r = s.r }
+				return ch;
 			})().catch(err => { chs.delete(k); throw err }));
 			for (const x of chs.keys()) { if (chs.size <= 4) break; chs.delete(x) }
 		}
@@ -3111,11 +3251,12 @@ const bibleAudio = (() => {
 		if (held?.key !== key) {
 			const [vp, vn] = await voiceOf(e);
 			if (held?.key === key) return held.h;
-			if (held) e.tnefar_close(held.h);
-			held = null;
-			const p = toWasm(e, ch.rec), h = e.tnefar_open(p, ch.rec.length, vp, vn);
+			const s = await ch.small(); if (!s) throw new Error('not here');
+			if (held?.key === key) return held.h;
+			const p = toWasm(e, s.rec), h = e.tnefar_open(p, s.rec.length, vp, vn);
 			e.free(p);
 			if (h < 0) throw new Error(`can't decode it (${h})`);
+			if (held) e.tnefar_close(held.h);
 			held = {key, h};
 		}
 		return held.h;
@@ -3126,8 +3267,10 @@ const bibleAudio = (() => {
 		if (srcs.length || card.kind !== 'passage') return;
 		const ch = await chapterOf(t, card.b, card.c).catch(() => null);
 		if (!ch?.r || srcs.length) return;
+		const at = ch.r.starts[ch.r.first[Math.min(card.v1, ch.r.first.length - 1) - 1]] || 0, url = betterOf(ch.path, card.b, card.c);
+		if (url) better(url).ensure(at * 160);
 		const e = await wasm(), h = await streamOf(e, ch, card.b, card.c);
-		if (!srcs.length) e.tnefar_seek(h, ch.r.starts[ch.r.first[Math.min(card.v1, ch.r.first.length - 1) - 1]] || 0);
+		if (!srcs.length) e.tnefar_seek(h, at);
 	}
 	async function play(t, card, el, then, from_) {
 		stop();
@@ -3153,23 +3296,63 @@ const bibleAudio = (() => {
 			// (on its own: up to 120 ms past its end, the aligner's often early, but never into the next word)
 			if (from_.only) { const e = r.ends[i] || r.starts[i + 1] || r.starts[i] + 100, nx = r.starts[i + 1] ?? Infinity; to = nx > e ? Math.min(e + 12, nx) : e }
 		} else if (from_?.frame >= 0 && from_.frame >= from && (!to || from_.frame < to)) from = Math.round(from_.frame);
-		const e = await wasm(), h = await streamOf(e, ch, b, c);
+		const rate = S.ttsRate || 1, url = r && betterOf(ch.path, b, c), small = (async () => { const e = await wasm(); return [e, await streamOf(e, ch, b, c)] })();
+		let pull;
+		if (url) { small.catch(() => {}); pull = bestOf(better(url), small, from, rate, () => me === job);
+			if (v2 > n - 3) { const nx = betterOf(await slabOf(t, b, c + 1), b, c + 1); if (nx && chaptersOf(b).includes(c + 1)) better(nx).ensure(0) } } // (the chapter's end: the next one's on its way)
+		else { const [e, h] = await small; if (me !== job) return true; e.tnefar_seek(h, from); e.tnefar_speed(h, rate); pull = smallOf(e, h); setMode('small') }
 		if (me !== job) return true;
-		const rate = S.ttsRate || 1;
-		e.tnefar_seek(h, from);
-		e.tnefar_speed(h, rate);
 		if (r) follow(me, el, t, r, () => now(), lo);
 		// (a word on its own: it stays marked a moment after it's said)
-		await run(me, e, h, from, to ? Math.round((to - from) * 160 / rate) : Infinity, rate, () => { if (from_?.only) { const j = ++job; srcs = []; setTimeout(() => { if (j === job) unmark() }, 900) } else stop(); then() }, from_?.begun);
+		await run(me, pull, from, to ? Math.round((to - from) * 160 / rate) : Infinity, rate, () => { if (from_?.only) { const j = ++job; srcs = []; setTimeout(() => { if (j === job) unmark() }, 900) } else stop(); then() }, from_?.begun);
 		return true;
 	}
-	// Stream h heard as it's made, from frame from, left samples of it at most; then ended()
-	async function run(me, e, h, from, left, rate, ended, begun) {
+	// What's heard comes from a pull: asked for the next of it (ahead(): how many seconds are ready to be heard yet), samples; null at its end
+	const smallOf = (e, h) => () => { const k = e.tnefar_run(h, 16); return k > 0 ? new Float32Array(e.memory.buffer, e.tnefar_pcm(h), k).slice() : null };
+	// The better sound B from frame from, as it comes; the small one (small: its decoder and stream, on their way) from the same place
+	// if it doesn't: 1.2 s of it not here in 1.2 s (at once, if it's just run dry), or under .4 s ahead
+	let dry = 0, mode = '', onmode = () => {};
+	const setMode = m => { if (m !== mode) { mode = m; onmode() } };
+	function bestOf(B, small, from, rate, live) {
+		let at = from * 160, lo = null, made = 0, tail = null, sm = null;
+		const t0 = performance.now(), H = 240, SEEK = 120;
+		small.then(x => { sm = x }, () => { sm = false });
+		// 200 ms of it (at a speed: windows of 30 ms laid over each other where they fit best, so its pitch stays)
+		function next() {
+			if (rate === 1) { const x = B.read(at, 3200); if (x) at += x.length; return x }
+			const hops = 13, from_ = Math.max(0, Math.floor(at) - SEEK), x = B.read(from_, Math.ceil(hops * H * rate) + 2 * (SEEK + 2 * H)); if (!x) return null;
+			const out = new Float32Array(hops * H); let n = 0;
+			for (let i = 0; i < hops; i++) {
+				const o = Math.floor(at) - from_; if (o + 2 * H > x.length) break;
+				let best = o, top = -Infinity;
+				if (tail) for (let d = Math.max(0, o - SEEK); d <= Math.min(o + SEEK, x.length - 2 * H); d += 2) { let c = 0, q = 1e-6; for (let j = 0; j < H; j += 2) { c += tail[j] * x[d + j]; q += x[d + j] * x[d + j] } c /= Math.sqrt(q); if (c > top) { top = c; best = d } }
+				for (let j = 0; j < H; j++) { const w = tail ? j / H : 1; out[n + j] = x[best + j] * w + (tail ? tail[j] * (1 - w) : 0) }
+				tail = x.slice(best + H, best + 2 * H); n += H; at += H * rate;
+			}
+			return out.subarray(0, n);
+		}
+		return async ahead => {
+			for (let first = !made; live();) {
+				if (lo) return lo();
+				const x = first && !B.read(Math.floor(at), Math.round(19200 * rate)) ? null : next(); if (x) { if (!x.length) return null; made += x.length; setMode('best'); return x }
+				B.ensure(Math.floor(at));
+				if (sm && (first ? performance.now() - t0 > (B.down || Date.now() - dry < 20e3 ? 0 : 1200) : ahead() < .4)) {
+					const [e, h] = sm; e.tnefar_seek(h, Math.round(from + made * rate / 160)); e.tnefar_speed(h, rate); lo = smallOf(e, h); dry = Date.now(); setMode('small');
+					const y = lo(); if (y) for (let i = 0; i < 160 && i < y.length; i++) y[i] *= i / 160; return y;
+				}
+				if (sm === false && performance.now() - t0 > 20e3 && ahead() <= 0) throw new Error('are you offline?');
+				await B.more(100);
+			}
+			return null;
+		};
+	}
+	// That heard, from frame from, left samples of it at most; then ended()
+	async function run(me, pull, from, left, rate, ended, begun) {
 		unlock(); out.gain.value = 1;
 		let at = 0, first = null;
 		now = () => me !== job || first == null ? -1 : from + Math.max(0, ac.currentTime - (ac.outputLatency || 0) - first) * 100 * rate;
-		for (let k; left > 0 && me === job && (k = e.tnefar_run(h, 16)) > 0;) {
-			const pcm = new Float32Array(e.memory.buffer, e.tnefar_pcm(h), Math.min(k, left)).slice();
+		for (let pcm; left > 0 && me === job && (pcm = await pull(() => at - ac.currentTime)) && me === job;) {
+			if (pcm.length > left) pcm = pcm.slice(0, left);
 			left -= pcm.length;
 			if (!left) for (let i = 0, m = Math.min(480, pcm.length); i < m; i++) pcm[pcm.length - 1 - i] *= i / m; // (30 ms: no click)
 			const buf = ac.createBuffer(1, pcm.length, 16000), s = ac.createBufferSource();
@@ -3197,7 +3380,7 @@ const bibleAudio = (() => {
 		const p = toWasm(e, bytes), h = e.tnefar_open(p, bytes.length, vp, vn);
 		e.free(p);
 		if (h < 0) throw new Error(`can’t decode it (${h})`);
-		try { if (frame > 0) e.tnefar_seek(h, Math.round(frame)); e.tnefar_speed(h, rate); await run(me, e, h, Math.max(0, frame), Infinity, rate, () => { stop(); then() }, begun) }
+		try { if (frame > 0) e.tnefar_seek(h, Math.round(frame)); e.tnefar_speed(h, rate); await run(me, smallOf(e, h), Math.max(0, frame), Infinity, rate, () => { stop(); then() }, begun) }
 		finally { e.tnefar_close(h) }
 	}
 	// The decoder and its voice here before they're needed; how loud (as you walk away from the cassette player)
@@ -3230,7 +3413,7 @@ const bibleAudio = (() => {
 		const d = (await engine.files).dicts.find(d => d[0] === path), m = /read by ([^(<,.;:]+)/i.exec(stripTags(d?.[2] || ''));
 		return {path, name: m ? m[1].trim() : 'Audio Bible'};
 	}
-	return {play, clip, stop, unlock, of, encode, ready, volume, warm, frame: () => now()};
+	return {play, clip, stop, unlock, of, encode, ready, volume, warm, frame: () => now(), get best() { return mode === 'best' }, set onmode(f) { onmode = f }};
 })();
 
 // ---- Whose voice Listen plays: an order (Settings, or holding Listen), and a voice you picked, kept to where it reads ----
@@ -3279,6 +3462,7 @@ async function openListen(card) {
 		const {all, order} = await voicesOf(card, t), left = speech.sleepAt ? Math.max(1, Math.round((speech.sleepAt - Date.now()) / 6e4)) : 0;
 		body.innerHTML = `<div class="set"><h4>Speed</h4>
 			<div class="chips">${RATES.map(r => chip('l-rate', r, r === (S.ttsRate || 1), r + '×')).join('')}</div>
+			<h4>The audio Bible’s sound</h4><div class="chips">${chip('l-q', '', !S.small, 'Best the connection allows')}${chip('l-q', '1', S.small, 'Always small (saves data)')}</div>
 			<h4>When it’s read</h4>
 			<div class="chips">${chip('l-end', 'next', !S.loop && !S.listenStop, '⏭ On to the next')}${chip('l-end', 'loop', S.loop, '🔁 Repeat this')}${chip('l-end', 'stop', !S.loop && S.listenStop, '⏹ Stop')}</div>
 			<h4>Sleep timer${left ? ` · stops in ${left} min` : ''}</h4>
@@ -3291,6 +3475,7 @@ async function openListen(card) {
 			${all.map(v => `<button class="lvoice${v === order[0] ? ' on' : ''}" data-k="${esc(v.key)}"><span>${v.kind === 'rec' ? '🎙' : v.kind === 'bible' ? '📖' : '📱'}</span><b>${esc(v.label)}</b>${v.kind === 'rec' && v.rec.dur ? `<small>${v.rec.dur}s</small>` : ''}</button>`).join('')}
 			${S.voice != null ? `<p class="legend">Keeping to ${esc(S.voice === 'bible' ? 'the audio Bible' : S.voice === 'phone' ? 'the phone’s voice' : S.voice || 'your recordings')} where there’s one · <a href="#" class="unpick">stop</a></p>` : '<p class="legend">Tap a voice to hear it; it’s kept to on the next cards, where it has them.</p>'}</div>`;
 		body.querySelectorAll('.l-rate').forEach(b => b.onclick = () => { S.ttsRate = +b.dataset.v; persist(); speech.rate(); draw() });
+		body.querySelectorAll('.l-q').forEach(b => b.onclick = () => { S.small = !!b.dataset.v; persist(); speech.rate(); draw() });
 		body.querySelectorAll('.l-end').forEach(b => b.onclick = () => { S.loop = b.dataset.v === 'loop'; S.listenStop = b.dataset.v === 'stop'; persist(); draw() });
 		body.querySelectorAll('.l-sleep').forEach(b => b.onclick = () => { const m = +b.dataset.v; speech.sleep(m); if (m) { toast(`Stops in ${m} minutes`); if (!speech.on) speech.toggle() } draw() });
 		body.querySelectorAll('.lby').forEach(b => b.onclick = () => { S.listenBy = b.dataset.k; S.voice = null; persist(); draw(); if (speech.on) speech.say(current) });
@@ -3318,6 +3503,7 @@ const speech = (() => {
 	const loadVoices = () => { voices = syn?.getVoices() || [] };
 	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
 	const lang = p => p.split('/').pop().split('-')[0];
+	bibleAudio.onmode = () => on && button();
 	const voice = l => voices.find(v => v.lang.toLowerCase().replace('_', '-').startsWith(l + '-') && v.localService) || voices.find(v => v.lang.toLowerCase().replace('_', '-').split('-')[0] === l);
 	// The headphones' buttons (and the lock screen's): play and pause, the next verse, the one before. They go to a page only
 	// while it has a sound of its own, over 5 seconds long: the phone's voice and Web Audio aren't one, so silence plays under them
@@ -3341,7 +3527,7 @@ const speech = (() => {
 			if (on && card?.kind === 'passage') ms.metadata = new MediaMetadata({title: `${bookName(card.b)} ${refText(card.b, card.c, card.v1, card.v2)}`, artist: who || label(primary(card.b).path), album: 'PeakSlab Swipe', artwork: [{src: '/peak512x512.png', sizes: '512x512', type: 'image/png'}]});
 		}
 		const b = deck.querySelector('.card:last-child .tts');
-		if (b) { b.classList.toggle('on', on); b.innerHTML = (on ? ICON.pause : ICON.play) + `<span>${on ? 'Pause' : 'Listen'}</span>` + (on && who ? `<small class="nb">${esc(who)}</small>` : '') }
+		if (b) { b.classList.toggle('on', on); b.innerHTML = (on ? ICON.pause : ICON.play) + `<span>${on ? 'Pause' : 'Listen'}</span>` + (on && who ? `<small class="nb">${kind === 'bible' && bibleAudio.best ? 'HQ · ' : ''}${esc(who)}</small>` : '') }
 	}
 	// Its voices in the order you chose (voicesOf: recordings, the audio Bible, the phone's speech), the first that plays
 	// (fromWord: a word on the card tapped while the phone's voice read it: from it on, in the phone's voice)
@@ -3361,7 +3547,7 @@ const speech = (() => {
 				return;
 			}
 			if (v.kind === 'bible') {
-				try { if (await bibleAudio.play(t, c, el, next)) { if (card === c) { who = v.label; kind = 'bible'; button() } return } } catch (e) { console.warn(e); toast('Couldn’t play the audio Bible: ' + e.message) }
+				try { if (await bibleAudio.play(t, c, el, next, {begun() { if (card === c) { who = v.label; kind = 'bible'; button() } }})) return } catch (e) { console.warn(e); toast('Couldn’t play the audio Bible: ' + e.message) }
 				continue;
 			}
 			break; // (the phone's)
@@ -4501,6 +4687,7 @@ async function keepOffline() {
 		...ds.filter(p => langs.some(l => p.endsWith(`/bible/dict/${l}-strongs.peak.m77`))),
 		...core.filter(voice), ...ds.filter(p => trs.some(t => p.startsWith(`${t.split('/')[0]}/bible/audio/${noteKey(t)}-`))), ...ds.filter(p => p.startsWith('tnefar/aux/tnefar-'))];
 	if ('serviceWorker' in navigator) (await navigator.serviceWorker.ready).active?.postMessage({type: 'keep', paths: [...new Set(paths)].filter(p => !isMine(p))});
+	for (const p of paths) if (HQ.readings.includes(readingOf(p))) { await fetch(startsFile(p), {priority: 'low'}).then(r => r.arrayBuffer()).catch(() => {}); break } // (its words' timing: the service worker keeps it as it passes)
 }
 addEventListener('online', () => keepOffline().catch(() => {}));
 // Till a Bible's here: the page isn't held up. On a first visit there's a verse to read meanwhile, Settings and Friends

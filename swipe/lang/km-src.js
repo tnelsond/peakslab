@@ -158,6 +158,7 @@ i18n.add({
 	'Downloading {x} ({n} MB, once)…': 'កំពុងទាញយក {x} ({n} MB ម្តងប៉ុណ្ណោះ)…', 'Loading…': 'កំពុងផ្ទុក…', 'Downloading {x}…': 'កំពុងទាញយក {x}…',
 	'Downloading {x}… {n}%': 'កំពុងទាញយក {x}… {n}%', 'The Bible is still downloading: wait for it to finish': 'ព្រះគម្ពីរកំពុងទាញយកនៅឡើយ៖ សូមរង់ចាំឲ្យចប់', 'The Bible couldn’t be downloaded: check your connection and reload': 'មិនអាចទាញយកព្រះគម្ពីរបានទេ៖ សូមពិនិត្យអ៊ីនធឺណិត រួចផ្ទុកឡើងវិញ',
 	'Couldn’t load the Bible’s engine. Check your connection and reload.': 'មិនអាចផ្ទុកម៉ាស៊ីនព្រះគម្ពីរបានទេ។ សូមពិនិត្យអ៊ីនធឺណិត រួចផ្ទុកឡើងវិញ។',
+	'The audio Bible’s sound': 'សំឡេងព្រះគម្ពីរជាសំឡេង', 'Best the connection allows': 'ល្អបំផុតតាមអ៊ីនធឺណិត', 'Always small (saves data)': 'តូចជានិច្ច (សន្សំទិន្នន័យ)',
 	'Not loaded yet: the connection is slow, or there’s none': 'មិនទាន់ផ្ទុកនៅឡើយ៖ អ៊ីនធឺណិតយឺត ឬគ្មាន',
 	// Toasts and errors
 	'Copied': 'បានចម្លង', 'Something went wrong: {x}': 'មានបញ្ហា៖ {x}', 'Couldn\'t open the Bible: {x}': 'មិនអាចបើកព្រះគម្ពីរបាន៖ {x}',
