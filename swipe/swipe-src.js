@@ -1148,24 +1148,41 @@ const blobs = (() => {
 	return {put: async (k, v) => req((await store('readwrite')).put(v, k)), get: async k => req((await store('readonly')).get(k)), del: async k => req((await store('readwrite')).delete(k)),
 		keys: async () => req((await store('readonly')).getAllKeys())};
 })();
-// A recording's sound: {tn: its tnefar} (what's posted now; only it fetched, its Opus master stays on the server; about 1 KB), or
-// {url} for one from before that (Opus) or a take just made. The last few are kept
+// A recording's sound: {url}, as it was recorded (Opus, or an iPhone's AAC; 2 KB a second), or {tn: its tnefar} (125 bytes a second)
+// where that's not to be had: a slow connection, a phone that can't decode it, or the small sound chosen. The last few are kept
 const TNEFAR_TYPE = 'application/x-tnefar';
 const soundsKept = new Map();
 const audioUrl = key => `${server()}/v1/audio/${key.split('/').map(encodeURIComponent).join('/')}`;
+const smallSound = () => S.small === true || !!navigator.connection?.saveData;
+// As it was recorded, from beside its tnefar (the same name, its own extension; kept on this device: idb:...m). Decoded here, into
+// what any media element plays; null if it can't be
+async function original(key) {
+	if (smallSound()) return null;
+	try {
+		const signal = AbortSignal.timeout(4000); let b = null;
+		if (key.startsWith('idb:')) b = await blobs.get(key + 'm');
+		else for (const e of ['webm', 'm4a', 'ogg']) { const r = await fetch(audioUrl(key.replace(/\w+$/, e)), {signal}); if (r.ok) { b = await r.blob(); break } if (r.status !== 404) break }
+		return b && await asWav(b);
+	} catch (e) { console.warn('As it was recorded:', e.message); return null }
+}
+async function asWav(b) {
+	const x = (await new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 24000).decodeAudioData(await b.arrayBuffer())).getChannelData(0);
+	return wav(Int16Array.from(x, v => Math.max(-1, Math.min(1, v)) * 32767), 24000);
+}
 async function soundOf(key) {
 	if (key.startsWith('blob:')) return {url: key};
-	const here = key.startsWith('idb:'), tn = /\.tnefar$/.test(key);
+	const here = key.startsWith('idb:'), tn = /\.tnefar$/.test(key), k = smallSound() + key;
 	if (!here && !tn) return {url: audioUrl(key)}; // (played as it is)
-	if (!soundsKept.has(key)) {
-		soundsKept.set(key, (async () => {
+	if (!soundsKept.has(k)) {
+		soundsKept.set(k, (async () => {
+			const o = await original(key); if (o) return {url: URL.createObjectURL(o)};
 			const b = here ? await blobs.get(key) : await net(audioUrl(key)).then(r => { if (!r.ok) throw new Error(r.status); return r.blob() });
 			if (!b) throw new Error('it isn’t on this device');
 			return tn || b.type === TNEFAR_TYPE ? {tn: new Uint8Array(await b.arrayBuffer())} : {url: URL.createObjectURL(b)};
-		})().catch(err => { soundsKept.delete(key); throw err }));
-		for (const [k, x] of soundsKept) { if (soundsKept.size <= 60) break; soundsKept.delete(k); x.then(x => x.url && URL.revokeObjectURL(x.url), () => {}) }
+		})().catch(err => { soundsKept.delete(k); throw err }));
+		for (const [k, x] of soundsKept) { if (soundsKept.size <= 20) break; soundsKept.delete(k); x.then(x => x.url && URL.revokeObjectURL(x.url), () => {}) }
 	}
-	return soundsKept.get(key);
+	return soundsKept.get(k);
 }
 // Played: a tnefar heard as it's decoded (bibleAudio.clip), another by the media element a (blessed in the tap). begun(): it's
 // heard; ended(): its end (not if it's stopped)
@@ -1182,7 +1199,7 @@ const outbox = (() => {
 	const all = async () => { const ks = (await blobs.keys()).filter(k => String(k).startsWith('out:')).sort(); return Promise.all(ks.map(async key => ({key, ...await blobs.get(key)}))) };
 	async function add(path, body) {
 		const key = `out:${String(Date.now()).padStart(15, '0')}:${n++}`;
-		if (body.audio instanceof Blob) await blobs.put(key.replace('out:', 'idb:out') + 'a', body.audio); // (played from here meanwhile)
+		if (body.audio instanceof Blob) await blobs.put(key.replace('out:', 'idb:out') + 'a', body.master || body.audio); // (played from here meanwhile)
 		await blobs.put(key, {path, body, ts: Date.now()});
 	}
 	const change = async (key, x) => { const o = await blobs.get(key); if (!o) throw new Error('it has just been sent: try again'); await blobs.put(key, {...o, body: {...o.body, ...x}}) };
@@ -1312,7 +1329,7 @@ async function recordingsOf(card, path) {
 }
 
 // ---- Recording: the microphone, as Opus at 16 kbps, mono (2 KB a second; where there's no Opus, AAC at 32 kbps): the
-// master, kept on the server; what's played is its tnefar (bibleAudio.encode: 1000 bps, about 125 bytes a second).
+// master, which is what's played; its tnefar (bibleAudio.encode: 1000 bps, about 125 bytes a second) for slow connections (soundOf).
 // No echo cancellation: nothing plays while you record, and it can make a voice sound watery ----
 const MIC_TYPE = typeof MediaRecorder === 'undefined' ? null : ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find(t => MediaRecorder.isTypeSupported(t)) ?? '';
 // Recording: {stop() and done: its {blob, dur}}; it stops by itself after max seconds
@@ -1334,13 +1351,13 @@ async function record(onTick, max = 300) {
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 // Phones let a media element sound only from a tap, and a recording is fetched and decoded first (the tap's over by
 // then): in the tap it plays a moment of silence, and is let play from then on
-const silence = (n, hiss) => { // (n bytes, 32000 a second; hiss: the last bit of it flickers, unheard, for whatever ignores a sound that's nothing at all)
-	const b = new Uint8Array(44 + n), v = new DataView(b.buffer), w = (o, s) => [...s].forEach((c, i) => b[o + i] = c.charCodeAt(0));
+const silence = (n, hiss) => URL.createObjectURL(wav(Int16Array.from({length: n / 2}, () => hiss ? Math.random() * 3 - 1 | 0 : 0), 16000)); // (n bytes, 32000 a second; hiss: the last bit of it flickers, unheard, for whatever ignores a sound that's nothing at all)
+function wav(x, rate) { // (samples x, 16 bits each, as a file)
+	const v = new DataView(new ArrayBuffer(44)), w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0))), n = x.length * 2;
 	w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-	v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n, true);
-	if (hiss) for (let i = 44; i < b.length; i += 2) v.setInt16(i, Math.random() * 3 - 1 | 0, true);
-	return URL.createObjectURL(new Blob([b], {type: 'audio/wav'}));
-};
+	v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n, true);
+	return new Blob([v, x], {type: 'audio/wav'});
+}
 const SILENT = silence(320);
 const bless = a => { if (a.blessed) return; a.blessed = true; a.src = SILENT; a.play().catch(() => {}) };
 // One recording playing at a time; its button (a .aud) shows it
@@ -2987,7 +3004,7 @@ function burst() {
 const HQ = {at: 'https://audio.peakslab.org/', readings: ['en-bsb-souer']};
 const readingOf = path => /([^/]+)-[0-9a-z]{3}-[0-9a-z]{3}\.slab$/.exec(path || '')?.[1]; // ("en-bsb-souer")
 const startsFile = path => `/${path.replace(/[^/]+$/, '')}${readingOf(path)}.starts`;
-const betterOf = (path, b, c) => { const n = readingOf(path); return S.small !== true && navigator.onLine && !navigator.connection?.saveData && HQ.readings.includes(n) ? `${HQ.at}${n}/${b}-${c}` : null };
+const betterOf = (path, b, c) => { const n = readingOf(path); return !smallSound() && navigator.onLine && HQ.readings.includes(n) ? `${HQ.at}${n}/${b}-${c}` : null };
 const SR = 16000, betters = new Map();
 function better(url) {
 	if (betters.has(url)) return betters.get(url);
@@ -3462,7 +3479,7 @@ async function openListen(card) {
 		const {all, order} = await voicesOf(card, t), left = speech.sleepAt ? Math.max(1, Math.round((speech.sleepAt - Date.now()) / 6e4)) : 0;
 		body.innerHTML = `<div class="set"><h4>Speed</h4>
 			<div class="chips">${RATES.map(r => chip('l-rate', r, r === (S.ttsRate || 1), r + '×')).join('')}</div>
-			<h4>The audio Bible’s sound</h4><div class="chips">${chip('l-q', '', !S.small, 'Best the connection allows')}${chip('l-q', '1', S.small, 'Always small (saves data)')}</div>
+			<h4>Sound quality</h4><div class="chips">${chip('l-q', '', !S.small, 'Best the connection allows')}${chip('l-q', '1', S.small, 'Always small (saves data)')}</div>
 			<h4>When it’s read</h4>
 			<div class="chips">${chip('l-end', 'next', !S.loop && !S.listenStop, '⏭ On to the next')}${chip('l-end', 'loop', S.loop, '🔁 Repeat this')}${chip('l-end', 'stop', !S.loop && S.listenStop, '⏹ Stop')}</div>
 			<h4>Sleep timer${left ? ` · stops in ${left} min` : ''}</h4>
@@ -3787,7 +3804,7 @@ async function openComments(card) {
 }
 // A record button: tap to record, tap again to stop; then onTake(the take: {blob, dur, url}), or null if it
 // was too short. Returns how to stop it (the sheet closed).
-// A take's files to post: audio (what's played: its tnefar) and master (the Opus it was made from); only the Opus if
+// A take's files to post: audio (its tnefar) and master (the Opus it was made from, played where it can be); only the Opus if
 // the tnefar couldn't be made
 async function takeFiles(take) {
 	const t = await take.tnefar;
