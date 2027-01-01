@@ -3003,7 +3003,7 @@ function burst() {
 // HQ: where they are (Cloudflare R2, the bucket peakslab-audio: en-bsb-souer/gen-1.webm ...), and which readings there are
 const HQ = {at: 'https://audio.peakslab.org/', readings: ['en-bsb-souer']};
 const readingOf = path => /([^/]+)-[0-9a-z]{3}-[0-9a-z]{3}\.slab$/.exec(path || '')?.[1]; // ("en-bsb-souer")
-const startsFile = path => `/${path.replace(/[^/]+$/, '')}${readingOf(path)}.starts`;
+const startsFile = path => `/${path.replace(/[^/]+$/, '')}${readingOf(path)}-2.starts`; // (a new name when it's made again: phones keep the one they have)
 const betterOf = (path, b, c) => { const n = readingOf(path); return !smallSound() && navigator.onLine && HQ.readings.includes(n) ? `${HQ.at}${n}/${b}-${c}` : null };
 const SR = 16000, betters = new Map();
 function better(url) {
@@ -3157,7 +3157,7 @@ const bibleAudio = (() => {
 		first.push(starts.length);
 		return {first, starts, ends};
 	}
-	// Every word's start in reading n ("en-bsb-souer"), in one file (english/bible/audio/en-bsb-souer.starts: utils/wordstarts.py): its
+	// Every word's start in reading n ("en-bsb-souer"), in one file (english/bible/audio/en-bsb-souer-2.starts: utils/wordstarts.mjs): its
 	// timing, whichever sound's heard (so it begins before the slab's here). {"gen-1": () => as readTimes()}; a word ends where the next begins (a verse's
 	// last a little before: the next verse begins with a breath of its own)
 	const begun = {};
@@ -3199,7 +3199,7 @@ const bibleAudio = (() => {
 		let was = -2;
 		const go = () => {
 			if (me !== job) return;
-			const f = frame();
+			const f = frame() + 3; // (30 ms ahead: it's a moment before it's on the screen)
 			let a = 0, z = r.starts.length;
 			while (a < z) { const m = a + z >> 1; r.starts[m] <= f ? a = m + 1 : z = m }
 			let i = a && (!r.ends[a - 1] || f < r.ends[a - 1]) ? a - 1 : -1;
