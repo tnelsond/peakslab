@@ -3453,7 +3453,7 @@ async function playPassage(c, a, begun, live) {
 }
 // Holding Listen: its options (speed, repeat, stop after, a sleep timer), the order, and this passage's voices (one
 // tapped plays now, and is kept to on the cards after)
-const RATES = [.6, .8, 1, 1.2, 1.5, 2], SLEEP = [0, 5, 15, 30];
+const RATES = [.6, .8, 1, 1.2, 1.5, 2], SLEEP = [5, 15, 30, 60], sleepMin = () => SLEEP.includes(S.sleep) ? S.sleep : 30; // (the sleep timer, minutes: there always is one)
 async function openListen(card) {
 	const s = sheet('Listening', '<div class="empty">Loading…</div>'), body = s.querySelector('.sheet-body');
 	const chip = (cls, v, on, l) => `<button class="chip ${cls}${on ? ' on' : ''}" data-v="${v}">${l}</button>`;
@@ -3466,7 +3466,7 @@ async function openListen(card) {
 			<h4>When it’s read</h4>
 			<div class="chips">${chip('l-end', 'next', !S.loop && !S.listenStop, '⏭ On to the next')}${chip('l-end', 'loop', S.loop, '🔁 Repeat this')}${chip('l-end', 'stop', !S.loop && S.listenStop, '⏹ Stop')}</div>
 			<h4>Sleep timer${left ? ` · stops in ${left} min` : ''}</h4>
-			<div class="chips">${SLEEP.map(m => chip('l-sleep', m, m ? false : !left, m ? m + ' min' : 'Off')).join('')}</div>
+			<div class="chips">${SLEEP.map(m => chip('l-sleep', m, m === sleepMin(), m + ' min')).join('')}</div>
 			<p class="legend">Tap a word to hear it; while it reads, to go on from there (not in a recording).</p>
 			<p class="legend">The phone’s voice: Khmer needs a Khmer voice (on Android: Settings → Text-to-speech → Google → install Khmer).</p>
 			<h4>Play first</h4>
@@ -3477,7 +3477,7 @@ async function openListen(card) {
 		body.querySelectorAll('.l-rate').forEach(b => b.onclick = () => { S.ttsRate = +b.dataset.v; persist(); speech.rate(); draw() });
 		body.querySelectorAll('.l-q').forEach(b => b.onclick = () => { S.small = !!b.dataset.v; persist(); speech.rate(); draw() });
 		body.querySelectorAll('.l-end').forEach(b => b.onclick = () => { S.loop = b.dataset.v === 'loop'; S.listenStop = b.dataset.v === 'stop'; persist(); draw() });
-		body.querySelectorAll('.l-sleep').forEach(b => b.onclick = () => { const m = +b.dataset.v; speech.sleep(m); if (m) { toast(`Stops in ${m} minutes`); if (!speech.on) speech.toggle() } draw() });
+		body.querySelectorAll('.l-sleep').forEach(b => b.onclick = () => { const m = +b.dataset.v; speech.sleep(m); toast(`Stops in ${m} minutes`); if (!speech.on) speech.toggle(); draw() });
 		body.querySelectorAll('.lby').forEach(b => b.onclick = () => { S.listenBy = b.dataset.k; S.voice = null; persist(); draw(); if (speech.on) speech.say(current) });
 		body.querySelectorAll('.lvoice').forEach(b => b.onclick = () => {
 			const v = all.find(v => v.key === b.dataset.k);
@@ -3495,10 +3495,10 @@ async function openListen(card) {
 // (km-ulb: Khmer). Long verses in sentences (some speech stops after a while otherwise). The screen
 // stays on while it reads. It reads on for half an hour at most, then asks if you're still there: what it reads
 // counts as read, so someone has to be listening.
-const AWAKE = 30 * 60e3, ALONE = 3 * 60e3; // (ALONE: listening so long with nothing touched, what's read counts less: purse())
+const ALONE = 3 * 60e3; // (ALONE: listening so long with nothing touched, what's read counts less: purse())
 const speech = (() => {
 	const syn = window.speechSynthesis, rec = new Audio();
-	let on = false, stopped = 0, card = null, recX = null, lock = null, voices = [], who = '', kind = '', sleepT = null, sleepAt = 0, begun = 0, touched = Date.now(), idled = '', toldNoVoice = false; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
+	let on = false, stopped = 0, card = null, recX = null, lock = null, voices = [], who = '', kind = '', begun = 0, touched = Date.now(), idled = '', toldNoVoice = false; // (who: whose voice is playing, under Listen; kind: rec, bible, phone)
 	for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => { touched = Date.now() }, {capture: true, passive: true});
 	const loadVoices = () => { voices = syn?.getVoices() || [] };
 	loadVoices(); syn?.addEventListener?.('voiceschanged', loadVoices);
@@ -3573,10 +3573,10 @@ const speech = (() => {
 			syn.speak(u);
 		});
 	}
-	// Half an hour of it: paused at the next passage, till you say you're there
+	// The sleep timer's up: paused at the next passage, till you say you're there
 	function still() {
 		if (on) return;
-		const s = sheet('Still listening?', '<div class="empty">It pauses after 30 minutes.</div><div class="row" style="justify-content:center"><button class="btn resume">Resume</button></div>');
+		const s = sheet('Still listening?', `<div class="empty">It pauses after ${sleepMin()} minutes.</div><div class="row" style="justify-content:center"><button class="btn resume">Resume</button></div>`);
 		s.querySelector('.resume').onclick = () => { s.close(); if (!on) speech.toggle() };
 	}
 	// At the end of card c's: again (Repeat), stop (Stop after this), or on to the next card
@@ -3584,20 +3584,19 @@ const speech = (() => {
 		if (!on || card !== c || current !== c) return;
 		stock(c.b, c.c, c.v1, c.v2, {rec: 'r', bible: 'b'}[kind] || 'p'); persist(); // (heard)
 		idled = Date.now() - touched > ALONE ? `${c.b} ${c.c} ${c.v1}` : '';
-		const over = Date.now() - begun >= AWAKE; // (looked at as each passage ends: the phone may be asleep, and its timers late)
+		const over = Date.now() - begun >= sleepMin() * 6e4; // (looked at as each passage ends: the phone may be asleep, and its timers late)
 		if (over) { stop(); setTimeout(still, 700) }
 		if (S.loop) return setTimeout(() => { if (on && card === c && current === c) say(c) }, 600);
 		if (S.listenStop) return stop();
 		setTimeout(() => { if ((on || over) && current === c && !busy && !document.querySelector('.sheet-bg')) go('up') }, 350);
 	};
-	function stop() { if (!on) return; on = false; stopped = Date.now(); syn?.cancel(); rec.pause(); under.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; clearTimeout(sleepT); sleepT = null; sleepAt = 0; button() }
+	function stop() { if (!on) return; on = false; stopped = Date.now(); syn?.cancel(); rec.pause(); under.pause(); bibleAudio.stop(); lock?.release?.().catch(() => {}); lock = null; button() }
 	return {
 		get on() { return on },
 		get held() { return on || Date.now() - stopped < 30 * 60e3 }, // (the headphones' buttons are its own)
 		idle: (b, c, v1) => on && idled === `${b} ${c} ${v1}`, // (that passage: only listened to)
-		get sleepAt() { return sleepAt },
-		// Stop in min minutes (0: no timer)
-		sleep(min) { clearTimeout(sleepT); sleepT = null; sleepAt = 0; if (min) { sleepAt = Date.now() + min * 6e4; sleepT = setTimeout(() => { stop(); toast('Sleep timer: stopped') }, min * 6e4) } },
+		get sleepAt() { return on ? begun + sleepMin() * 6e4 : 0 },
+		sleep(min) { S.sleep = min; persist(); begun = Date.now() }, // (min minutes from now, and whenever it's begun again)
 		// The speed changed: what's playing goes on at it (the audio Bible from where it was; the phone's from the start)
 		rate() {
 			if (!on) return;
